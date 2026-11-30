@@ -60,6 +60,12 @@ Clay_String ui_thousands(int v, const char *suffix)
 
 Clay_TextElementConfig *ui_text(int font, int size, Color col)
 {
+    return CLAY_TEXT_CONFIG({ .fontId = (uint16_t)font, .fontSize = (uint16_t)size, .textColor = cc(col),
+                              .wrapMode = CLAY_TEXT_WRAP_NONE });
+}
+
+Clay_TextElementConfig *ui_text_wrap(int font, int size, Color col)
+{
     return CLAY_TEXT_CONFIG({ .fontId = (uint16_t)font, .fontSize = (uint16_t)size, .textColor = cc(col) });
 }
 
@@ -89,8 +95,9 @@ static Clay_Dimensions measure_text(Clay_StringSlice text, Clay_TextElementConfi
     int n = text.length < 511 ? text.length : 511;
     memcpy(tmp, text.chars, n);
     tmp[n] = 0;
-    Vector2 sz = MeasureTextEx(ui_fonts[config->fontId], tmp, (float)config->fontSize, (float)config->letterSpacing);
-    return (Clay_Dimensions){ sz.x, (float)config->fontSize * 1.25f };
+    float fs = config->fontSize * UI_TEXT_SCALE;
+    Vector2 sz = MeasureTextEx(ui_fonts[config->fontId], tmp, fs, (float)config->letterSpacing);
+    return (Clay_Dimensions){ sz.x, fs * 1.25f };
 }
 
 static void clay_error(Clay_ErrorData e)
@@ -122,7 +129,7 @@ static int hexc(Color c) { return ColorToInt(c); }
 static void apply_raygui_style(float s)
 {
     GuiSetFont(ui_fonts[FONT_MEDIUM]);
-    GuiSetStyle(DEFAULT, TEXT_SIZE, (int)roundf(18 * s));
+    GuiSetStyle(DEFAULT, TEXT_SIZE, (int)roundf(20 * s));
     GuiSetStyle(DEFAULT, TEXT_SPACING, 0);
     GuiSetStyle(DEFAULT, BORDER_WIDTH, s >= 1.5f ? 2 : 1);
 
@@ -166,7 +173,7 @@ static void draw_controls(float s, int topLayer)
         if (c->disabled) GuiDisable();
         switch (c->kind) {
         case CTRL_CHECKBOX: {
-            float box = 20 * s;
+            float box = 22 * s;
             GuiCheckBox((Rectangle){ r.x, r.y + (r.height - box) * 0.5f, box, box }, c->label, c->value);
         } break;
         case CTRL_TOGGLE:
@@ -213,7 +220,7 @@ static void render_commands(Clay_RenderCommandArray cmds, float s)
             int n = d->stringContents.length < 1023 ? d->stringContents.length : 1023;
             memcpy(tmp, d->stringContents.chars, n);
             tmp[n] = 0;
-            float fs = d->fontSize * s;
+            float fs = d->fontSize * UI_TEXT_SCALE * s;
             DrawTextEx(ui_fonts[d->fontId], tmp, (Vector2){ r.x, roundf(r.y + fs * 0.1f) }, fs, d->letterSpacing * s, to_color(d->textColor));
         } break;
         case CLAY_RENDER_COMMAND_TYPE_SCISSOR_START:
@@ -260,7 +267,7 @@ static void top_bar(App *app)
     const World *w = &app->world;
     const Inventory *inv = &app->player.inv;
     CLAY({ .id = CLAY_ID("TopBar"),
-           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(60) }, .padding = { 22, 14, 0, 0 }, .childGap = 14,
+           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(66) }, .padding = { 22, 14, 0, 0 }, .childGap = 14,
                        .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
            PANEL_STYLE }) {
         CLAY({ .layout = { .childGap = 12, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
@@ -276,7 +283,7 @@ static void top_bar(App *app)
         stat_chip("Purse", ui_thousands(inv_purse(inv), " d"), NORD13);
         stat_chip("Day", ui_fmt("%d", app->player.day), NORD6);
         stat_chip("Load", ui_fmt("%.0f / %d", inv_weight(inv), inv_capacity(inv)), NORD14);
-        ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, 104, 36, false);
+        ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, 116, 40, false);
     }
 }
 
@@ -295,13 +302,13 @@ static void side_panel(App *app)
     }
 
     CLAY({ .id = CLAY_ID("SidePanel"),
-           .layout = { .sizing = { CLAY_SIZING_FIXED(380), CLAY_SIZING_FIT(0) }, .padding = CLAY_PADDING_ALL(22), .childGap = 14,
+           .layout = { .sizing = { CLAY_SIZING_FIXED(420), CLAY_SIZING_FIT(0) }, .padding = CLAY_PADDING_ALL(22), .childGap = 14,
                        .layoutDirection = CLAY_TOP_TO_BOTTOM },
            PANEL_STYLE }) {
         if (t < 0) {
             ui_section_title("NOTHING SELECTED");
             CLAY_TEXT(CLAY_STRING("Click any tile on the globe to inspect it. Cities are marked with dots; realm capitals have a ring."),
-                      CLAY_TEXT_CONFIG({ .fontId = FONT_REGULAR, .fontSize = 16, .lineHeight = 24, .textColor = cc(NORD4) }));
+                      CLAY_TEXT_CONFIG({ .fontId = FONT_REGULAR, .fontSize = 16, .lineHeight = 28, .textColor = cc(NORD4) }));
         } else {
             int ci = w->city[t];
             int realm = w->realm[t];
@@ -341,13 +348,13 @@ static void side_panel(App *app)
                 info_row("Journey", ui_fmt("%.0f days", j->plan.days), BLANK, false);
                 info_row("Distance", ui_fmt("%d tiles", j->plan.count - 1), BLANK, false);
                 info_row("Arrive", ui_fmt("day %d", app->player.day + (int)roundf(j->plan.days)), BLANK, false);
-                ui_control("TravelHere", 0, CTRL_BUTTON, "Travel here", &doTravel, 0, 40, false);
+                ui_control("TravelHere", 0, CTRL_BUTTON, "Travel here", &doTravel, 0, 44, false);
             } else {
                 CLAY_TEXT(CLAY_STRING("No caravan route reaches this tile."), ui_text(FONT_MEDIUM, 16, dim(NORD11, 230)));
             }
             if (ci >= 0)
                 ui_control("EnterMarket", 0, CTRL_BUTTON, here && !j->active ? "Enter market" : "Market (travel here first)",
-                           &enterMarket, 0, 40, !here || j->active);
+                           &enterMarket, 0, 44, !here || j->active);
         }
     }
 }
@@ -355,17 +362,17 @@ static void side_panel(App *app)
 static void map_card(App *app)
 {
     CLAY({ .id = CLAY_ID("MapCard"),
-           .layout = { .sizing = { CLAY_SIZING_FIXED(300), CLAY_SIZING_FIT(0) }, .padding = { 20, 20, 18, 18 }, .childGap = 8,
+           .layout = { .sizing = { CLAY_SIZING_FIXED(330), CLAY_SIZING_FIT(0) }, .padding = { 20, 20, 18, 18 }, .childGap = 8,
                        .layoutDirection = CLAY_TOP_TO_BOTTOM },
            PANEL_STYLE }) {
         ui_section_title("MAP");
-        ui_control("CbBorders", 0, CTRL_CHECKBOX, "Realm borders", &app->globe.opts.showBorders, 0, 30, false);
-        ui_control("CbRealm", 0, CTRL_CHECKBOX, "Realm colours", &app->globe.opts.showRealmTint, 0, 30, false);
-        ui_control("CbLabels", 0, CTRL_CHECKBOX, "City names", &app->globe.opts.showLabels, 0, 30, false);
-        ui_control("CbGrid", 0, CTRL_CHECKBOX, "Hex grid", &app->globe.opts.showGrid, 0, 30, false);
+        ui_control("CbBorders", 0, CTRL_CHECKBOX, "Realm borders", &app->globe.opts.showBorders, 0, 34, false);
+        ui_control("CbRealm", 0, CTRL_CHECKBOX, "Realm colours", &app->globe.opts.showRealmTint, 0, 34, false);
+        ui_control("CbLabels", 0, CTRL_CHECKBOX, "City names", &app->globe.opts.showLabels, 0, 34, false);
+        ui_control("CbGrid", 0, CTRL_CHECKBOX, "Hex grid", &app->globe.opts.showGrid, 0, 34, false);
         ui_divider();
         CLAY_TEXT(CLAY_STRING("Drag to rotate · Scroll to zoom\nClick to inspect · F11 fullscreen"),
-                  CLAY_TEXT_CONFIG({ .fontId = FONT_REGULAR, .fontSize = 14, .lineHeight = 21, .textColor = cca(NORD4, 130) }));
+                  CLAY_TEXT_CONFIG({ .fontId = FONT_REGULAR, .fontSize = 14, .lineHeight = 25, .textColor = cca(NORD4, 130) }));
     }
 }
 
@@ -378,7 +385,7 @@ static void log_panel(App *app)
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
             ui_section_title("LOG");
             ui_spacer();
-            ui_control("LogToggle", 0, CTRL_TOGGLE, app->logOpen ? "Hide" : "Show", &app->logOpen, 72, 28, false);
+            ui_control("LogToggle", 0, CTRL_TOGGLE, app->logOpen ? "Hide" : "Show", &app->logOpen, 80, 32, false);
         }
         int shown = app->logOpen ? 5 : 1;
         for (int i = 0; i < shown && i < app->log.count && i < LOG_LINES; i++) {

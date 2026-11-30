@@ -200,7 +200,7 @@ int main(void)
         if (IsKeyPressed(KEY_TAB) && !app.market.open) app.sidePanelOpen = !app.sidePanelOpen;
         /* Designed at 1920x1080. Height drives the scale; width only shrinks it for
          * narrow (tiled) windows, and never below a readable floor. */
-        app.uiScale = fmaxf(0.62f, fminf(GetScreenHeight() / UI_REF_HEIGHT, GetScreenWidth() / 1440.0f));
+        app.uiScale = fmaxf(0.72f, fminf(GetScreenHeight() / UI_REF_HEIGHT, GetScreenWidth() / 1440.0f));
 
         bool pointerOnUi = ui_begin_frame(&app);
         globe_update(&app.globe, &app.world, pointerOnUi, dt);

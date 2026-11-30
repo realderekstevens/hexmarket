@@ -15,32 +15,40 @@ static int step_amount(void)
     return (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)) ? 5 : 1;
 }
 
-static void bias_badge(int bias)
+/* The trader's bias, coloured from the player's side of the deal: when you
+ * buy, a negative bias is a discount (green); when you sell, a positive bias
+ * means they pay more (green). */
+static void bias_badge(int bias, bool buying)
 {
     if (bias == 0) return;
-    Color c = bias > 0 ? GOOD_BADGE : BAD_BADGE;
+    bool goodForPlayer = buying ? bias < 0 : bias > 0;
+    Color c = goodForPlayer ? GOOD_BADGE : BAD_BADGE;
     CLAY({ .layout = { .padding = { 6, 6, 1, 1 } }, .backgroundColor = cca(c, 40), .cornerRadius = CLAY_CORNER_RADIUS(4) }) {
         CLAY_TEXT(ui_fmt("%+d%%", bias), ui_text(FONT_MEDIUM, 13, c));
     }
 }
 
 /* One clickable row in a goods list. Returns +n / -n when clicked. */
-static int good_row(const char *idName, int g, int qty, Clay_String price, Color priceColor, int bias, int inBasket, bool enabled)
+static int good_row(const char *idName, int g, int qty, Clay_String price, Color priceColor, int bias, int inBasket, bool enabled, bool buying)
 {
     Clay_ElementId id = Clay_GetElementIdWithIndex(ui_str(idName), (uint32_t)g);
     bool hover = enabled && ui_hovered(id);
     Color bg = inBasket ? dim(NORD10, 70) : (hover ? NORD1 : dim(NORD1, 0));
     CLAY({ .id = id,
-           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(40) }, .padding = { 12, 12, 0, 0 }, .childGap = 10,
+           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(58) }, .padding = { 12, 12, 0, 0 }, .childGap = 10,
                        .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
            .backgroundColor = cc(bg), .cornerRadius = CLAY_CORNER_RADIUS(6),
            .border = { .color = cca(NORD8, inBasket ? 200 : 0), .width = CLAY_BORDER_OUTSIDE(inBasket ? 1 : 0) } }) {
-        CLAY_TEXT(ui_str(GOODS[g].name), ui_text(FONT_MEDIUM, 16, enabled ? NORD6 : dim(NORD4, 110)));
-        CLAY_TEXT(ui_fmt("× %d", qty), ui_text(FONT_REGULAR, 14, dim(NORD4, 140)));
-        if (inBasket) CLAY_TEXT(ui_fmt("(%d)", inBasket), ui_text(FONT_BOLD, 14, NORD8));
-        ui_spacer();
-        bias_badge(bias);
-        CLAY_TEXT(price, ui_text(FONT_BOLD, 16, priceColor));
+        /* Name on top; quantity and base value underneath. */
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 1, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+            CLAY({ .layout = { .childGap = 8, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                CLAY_TEXT(ui_str(GOODS[g].name), ui_text(FONT_MEDIUM, 16, enabled ? NORD6 : dim(NORD4, 110)));
+                if (inBasket) CLAY_TEXT(ui_fmt("+%d", inBasket), ui_text(FONT_BOLD, 14, NORD8));
+            }
+            CLAY_TEXT(ui_fmt("× %d   ·   base %d d", qty, GOODS[g].value), ui_text(FONT_REGULAR, 13, dim(NORD4, 140)));
+        }
+        bias_badge(bias, buying);
+        CLAY_TEXT(price, ui_text(FONT_BOLD, 17, priceColor));
     }
     if (!enabled) return 0;
     if (ui_clicked(id)) return step_amount();
@@ -77,8 +85,8 @@ static void trader_card(App *app, int npcIndex)
             ui_spacer();
             CLAY_TEXT(ui_str(profession_name(n->profession)), ui_text(FONT_REGULAR, 14, NORD8));
         }
-        if (likes[0]) CLAY_TEXT(ui_fmt("Likes %s", likes), ui_text(FONT_REGULAR, 13, GOOD_BADGE));
-        if (dislikes[0]) CLAY_TEXT(ui_fmt("Dislikes %s", dislikes), ui_text(FONT_REGULAR, 13, BAD_BADGE));
+        if (likes[0]) CLAY_TEXT(ui_fmt("Likes %s", likes), ui_text_wrap(FONT_REGULAR, 13, GOOD_BADGE));
+        if (dislikes[0]) CLAY_TEXT(ui_fmt("Dislikes %s", dislikes), ui_text_wrap(FONT_REGULAR, 13, BAD_BADGE));
     }
     if (ui_clicked(id) && !selected) {
         app->market.npc = npcIndex;
@@ -92,7 +100,7 @@ static void wares_column(App *app, Npc *n)
     World *w = &app->world;
     Basket *b = &app->market.basket;
     CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .childGap = 8, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-        list_header("THEIR WARES", CLAY_STRING("click to buy · right-click to put back"));
+        list_header("THEIR WARES", CLAY_STRING("click to buy"));
         CLAY({ .id = CLAY_ID("WaresList"),
                .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .childGap = 4, .layoutDirection = CLAY_TOP_TO_BOTTOM },
                .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() } }) {
@@ -101,7 +109,7 @@ static void wares_column(App *app, Npc *n)
                 if (!n->stock.count[g]) continue;
                 shown++;
                 int d = good_row("Ware", g, n->stock.count[g] - b->buy[g], ui_thousands(npc_sell_price(w, n, g), " d"), NORD13,
-                                 npc_bias(w, n, g), b->buy[g], true);
+                                 npc_bias(w, n, g), b->buy[g], true, true);
                 b->buy[g] += d;
                 if (b->buy[g] < 0) b->buy[g] = 0;
                 if (b->buy[g] > n->stock.count[g]) b->buy[g] = n->stock.count[g];
@@ -128,7 +136,7 @@ static void pack_column(App *app, Npc *n)
                 bool buys = npc_will_buy(w, n, g);
                 int d = good_row("Pack", g, inv->count[g] - b->sell[g],
                                  buys ? ui_thousands(npc_buy_price(w, n, g), " d") : CLAY_STRING("won't buy"),
-                                 buys ? NORD13 : BAD_BADGE, npc_bias(w, n, g), b->sell[g], buys);
+                                 buys ? NORD13 : BAD_BADGE, npc_bias(w, n, g), b->sell[g], buys, false);
                 b->sell[g] += d;
                 if (b->sell[g] < 0) b->sell[g] = 0;
                 if (b->sell[g] > inv->count[g]) b->sell[g] = inv->count[g];
@@ -190,13 +198,13 @@ static void deal_column(App *app, Npc *n)
 
     DealQuote q = trade_quote(w, n, &app->player.inv, b);
     CLAY({ .id = CLAY_ID("DealColumn"),
-           .layout = { .sizing = { CLAY_SIZING_FIXED(360), CLAY_SIZING_GROW(0) }, .padding = CLAY_PADDING_ALL(18), .childGap = 10,
+           .layout = { .sizing = { CLAY_SIZING_GROW(260, 390), CLAY_SIZING_GROW(0) }, .padding = CLAY_PADDING_ALL(18), .childGap = 10,
                        .layoutDirection = CLAY_TOP_TO_BOTTOM },
            .backgroundColor = cc(NORD1), .cornerRadius = CLAY_CORNER_RADIUS(10) }) {
         ui_section_title("YOUR OFFER");
         if (q.empty) {
-            CLAY_TEXT(CLAY_STRING("Pick goods from their wares to buy, or from your pack to sell. Shift-click moves five at a time."),
-                      CLAY_TEXT_CONFIG({ .fontId = FONT_REGULAR, .fontSize = 15, .lineHeight = 22, .textColor = cca(NORD4, 160) }));
+            CLAY_TEXT(CLAY_STRING("Click their wares to buy and your pack to sell. Right-click puts one back; Shift moves five."),
+                      CLAY_TEXT_CONFIG({ .fontId = FONT_REGULAR, .fontSize = 15, .lineHeight = 26, .textColor = cca(NORD4, 160) }));
         }
         basket_lines("BUYING", b->buy, w, n, true, b->buy);
         basket_lines("SELLING", b->sell, w, n, false, b->sell);
@@ -218,8 +226,8 @@ static void deal_column(App *app, Npc *n)
         if (problem) CLAY_TEXT(ui_str(problem), ui_text(FONT_MEDIUM, 15, BAD_BADGE));
 
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10 } }) {
-            ui_control("DealClear", 0, CTRL_BUTTON, "Clear", &doClear, 110, 44, q.empty);
-            ui_control("DealGo", 0, CTRL_BUTTON, "Strike the deal", &doDeal, 0, 44, !q.ok);
+            ui_control("DealClear", 0, CTRL_BUTTON, "Clear", &doClear, 110, 48, q.empty);
+            ui_control("DealGo", 0, CTRL_BUTTON, "Strike the deal", &doDeal, 0, 48, !q.ok);
         }
     }
 }
@@ -273,7 +281,7 @@ void ui_market_layout(App *app)
                        .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } },
            .backgroundColor = { 20, 23, 30, 150 } }) {
         CLAY({ .id = CLAY_ID("Market"),
-               .layout = { .sizing = { CLAY_SIZING_FIXED(fminf(1560, sw - 60)), CLAY_SIZING_FIXED(fminf(880, sh - 60)) },
+               .layout = { .sizing = { CLAY_SIZING_FIXED(fminf(1640, sw - 40)), CLAY_SIZING_FIXED(fminf(920, sh - 40)) },
                            .padding = CLAY_PADDING_ALL(24), .childGap = 18, .layoutDirection = CLAY_TOP_TO_BOTTOM },
                .backgroundColor = cc(NORD0), .cornerRadius = CLAY_CORNER_RADIUS(14),
                .border = { .color = cc(NORD3), .width = CLAY_BORDER_OUTSIDE(1) } }) {
@@ -292,11 +300,11 @@ void ui_market_layout(App *app)
                 ui_spacer();
                 CLAY_TEXT(ui_fmt("Day %d", app->player.day), ui_text(FONT_MEDIUM, 17, NORD4));
                 CLAY_TEXT(ui_fmt("Your purse %s", ui_thousands(inv_purse(&app->player.inv), " d").chars), ui_text(FONT_BOLD, 17, NORD13));
-                ui_control("MarketClose", 0, CTRL_BUTTON, "Leave market", &doClose, 150, 40, false);
+                ui_control("MarketClose", 0, CTRL_BUTTON, "Leave market", &doClose, 170, 44, false);
             }
             /* Body */
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .childGap = 18 } }) {
-                CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(320), CLAY_SIZING_GROW(0) }, .childGap = 8, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(220, 340), CLAY_SIZING_GROW(0) }, .childGap = 8, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
                     ui_section_title("TRADERS");
                     CLAY({ .id = CLAY_ID("TraderList"),
                            .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .childGap = 8, .layoutDirection = CLAY_TOP_TO_BOTTOM },

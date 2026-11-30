@@ -341,7 +341,7 @@ void globe_draw_labels(Globe *g, const World *w, Font font, Font fontBold, float
 
         if (!g->opts.showLabels) continue;
         Font f = city->capital ? fontBold : font;
-        float fs = (city->capital ? 21.0f : 18.0f) * s;
+        float fs = (city->capital ? 24.0f : 21.0f) * s;
         Vector2 ts = MeasureTextEx(f, city->name, fs, 0.5f);
         Vector2 tp = { sp.x + 11.0f * s, sp.y - ts.y * 0.5f };
         DrawRectangleRounded((Rectangle){ tp.x - 5 * s, tp.y - 1 * s, ts.x + 10 * s, ts.y + 2 * s }, 0.45f, 6, (Color){ 46, 52, 64, (unsigned char)(170 * alpha) });

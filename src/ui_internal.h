@@ -9,6 +9,10 @@
 #include "app.h"
 
 enum { FONT_REGULAR, FONT_MEDIUM, FONT_BOLD, FONT_COUNT };
+
+/* All UI text is drawn this much larger than the sizes written in the layout
+ * code; one knob for readability. Fixed line heights are written pre-scaled. */
+#define UI_TEXT_SCALE 1.18f
 extern Font ui_fonts[FONT_COUNT];
 
 typedef enum { CTRL_CHECKBOX, CTRL_TOGGLE, CTRL_BUTTON } ControlKind;
@@ -20,7 +24,8 @@ static inline Color dim(Color c, unsigned char a) { c.a = a; return c; }
 Clay_String ui_fmt(const char *f, ...);
 Clay_String ui_str(const char *s);
 Clay_String ui_thousands(int v, const char *suffix);
-Clay_TextElementConfig *ui_text(int font, int size, Color col);
+Clay_TextElementConfig *ui_text(int font, int size, Color col);      /* single line */
+Clay_TextElementConfig *ui_text_wrap(int font, int size, Color col); /* wraps at words */
 
 /* Building blocks. */
 void ui_section_title(const char *t);
