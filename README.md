@@ -34,7 +34,21 @@ Milestone 1 in progress. Working now:
 - **Title screen and saves:** Continue or start a new game. The game autosaves after
   deals, on arrival and on quit (`~/.local/share/hexmarket/save.dat`).
 
-Coming next (milestone 2): haggling, market days, travelling NPCs, contraband.
+- **Haggling:** each trader has a temperament (frugal, haggle, close-to-deal,
+  reaching-deal, turnover). Push your offer and they counter, never below their
+  floor. Lowballs annoy them, and when their patience runs out they stop
+  haggling with you for the day. Priests keep fixed prices.
+- **Market days:** day 1 is Friday 1 January 1300. Each city holds a weekly market
+  when every trader is present and stalls are fuller. Traders keep their own
+  schedules, and stock carries over between deliveries. "Rest a day" waits in place.
+- **Travelling traders:** one per realm tours nearby cities on real route times,
+  carrying cheap goods from their homeland.
+- **Contraband:** wine and ale (Mamluks), salt (Yuan, France) and silk (Byzantium).
+  Banned goods fetch a 60% premium, but law-abiding traders refuse them, snitches
+  report you, and guards search 30% of caravans arriving with them.
+
+Coming next: milestone 3 (open: NPC political grid, inflation, complementary
+goods and utility, roads and ships, more worlds).
 
 ## Build
 
@@ -56,8 +70,11 @@ Tests: `ctest --test-dir build` (or `./build/test_economy --routes`).
 
 `HEXMARKET_SCREENSHOT=out.png HEXMARKET_LOOK=lat,lon,zoom[,tile]` renders a
 view, saves a screenshot and exits. Use tile `-2` to select the tile under
-lat,lon. Add `HEXMARKET_MARKET=1` to open the local market, or
-`HEXMARKET_TRAVEL=1` to set out for the selected tile.
+lat,lon. Add `HEXMARKET_MARKET=1` to open the local market (and
+`HEXMARKET_HAGGLE=1` to open a haggle), `HEXMARKET_TRAVEL=1` to set out for the
+selected tile, `HEXMARKET_START=<city>` to begin elsewhere, or
+`HEXMARKET_GIVE=<good index>:<count>` to add goods. Screenshot runs only write a
+save if `HEXMARKET_SAVE` points somewhere.
 
 ## Layout
 
@@ -71,6 +88,8 @@ lat,lon. Add `HEXMARKET_MARKET=1` to open the local market, or
 | `src/trade.c` | Deal quotes and settlement |
 | `src/travel.c` | Terrain travel costs, provisions and A* routes |
 | `src/save.c` | Versioned save files |
+| `src/haggle.c` | Offers and counter-offers |
+| `src/law.c` | Contraband, fines, inspections |
 | `src/globe.c` | Globe mesh, lighting shader, camera, picking, overlays |
 | `src/ui.c` | Clay layout and renderer, raygui controls, Nord styling, HUD |
 | `src/ui_market.c` | Market screen |

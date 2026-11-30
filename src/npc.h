@@ -46,6 +46,8 @@ typedef struct Npc {
     /* Travelling traders tour a loop of cities: `stay` days in each, then
      * the road to the next. `city` is their home capital; `realm` their home,
      * so they carry (and sell cheaply) their homeland's goods. */
+    bool lawful;            /* won't touch contraband */
+    bool snitch;            /* buys contraband, then reports you */
     bool traveller;
     int itinCount;
     int itin[NPC_MAX_ITIN];     /* city indices */

@@ -3,6 +3,7 @@
 #include "ui_internal.h"
 
 #include "raygui.h"
+#include "law.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -66,7 +67,8 @@ Clay_TextElementConfig *ui_text(int font, int size, Color col)
 
 Clay_TextElementConfig *ui_text_wrap(int font, int size, Color col)
 {
-    return CLAY_TEXT_CONFIG({ .fontId = (uint16_t)font, .fontSize = (uint16_t)size, .textColor = cc(col) });
+    uint16_t lh = (uint16_t)(size * UI_TEXT_SCALE * 1.4f + 0.5f);
+    return CLAY_TEXT_CONFIG({ .fontId = (uint16_t)font, .fontSize = (uint16_t)size, .lineHeight = lh, .textColor = cc(col) });
 }
 
 void ui_section_title(const char *t)
@@ -350,6 +352,9 @@ static void side_panel(App *app)
                     npc_city_on(w, tn, app->player.day, &left, &next);
                     info_row("Visiting", ui_fmt("%s, %d more day%s", tn->name, left, left == 1 ? "" : "s"), NORD15, true);
                 }
+                char banned[96];
+                law_banned_text(w->cities[ci].realm, banned, sizeof banned);
+                if (banned[0]) info_row("Banned here", ui_fmt("%s", banned), NORD11, true);
                 int toMarket = city_days_to_market(w, ci, app->player.day);
                 info_row("Market day", toMarket == 0 ? ui_fmt("today (%s)", weekday_name(w->cities[ci].marketDay))
                                                      : ui_fmt("%s, in %d day%s", weekday_name(w->cities[ci].marketDay), toMarket, toMarket == 1 ? "" : "s"),
@@ -372,13 +377,16 @@ static void side_panel(App *app)
                 int cost = travel_provisions(j->plan.days, perDay);
                 bool afford = inv_purse(&app->player.inv) >= cost;
                 info_row("Provisions", ui_fmt("%d d (%d d/day)", cost, perDay), BLANK, false);
+                if (ci >= 0 && law_contraband_units(w->cities[ci].realm, &app->player.inv, NULL) > 0)
+                    CLAY_TEXT(ui_fmt("You carry goods banned in %s: a %d%% chance the guards search you.", w->realms[w->cities[ci].realm].name, LAW_INSPECTION_CHANCE),
+                              ui_text_wrap(FONT_MEDIUM, 15, NORD11));
                 ui_control("TravelHere", 0, CTRL_BUTTON, afford ? "Travel here" : "Not enough coin for provisions", &doTravel, 0, 44, !afford);
             } else {
                 CLAY_TEXT(CLAY_STRING("No caravan route reaches this tile."), ui_text(FONT_MEDIUM, 16, dim(NORD11, 230)));
             }
             if (here && !j->active) {
                 int cost = inv_upkeep_per_day(&app->player.inv);
-                ui_control("RestDay", 0, CTRL_BUTTON, TextFormat("Rest a day (%d d)", cost), &doRest, 0, 44,
+                ui_control("RestDay", 0, CTRL_BUTTON, ui_fmt("Rest a day (%d d)", cost).chars, &doRest, 0, 44,
                            inv_purse(&app->player.inv) < cost);
             }
             if (ci >= 0)

@@ -2,6 +2,7 @@
 #include "npc.h"
 #include "world.h"
 #include "travel.h"
+#include "law.h"
 #include "raymath.h"
 
 #include <math.h>
@@ -175,6 +176,7 @@ int npc_bias(const struct World *w, const Npc *n, int good)
         if (abs(b) > abs(best)) best = b;
     }
     if (GOODS[good].origin == n->realm) best -= 25;
+    if (!n->traveller && !n->lawful && law_is_contraband(n->realm, good)) best += LAW_BLACK_MARKET_PREMIUM;
     if (best < -80) best = -80;
     if (best > 150) best = 150;
     return best;
@@ -182,6 +184,7 @@ int npc_bias(const struct World *w, const Npc *n, int good)
 
 bool npc_will_buy(const struct World *w, const Npc *n, int good)
 {
+    if (n->lawful && law_is_contraband(n->realm, good)) return false;
     return !good_is_coin(good) && npc_bias(w, n, good) > -50;
 }
 
@@ -298,6 +301,8 @@ void npcs_generate(struct World *w, uint32_t seed)
             n->reachingDeal = (uint8_t)rng_range(&t, 25, 60);
             n->turnover = (uint8_t)Clampi(base->turnover + rng_range(&t, -15, 15), 10, 95);
             n->haggleLockDay = -1;
+            n->lawful = prof == PROF_PRIEST || prof == PROF_SOLDIER;
+            n->snitch = !n->lawful && prof != PROF_MERCHANT && rng_range(&t, 1, 100) <= 25;
 
             /* Merchants keep their stall every day; others 4-6 days a week,
              * always including market day. */
@@ -493,6 +498,7 @@ void npc_restock(const struct World *w, Npc *n, int day)
             for (int u = 0; u < qty; u++) {
                 int g = rule->good >= 0 ? rule->good : pick_good_with_tag(&r, rule->tag, n->realm);
                 if (g < 0 || GOODS[g].value > budget) continue;
+                if (!n->traveller && law_is_contraband(n->realm, g)) continue;  /* not on open display */
                 n->stock.count[g]++;
                 budget -= GOODS[g].value;
             }

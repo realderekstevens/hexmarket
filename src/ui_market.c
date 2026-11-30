@@ -2,6 +2,7 @@
 #include "ui_internal.h"
 #include "npc.h"
 #include "trade.h"
+#include "law.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -29,6 +30,8 @@ static void bias_badge(int bias, bool buying)
 }
 
 /* One clickable row in a goods list. Returns +n / -n when clicked. */
+static int g_marketRealm;   /* realm whose laws apply in the open market */
+
 static int good_row(const char *idName, int g, int qty, Clay_String price, Color priceColor, int bias, int inBasket, bool enabled, bool buying)
 {
     Clay_ElementId id = Clay_GetElementIdWithIndex(ui_str(idName), (uint32_t)g);
@@ -46,6 +49,11 @@ static int good_row(const char *idName, int g, int qty, Clay_String price, Color
                 if (inBasket) CLAY_TEXT(ui_fmt("+%d", inBasket), ui_text(FONT_BOLD, 14, NORD8));
             }
             CLAY_TEXT(ui_fmt("× %d   ·   base %d d", qty, GOODS[g].value), ui_text(FONT_REGULAR, 13, dim(NORD4, 140)));
+        }
+        if (law_is_contraband(g_marketRealm, g)) {
+            CLAY({ .layout = { .padding = { 6, 6, 1, 1 } }, .backgroundColor = cca(BAD_BADGE, 70), .cornerRadius = CLAY_CORNER_RADIUS(4) }) {
+                CLAY_TEXT(CLAY_STRING("BANNED"), ui_text(FONT_BOLD, 12, NORD6));
+            }
         }
         bias_badge(bias, buying);
         CLAY_TEXT(price, ui_text(FONT_BOLD, 17, priceColor));
@@ -85,6 +93,7 @@ static void trader_card(App *app, int npcIndex)
             ui_spacer();
             CLAY_TEXT(ui_str(profession_name(n->profession)), ui_text(FONT_REGULAR, 14, NORD8));
         }
+        if (n->lawful) CLAY_TEXT(CLAY_STRING("Law-abiding: won't touch banned goods"), ui_text_wrap(FONT_REGULAR, 13, NORD9));
         if (n->traveller) {
             int left, next;
             npc_city_on(w, n, app->player.day, &left, &next);
@@ -191,6 +200,25 @@ static Clay_String fmt_balance(int v)
     return v >= 0 ? ui_fmt("pay %s", ui_thousands(v, " d").chars) : ui_fmt("receive %s", ui_thousands(-v, " d").chars);
 }
 
+/* Selling banned goods to a snitch brings the guards. */
+static void snitch_check(App *app, Npc *n, const Basket *sold)
+{
+    if (!n->snitch) return;
+    int value = 0;
+    for (int g = COIN_COUNT; g < GOOD_COUNT; g++)
+        if (sold->sell[g] && law_is_contraband(g_marketRealm, g)) value += sold->sell[g] * GOODS[g].value;
+    if (!value) return;
+    World *w = &app->world;
+    int purse = inv_purse(&app->player.inv);
+    int fine = law_fine(value);
+    if (fine > purse) fine = purse;
+    inv_set_purse(&app->player.inv, purse - fine);
+    const City *c = &w->cities[app->market.city];
+    for (int i = 0; i < c->npcCount; i++) w->npcs[c->firstNpc + i].reputation -= 1;
+    snprintf(app->market.status, sizeof app->market.status, "%s reported you! Guards fined you %d d for dealing in banned goods.", n->name, fine);
+    app_log(app, "%s", app->market.status);
+}
+
 static void finish_deal(App *app, Npc *n, int net, bool haggled)
 {
     Basket before = app->market.basket;
@@ -203,6 +231,7 @@ static void finish_deal(App *app, Npc *n, int net, bool haggled)
     else if (net < 0) snprintf(app->market.status, sizeof app->market.status, "Deal%s! %s paid you %d d for %d item(s).", how, n->name, -net, items);
     else snprintf(app->market.status, sizeof app->market.status, "Deal! An even swap with %s.", n->name);
     app_log(app, "%s", app->market.status);
+    snitch_check(app, n, &before);
     app_save(app);
 }
 
@@ -378,6 +407,7 @@ void ui_market_layout(App *app)
     World *w = &app->world;
     const City *city = &w->cities[app->market.city];
     const Realm *realm = &w->realms[city->realm];
+    g_marketRealm = city->realm;
     float s = app->uiScale;
     float sw = GetScreenWidth() / s, sh = GetScreenHeight() / s;
     static bool doClose;

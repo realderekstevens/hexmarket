@@ -7,6 +7,7 @@
 #include "travel.h"
 #include "save.h"
 #include "haggle.h"
+#include "law.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -210,6 +211,42 @@ int main(int argc, char **argv)
                        w.realms[n->realm].name, c >= 0 ? w.cities[c].name : "on the road", left, w.cities[next].name);
             }
         }
+    }
+
+    /* Contraband: bans, black-market premium, lawful refusals, no open display. */
+    {
+        CHECK(law_is_contraband(R_MAMLUK, GOOD_WINE) && !law_is_contraband(R_FRANCE, GOOD_WINE), "wine banned in Mamluk lands only");
+        int cairo = -1;
+        for (int c = 0; c < w.cityCount; c++) if (!strcmp(w.cities[c].name, "Cairo")) cairo = c;
+        const City *cc = &w.cities[cairo];
+        bool sawLawful = false, sawFence = false;
+        for (int i = 0; i < cc->npcCount; i++) {
+            Npc *n = &w.npcs[cc->firstNpc + i];
+            for (int d = 1; d < 60; d += 3) {
+                n->stockDay = -1;
+                npc_restock(&w, n, d);
+                CHECK(n->stock.count[GOOD_WINE] == 0 && n->stock.count[GOOD_ALE] == 0, "%s displays banned drink", n->name);
+            }
+            if (n->lawful) { sawLawful = true; CHECK(!npc_will_buy(&w, n, GOOD_WINE), "lawful %s refuses wine", n->name); }
+            else {
+                sawFence = true;
+                Npc plain = *n;
+                plain.realm = R_FRANCE;   /* same trader where wine is legal */
+                CHECK(npc_bias(&w, n, GOOD_WINE) > npc_bias(&w, &plain, GOOD_WINE) || npc_bias(&w, n, GOOD_WINE) == 150,
+                      "black-market premium for %s", n->name);
+            }
+        }
+        CHECK(sawFence, "someone in Cairo deals in contraband");
+        (void)sawLawful;
+
+        Inventory inv = { 0 };
+        inv.count[GOOD_WINE] = 2; inv.count[GOOD_PEPPER] = 1;
+        int v = 0;
+        CHECK(law_contraband_units(R_MAMLUK, &inv, &v) == 2 && v == 60, "contraband count/value");
+        CHECK(law_fine(60) == 30 && law_fine(4) == 10, "fines");
+        int hits = 0;
+        for (int d = 1; d <= 2000; d++) hits += law_inspected(1300u, d, 777);
+        CHECK(hits > 500 && hits < 700, "inspection rate ~30%% (%d/2000)", hits);
     }
 
     /* Haggling: counters move towards you, never past the floor; patience runs out. */
