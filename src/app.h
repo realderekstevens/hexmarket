@@ -10,6 +10,7 @@
 #include "trade.h"
 #include "travel.h"
 #include "player.h"
+#include "haggle.h"
 
 #define LOG_LINES 32
 
@@ -24,6 +25,12 @@ typedef struct Market {
     int npc;                /* index into World.npcs, -1 = none chosen */
     Basket basket;
     char status[160];       /* last deal result / hint */
+
+    Haggle haggle;          /* haggling over the current basket */
+    int offer;              /* what you'd pay (negative = receive) */
+    uint32_t basketSig;     /* haggling resets when the basket changes */
+    int haggleNpc;
+    char npcLine[160];      /* the trader's last words */
 } Market;
 
 typedef struct Journey {

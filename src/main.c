@@ -284,6 +284,18 @@ int main(void)
         for (int g = COIN_COUNT; g < GOOD_COUNT; g++)
             if (n->stock.count[g]) { app.market.basket.buy[g] = 1; break; }
         app.market.basket.sell[GOOD_RAW_WOOL] = 2;
+        if (getenv("HEXMARKET_HAGGLE")) {   /* also open a haggle and make one offer */
+            app.market.basket.sell[GOOD_RAW_WOOL] = 0;
+            for (int g = GOOD_COUNT - 1; g >= COIN_COUNT; g--)
+                if (n->stock.count[g] && GOODS[g].value >= 40) { memset(&app.market.basket, 0, sizeof(Basket)); app.market.basket.buy[g] = 1; break; }
+            DealQuote q = trade_quote(&app.world, n, &app.player.inv, &app.market.basket);
+            app.market.basketSig = trade_basket_sig(&app.market.basket);
+            app.market.haggleNpc = app.market.npc;
+            haggle_begin(&app.market.haggle, n, q.net, q.buyTotal + q.sellTotal);
+            app.market.offer = q.net * 85 / 100;
+            haggle_offer(&app.market.haggle, n, app.market.offer);
+            snprintf(app.market.npcLine, sizeof app.market.npcLine, "\"Hm. I could let it go for that.\"");
+        }
     }
     /* HEXMARKET_TRAVEL=1 sets out towards the selected tile straight away. */
     if (getenv("HEXMARKET_TRAVEL")) { update_plan(&app); app_start_journey(&app); }

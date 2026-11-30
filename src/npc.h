@@ -30,6 +30,15 @@ typedef struct Npc {
     uint32_t personalSet;   /* TAGBIT mask of tags with a personal quirk */
     int reputation;         /* goes up with every deal */
     float politics_x, politics_y; /* reserved for the political grid, -1..1 */
+
+    /* Trading temperament (percentages), in the spirit of the design sheet:
+     *   frugal       - how far below their asking price they'll ever go
+     *   haggle       - patience for back-and-forth (0 = fixed prices)
+     *   closeToDeal  - offers this close to their price are simply accepted
+     *   reachingDeal - how far they move towards you with each counter
+     *   turnover     - how quickly their stock sells through and refreshes */
+    uint8_t frugal, haggle, closeToDeal, reachingDeal, turnover;
+    int haggleLockDay;      /* walked away from haggling on this day; -1 = none */
     uint32_t seed;
     int stockDay;           /* day the stock was last rolled; -1 = never */
     Inventory stock;

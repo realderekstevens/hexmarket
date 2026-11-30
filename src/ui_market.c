@@ -177,33 +177,128 @@ static void total_row(const char *label, Clay_String value, Color col, int size)
     }
 }
 
-static void deal_column(App *app, Npc *n)
+static Clay_String fmt_balance(int v)
 {
-    World *w = &app->world;
-    Basket *b = &app->market.basket;
-    static bool doDeal, doClear;
+    return v >= 0 ? ui_fmt("pay %s", ui_thousands(v, " d").chars) : ui_fmt("receive %s", ui_thousands(-v, " d").chars);
+}
 
-    if (doClear) { doClear = false; memset(b, 0, sizeof(*b)); app->market.status[0] = 0; }
-    if (doDeal) {
-        doDeal = false;
-        Basket before = *b;
-        DealQuote q;
-        if (trade_execute(w, n, &app->player.inv, b, &q)) {
-            int items = 0;
-            for (int g = COIN_COUNT; g < GOOD_COUNT; g++) items += before.buy[g] + before.sell[g];
-            if (q.net > 0) snprintf(app->market.status, sizeof app->market.status, "Deal! You paid %s %d d for %d item(s).", n->name, q.net, items);
-            else if (q.net < 0) snprintf(app->market.status, sizeof app->market.status, "Deal! %s paid you %d d for %d item(s).", n->name, -q.net, items);
-            else snprintf(app->market.status, sizeof app->market.status, "Deal! An even swap with %s.", n->name);
-            app_log(app, "%s", app->market.status);
-            app_save(app);
+static void finish_deal(App *app, Npc *n, int net, bool haggled)
+{
+    Basket before = app->market.basket;
+    DealQuote q;
+    if (!trade_execute_at(&app->world, n, &app->player.inv, &app->market.basket, net, &q)) return;
+    int items = 0;
+    for (int g = COIN_COUNT; g < GOOD_COUNT; g++) items += before.buy[g] + before.sell[g];
+    const char *how = haggled ? " after haggling" : "";
+    if (net > 0) snprintf(app->market.status, sizeof app->market.status, "Deal%s! You paid %s %d d for %d item(s).", how, n->name, net, items);
+    else if (net < 0) snprintf(app->market.status, sizeof app->market.status, "Deal%s! %s paid you %d d for %d item(s).", how, n->name, -net, items);
+    else snprintf(app->market.status, sizeof app->market.status, "Deal! An even swap with %s.", n->name);
+    app_log(app, "%s", app->market.status);
+    app_save(app);
+}
+
+static void haggle_section(App *app, Npc *n, const DealQuote *q, int price)
+{
+    Market *m = &app->market;
+    Haggle *h = &m->haggle;
+    static bool doStart, doPush, doEase, doOffer;
+    int step = q->buyTotal + q->sellTotal;
+    step = step * 3 / 100 > 1 ? step * 3 / 100 : 1;
+
+    if (doStart) {
+        doStart = false;
+        haggle_begin(h, n, q->net, q->buyTotal + q->sellTotal);
+        m->offer = q->net - step;
+        m->npcLine[0] = 0;
+    }
+    if (doPush) { doPush = false; m->offer -= step; }
+    if (doEase) { doEase = false; m->offer += (step + 1) / 2; if (m->offer > h->counter) m->offer = h->counter; }
+    if (doOffer) {
+        doOffer = false;
+        HaggleOutcome o = haggle_offer(h, n, m->offer);
+        switch (o) {
+        case HAGGLE_COUNTER:
+            snprintf(m->npcLine, sizeof m->npcLine, "\"Hm. I could %s.\"", h->counter >= 0 ? "let it go for that" : "manage that");
+            break;
+        case HAGGLE_INSULTED:
+            snprintf(m->npcLine, sizeof m->npcLine, "\"You insult me! But fine, a little less.\"");
+            break;
+        case HAGGLE_ACCEPT:
+            snprintf(m->npcLine, sizeof m->npcLine, "\"Done. Shake on it.\"");
+            finish_deal(app, n, h->agreed, true);
+            return;
+        case HAGGLE_WALK_AWAY:
+            snprintf(m->npcLine, sizeof m->npcLine, "\"Enough! My price stands. Come back tomorrow if you want to haggle.\"");
+            n->haggleLockDay = app->player.day;
+            app_log(app, "%s is tired of haggling with you today.", n->name);
+            break;
+        default: break;
         }
     }
 
+    ui_divider();
+    CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+        ui_section_title("HAGGLE");
+        ui_spacer();
+        if (h->active) {
+            CLAY_TEXT(ui_fmt("patience %d", h->patience), ui_text(FONT_MEDIUM, 14, h->patience <= 1 ? BAD_BADGE : dim(NORD4, 170)));
+        }
+    }
+    if (!haggle_willing(n)) {
+        CLAY_TEXT(ui_fmt("%s keeps fixed prices.", n->name), ui_text(FONT_REGULAR, 15, dim(NORD4, 160)));
+    } else if (n->haggleLockDay == app->player.day) {
+        CLAY_TEXT(ui_fmt("%s won't haggle again today.", n->name), ui_text(FONT_MEDIUM, 15, BAD_BADGE));
+    } else if (!h->active) {
+        ui_control("HaggleStart", 0, CTRL_BUTTON, "Haggle", &doStart, 0, 42, q->empty || !q->available || q->refused);
+    } else {
+        total_row("Your offer", fmt_balance(m->offer), NORD8, 17);
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 8 } }) {
+            ui_control("HagglePush", 0, CTRL_BUTTON, "Push harder", &doPush, 0, 40, false);
+            ui_control("HaggleEase", 0, CTRL_BUTTON, "Ease off", &doEase, 0, 40, m->offer >= h->counter);
+        }
+        ui_control("HaggleOffer", 0, CTRL_BUTTON, "Make the offer", &doOffer, 0, 42, false);
+    }
+    if (m->npcLine[0]) CLAY_TEXT(ui_str(m->npcLine), ui_text_wrap(FONT_MEDIUM, 15, NORD13));
+    (void)price;
+}
+
+static void deal_column(App *app, Npc *n)
+{
+    World *w = &app->world;
+    Market *m = &app->market;
+    Basket *b = &m->basket;
+    static bool doDeal, doClear;
+
+    /* Haggling is about this basket with this trader; any change resets it. */
+    uint32_t sig = trade_basket_sig(b);
+    if (sig != m->basketSig || m->haggleNpc != app->market.npc) {
+        bool wasActive = m->haggle.active;
+        memset(&m->haggle, 0, sizeof(m->haggle));
+        m->basketSig = sig;
+        m->haggleNpc = app->market.npc;
+        if (wasActive) m->npcLine[0] = 0;
+    }
+    bool haggling = m->haggle.active;
+
     DealQuote q = trade_quote(w, n, &app->player.inv, b);
+    int price = haggling ? m->haggle.counter : q.net;   /* their current price */
+    bool canPay = price <= 0 || inv_purse(&app->player.inv) >= price;
+    bool npcCanPay = price >= 0 || inv_purse(&n->stock) >= -price;
+    bool ok = !q.empty && q.available && !q.refused && q.fits && canPay && npcCanPay;
+
+    if (doClear) { doClear = false; memset(b, 0, sizeof(*b)); m->status[0] = 0; m->npcLine[0] = 0; }
+    if (doDeal) {
+        doDeal = false;
+        if (ok) finish_deal(app, n, price, haggling);
+        q = trade_quote(w, n, &app->player.inv, b);
+        price = q.net;
+    }
+
     CLAY({ .id = CLAY_ID("DealColumn"),
            .layout = { .sizing = { CLAY_SIZING_GROW(260, 390), CLAY_SIZING_GROW(0) }, .padding = CLAY_PADDING_ALL(18), .childGap = 10,
                        .layoutDirection = CLAY_TOP_TO_BOTTOM },
-           .backgroundColor = cc(NORD1), .cornerRadius = CLAY_CORNER_RADIUS(10) }) {
+           .backgroundColor = cc(NORD1), .cornerRadius = CLAY_CORNER_RADIUS(10),
+           .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() } }) {
         ui_section_title("YOUR OFFER");
         if (q.empty) {
             CLAY_TEXT(CLAY_STRING("Click their wares to buy and your pack to sell. Right-click puts one back; Shift moves five."),
@@ -215,23 +310,24 @@ static void deal_column(App *app, Npc *n)
         ui_divider();
         total_row("They ask", ui_thousands(q.buyTotal, " d"), NORD6, 16);
         total_row("They offer", ui_thousands(q.sellTotal, " d"), NORD6, 16);
-        if (q.net >= 0) total_row("You pay", ui_thousands(q.net, " d"), q.playerCanPay ? NORD13 : BAD_BADGE, 20);
-        else total_row("You receive", ui_thousands(-q.net, " d"), q.npcCanPay ? GOOD_BADGE : BAD_BADGE, 20);
+        if (price >= 0) total_row(haggling ? "Their price: you pay" : "You pay", ui_thousands(price, " d"), canPay ? NORD13 : BAD_BADGE, 20);
+        else total_row(haggling ? "Their price: you get" : "You receive", ui_thousands(-price, " d"), npcCanPay ? GOOD_BADGE : BAD_BADGE, 20);
         total_row("Load after", ui_fmt("%.0f / %d", q.weightAfter, q.capacityAfter), q.fits ? NORD4 : BAD_BADGE, 15);
 
         const char *problem = NULL;
         if (!q.empty) {
             if (q.refused) problem = "They refuse goods they dislike.";
-            else if (!q.playerCanPay) problem = "You don't have enough coin.";
-            else if (!q.npcCanPay) problem = "They can't afford that much.";
+            else if (!canPay) problem = "You don't have enough coin.";
+            else if (!npcCanPay) problem = "They can't afford that much.";
             else if (!q.fits) problem = "Too heavy. A packhorse would help.";
         }
         if (problem) CLAY_TEXT(ui_str(problem), ui_text(FONT_MEDIUM, 15, BAD_BADGE));
 
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10 } }) {
             ui_control("DealClear", 0, CTRL_BUTTON, "Clear", &doClear, 110, 48, q.empty);
-            ui_control("DealGo", 0, CTRL_BUTTON, "Strike the deal", &doDeal, 0, 48, !q.ok);
+            ui_control("DealGo", 0, CTRL_BUTTON, haggling ? "Accept" : "Strike the deal", &doDeal, 0, 48, !ok);
         }
+        if (!q.empty) haggle_section(app, n, &q, price);
     }
 }
 

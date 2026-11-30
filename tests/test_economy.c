@@ -6,6 +6,7 @@
 #include "trade.h"
 #include "travel.h"
 #include "save.h"
+#include "haggle.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -155,6 +156,45 @@ int main(int argc, char **argv)
                 route_free(&r);
             }
         }
+    }
+
+    /* Haggling: counters move towards you, never past the floor; patience runs out. */
+    {
+        Npc n = w.npcs[0];
+        n.frugal = 50; n.haggle = 60; n.closeToDeal = 3; n.reachingDeal = 50;
+        Haggle h;
+        haggle_begin(&h, &n, 1000, 1000);
+        CHECK(h.floor == 850 && h.patience == 3, "floor %d patience %d", h.floor, h.patience);
+        CHECK(haggle_offer(&h, &n, 900) == HAGGLE_COUNTER && h.counter == 950, "first counter %d", h.counter);
+        CHECK(haggle_offer(&h, &n, 925) == HAGGLE_ACCEPT && h.agreed == 925, "close offer accepted (%d)", h.agreed);
+
+        haggle_begin(&h, &n, 1000, 1000);
+        CHECK(haggle_offer(&h, &n, 600) == HAGGLE_INSULTED, "lowball insults");
+        CHECK(haggle_offer(&h, &n, 600) == HAGGLE_WALK_AWAY && !h.active, "patience runs out");
+
+        haggle_begin(&h, &n, 1000, 1000);
+        for (int i = 0; i < 2; i++) haggle_offer(&h, &n, 860);
+        CHECK(h.counter >= h.floor, "counter never below floor");
+
+        /* Receiving money works the same way: -500 means you receive 500. */
+        haggle_begin(&h, &n, -500, 500);
+        CHECK(haggle_offer(&h, &n, -510) == HAGGLE_ACCEPT && h.agreed == -510, "asking 2%% more when selling is accepted");
+
+        n.haggle = 5;
+        haggle_begin(&h, &n, 100, 100);
+        CHECK(h.last == HAGGLE_REFUSED && haggle_offer(&h, &n, 50) == HAGGLE_REFUSED, "fixed-price traders refuse");
+
+        /* Settling at a haggled price moves exactly that much coin. */
+        Npc *m = &w.npcs[w.cities[venice].firstNpc];
+        npc_restock(&w, m, 3);
+        Inventory p = { 0 };
+        inv_set_purse(&p, 5000);
+        Basket b = { 0 };
+        for (int g = COIN_COUNT; g < GOOD_COUNT; g++) if (m->stock.count[g]) { b.buy[g] = 1; break; }
+        DealQuote q = trade_quote(&w, m, &p, &b);
+        int npcPurse = inv_purse(&m->stock);
+        CHECK(trade_execute_at(&w, m, &p, &b, q.net - 3, NULL), "haggled deal executes");
+        CHECK(inv_purse(&p) == 5000 - (q.net - 3) && inv_purse(&m->stock) == npcPurse + q.net - 3, "haggled coin moved");
     }
 
     /* Save round trip: player and trader state come back exactly. */

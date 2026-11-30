@@ -34,5 +34,10 @@ DealQuote trade_quote(const struct World *w, const Npc *n, const Inventory *play
 
 /* Applies the deal if it quotes ok. Returns false (and changes nothing) otherwise. */
 bool trade_execute(const struct World *w, Npc *n, Inventory *player, Basket *b, DealQuote *out);
+/* Fingerprint of a basket, to notice when it changes. */
+uint32_t trade_basket_sig(const Basket *b);
+
+/* Same, but settles at a haggled balance instead of the quoted one. */
+bool trade_execute_at(const struct World *w, Npc *n, Inventory *player, Basket *b, int net, DealQuote *out);
 
 #endif

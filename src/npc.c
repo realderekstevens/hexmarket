@@ -95,6 +95,23 @@ static const Profession PROFESSIONS[PROF_COUNT] = {
 
 const char *profession_name(int p) { return PROFESSIONS[p].name; }
 
+typedef struct { int frugal, haggle, turnover; } Temperament;
+static const Temperament TEMPERAMENT[PROF_COUNT] = {
+    [PROF_MERCHANT]     = { 60, 80, 70 },
+    [PROF_BLACKSMITH]   = { 50, 50, 40 },
+    [PROF_WEAVER]       = { 45, 55, 50 },
+    [PROF_FARMER]       = { 40, 40, 60 },
+    [PROF_INNKEEPER]    = { 50, 60, 80 },
+    [PROF_APOTHECARY]   = { 65, 45, 40 },
+    [PROF_PRIEST]       = { 70, 15, 30 },
+    [PROF_SCRIBE]       = { 55, 35, 30 },
+    [PROF_SOLDIER]      = { 35, 50, 50 },
+    [PROF_JEWELLER]     = { 75, 70, 30 },
+    [PROF_HORSE_TRADER] = { 55, 85, 50 },
+};
+
+static int Clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
 /* Realm culture: what each realm is short of, so pays more for (+20%). */
 static const TagBias CULTURE[R_COUNT][3] = {
     [R_ENGLAND]   = { B(DRINK, 20), B(SPICE, 20), END_BIAS },
@@ -266,6 +283,17 @@ void npcs_generate(struct World *w, uint32_t seed)
             }
             n->politics_x = rng_float(&r) * 2 - 1;
             n->politics_y = rng_float(&r) * 2 - 1;
+
+            /* Temperament comes from its own stream so adding fields never
+             * reshuffles names, trades or tastes. */
+            Rng t = { mix(seed ^ 0xBEEFu, (uint32_t)w->npcCount) };
+            const Temperament *base = &TEMPERAMENT[prof];
+            n->frugal = (uint8_t)Clampi(base->frugal + rng_range(&t, -15, 15), 5, 95);
+            n->haggle = (uint8_t)Clampi(base->haggle + rng_range(&t, -20, 20), 0, 100);
+            n->closeToDeal = (uint8_t)rng_range(&t, 2, 6);
+            n->reachingDeal = (uint8_t)rng_range(&t, 25, 60);
+            n->turnover = (uint8_t)Clampi(base->turnover + rng_range(&t, -15, 15), 10, 95);
+            n->haggleLockDay = -1;
         }
     }
 }
