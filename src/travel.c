@@ -29,6 +29,12 @@ int travel_provisions(float days, int perDay)
     return whole * perDay;
 }
 
+float travel_step_days(const World *w, Terrain t)
+{
+    float d = travel_tile_days(t);
+    return d < 0 ? d : d * w->travelScale;
+}
+
 /* Binary min-heap of (f, tile). */
 typedef struct { float f; int tile; } HeapItem;
 typedef struct { HeapItem *items; int count; } Heap;
@@ -95,13 +101,13 @@ bool travel_find_route(const World *w, int from, int to, Route *out)
         for (int k = 0; k < t->cornerCount; k++) {
             int nb = t->neighbors[k];
             if (closed[nb]) continue;
-            float cost = travel_tile_days(w->terrain[nb]);
+            float cost = travel_step_days(w, w->terrain[nb]);
             if (cost < 0) continue;
             float ng = g[cur] + cost;
             if (ng < g[nb]) {
                 g[nb] = ng;
                 prev[nb] = cur;
-                float h = Vector3Distance(w->tiles[nb].center, goal) / spacing * 3.0f * 0.95f;
+                float h = Vector3Distance(w->tiles[nb].center, goal) / spacing * 3.0f * w->travelScale * 0.95f;
                 heap_push(&heap, ng + h, nb);
             }
         }

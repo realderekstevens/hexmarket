@@ -12,7 +12,8 @@ enum { FONT_REGULAR, FONT_MEDIUM, FONT_BOLD, FONT_COUNT };
 
 /* All UI text is drawn this much larger than the sizes written in the layout
  * code; one knob for readability. Fixed line heights are written pre-scaled. */
-#define UI_TEXT_SCALE 1.18f
+extern float ui_textScale;  /* set from Options: 1.0, 1.18 or 1.3 */
+#define UI_TEXT_SCALE ui_textScale
 extern Font ui_fonts[FONT_COUNT];
 
 typedef enum { CTRL_CHECKBOX, CTRL_TOGGLE, CTRL_BUTTON } ControlKind;

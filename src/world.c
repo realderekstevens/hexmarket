@@ -195,6 +195,7 @@ bool world_build_earth_ex(World *w, int subdivisions, float radius, uint32_t see
     w->radius = radius;
     w->subdivisions = subdivisions;
     w->seed = seed;
+    w->travelScale = ldexpf(1.0f, 5 - subdivisions);
 
     SphereMesh sm = BuildSphereMesh(subdivisions, radius);
     int pentagons = 0;

@@ -48,7 +48,15 @@ typedef struct Journey {
     int paid;               /* provisions paid so far */
 } Journey;
 
-typedef enum Screen { SCREEN_TITLE, SCREEN_GAME } Screen;
+typedef enum Screen { SCREEN_TITLE, SCREEN_GAME, SCREEN_OPTIONS } Screen;
+
+/* Saved in settings.ini next to the saves. */
+typedef struct Settings {
+    int earthLevel;         /* detail of the trading map: 5..8 */
+    int textSize;           /* 0 normal, 1 large, 2 larger */
+    bool showFps;
+    bool fullscreen;
+} Settings;
 
 /* Maps on the title screen. The first is the trading game; the others are
  * explore-only terrain maps for testing how far the hex grid scales. */
@@ -59,7 +67,7 @@ typedef struct MapDef {
     WorldDetail detail;
 } MapDef;
 
-extern const MapDef MAPS[];
+extern MapDef MAPS[];
 extern const int MAP_COUNT;
 
 typedef struct App {
@@ -69,7 +77,9 @@ typedef struct App {
     bool hasSave;           /* a saved game exists (enables Continue) */
     char saveSummary[96];   /* "Day 42 in Venice" */
 
+    Settings settings;
     int mapLoaded;          /* index into MAPS of the world in memory */
+    int loadedLevel;        /* its level (the trading map's level is a setting) */
     int mapSelected;        /* highlighted on the title screen */
     bool viewOnly;          /* exploring a test map: no trading, no saves */
     float buildSeconds, meshSeconds;  /* how long the loaded map took */
@@ -94,6 +104,9 @@ void app_continue_game(App *app);
 void app_to_title(App *app);
 void app_load_map(App *app, int index);     /* rebuild world + globe (slow for big maps) */
 void app_explore(App *app);                 /* enter the selected test map */
+void app_open_options(App *app);
+void app_close_options(App *app);           /* applies and saves settings */
+void app_apply_settings(App *app);
 void app_save(App *app);                    /* autosave; no-op outside a game */
 void app_refresh_save_summary(App *app);
 int  app_player_city(const App *app);       /* city index the caravan is in, or -1 */

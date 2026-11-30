@@ -324,6 +324,35 @@ int main(int argc, char **argv)
             if (!strcmp(w.cities[c].name, argv[1])) dump_city(&w, c);
     }
 
+    /* Finer maps: level 7 builds, routes stay valid and take about as many days. */
+    {
+        static World w7;
+        CHECK(world_build_earth(&w7, 7, 1.0f, 1300u), "level 7 builds");
+        CHECK(w7.tileCount == 163842, "level 7 tile count");
+        const char *pairs[][2] = { { "Constantinople", "Venice" }, { "Constantinople", "Cairo" }, { "Paris", "London" }, { "Samarkand", "Khanbaliq" } };
+        for (int k = 0; k < 4; k++) {
+            int a5 = -1, b5 = -1;
+            for (int c = 0; c < w.cityCount; c++) {
+                if (!strcmp(w.cities[c].name, pairs[k][0])) a5 = c;
+                if (!strcmp(w.cities[c].name, pairs[k][1])) b5 = c;
+            }
+            Route r5, r7;
+            bool ok5 = travel_find_route(&w, w.cities[a5].tile, w.cities[b5].tile, &r5);
+            bool ok7 = travel_find_route(&w7, w7.cities[a5].tile, w7.cities[b5].tile, &r7);
+            CHECK(ok5 && ok7, "%s-%s routes at levels 5 and 7", pairs[k][0], pairs[k][1]);
+            if (ok5 && ok7) {
+                float ratio = r7.days / r5.days;
+                CHECK(ratio > 0.6f && ratio < 1.5f, "%s-%s: %.0f days at L5 vs %.0f at L7", pairs[k][0], pairs[k][1], r5.days, r7.days);
+                if (argc > 1 && !strcmp(argv[1], "--routes"))
+                    printf("  %s -> %s: level 5 %d tiles %.0f days | level 7 %d tiles %.0f days\n", pairs[k][0], pairs[k][1],
+                           r5.count - 1, r5.days, r7.count - 1, r7.days);
+            }
+            route_free(&r5);
+            route_free(&r7);
+        }
+        world_free(&w7);
+    }
+
     world_free(&w);
     printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
     return failures ? 1 : 0;

@@ -147,8 +147,9 @@ static void update_journey(App *app, float dt)
     if (!j->active) return;
     World *w = &app->world;
 
-    float cost = travel_tile_days(w->terrain[j->trip.tiles[j->index + 1]]);
-    float secondsPerTile = 0.10f + cost * 0.035f;
+    float cost = travel_step_days(w, w->terrain[j->trip.tiles[j->index + 1]]);
+    /* Same real time per day travelled, whatever the tile size. */
+    float secondsPerTile = 0.10f * w->travelScale + cost * 0.035f;
     j->progress += dt / secondsPerTile;
     while (j->progress >= 1.0f && j->active) {
         j->progress -= 1.0f;
@@ -172,7 +173,7 @@ static void update_journey(App *app, float dt)
             j->planTarget = -1;
             app_save(app);
         } else {
-            cost = travel_tile_days(w->terrain[j->trip.tiles[j->index + 1]]);
+            cost = travel_step_days(w, w->terrain[j->trip.tiles[j->index + 1]]);
         }
     }
     globe_follow(&app->globe, app_caravan_position(app), dt);
@@ -180,10 +181,68 @@ static void update_journey(App *app, float dt)
 
 /* ------------------------------------------------------------ maps */
 
-const MapDef MAPS[] = {
-    { "Earth, Anno 1300", "The trading game. Level 5, 10,242 tiles.", 5, WORLD_FULL },
+MapDef MAPS[] = {
+    { "Earth, Anno 1300", "The trading game.", 5, WORLD_FULL },
     { "Hex stress test", "Explore only. Level 10, 10,485,762 tiles of terrain.", 10, WORLD_TERRAIN_ONLY },
 };
+
+static const float TEXT_SCALES[3] = { 1.0f, 1.18f, 1.3f };
+
+static void settings_load(Settings *s)
+{
+    *s = (Settings){ .earthLevel = 5, .textSize = 1, .showFps = false, .fullscreen = false };
+    FILE *f = fopen(settings_path(), "r");
+    if (!f) return;
+    char line[128];
+    while (fgets(line, sizeof line, f)) {
+        int v;
+        if (sscanf(line, "earth_level=%d", &v) == 1 && v >= 5 && v <= 8) s->earthLevel = v;
+        else if (sscanf(line, "text_size=%d", &v) == 1 && v >= 0 && v <= 2) s->textSize = v;
+        else if (sscanf(line, "show_fps=%d", &v) == 1) s->showFps = v != 0;
+        else if (sscanf(line, "fullscreen=%d", &v) == 1) s->fullscreen = v != 0;
+    }
+    fclose(f);
+}
+
+static void settings_save(const Settings *s)
+{
+    save_make_dirs(settings_path());
+    FILE *f = fopen(settings_path(), "w");
+    if (!f) return;
+    fprintf(f, "earth_level=%d\ntext_size=%d\nshow_fps=%d\nfullscreen=%d\n", s->earthLevel, s->textSize, s->showFps, s->fullscreen);
+    fclose(f);
+}
+
+static void update_map_blurbs(App *app)
+{
+    static char blurb[128];
+    int lv = app->settings.earthLevel;
+    snprintf(blurb, sizeof blurb, "The trading game. Level %d, %s tiles.", lv, TextFormat("%d", 10 * (1 << (2 * lv)) + 2));
+    MAPS[0].level = lv;
+    MAPS[0].blurb = blurb;
+}
+
+void app_apply_settings(App *app)
+{
+    ui_textScale = TEXT_SCALES[app->settings.textSize];
+    update_map_blurbs(app);
+    if (app->settings.fullscreen != IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE)) ToggleBorderlessWindowed();
+}
+
+void app_open_options(App *app)
+{
+    app->screen = SCREEN_OPTIONS;
+}
+
+void app_close_options(App *app)
+{
+    if (!app->noSave) settings_save(&app->settings);
+    app_apply_settings(app);
+    app->screen = SCREEN_TITLE;
+    /* Changing the trading map's detail rebuilds it now, so Continue works. */
+    if (app->mapLoaded == 0 && app->loadedLevel != MAPS[0].level) app_load_map(app, 0);
+    app_refresh_save_summary(app);
+}
 const int MAP_COUNT = (int)(sizeof(MAPS) / sizeof(MAPS[0]));
 
 static bool g_fontsReady;
@@ -227,6 +286,7 @@ void app_load_map(App *app, int index)
     app->buildSeconds = (float)(t1 - t0);
     app->meshSeconds = (float)(t2 - t1);
     app->mapLoaded = index;
+    app->loadedLevel = m->level;
     TraceLog(LOG_INFO, "MAP: %s: %d tiles, world %.2f s, mesh %.2f s (%d chunks)", m->name, app->world.tileCount,
              t1 - t0, t2 - t1, app->globe.chunkCount);
 }
@@ -279,7 +339,7 @@ static void begin_play(App *app)
 
 static void ensure_trading_map(App *app)
 {
-    if (app->mapLoaded != 0) app_load_map(app, 0);
+    if (app->mapLoaded != 0 || app->loadedLevel != MAPS[0].level) app_load_map(app, 0);
     app->viewOnly = false;
     app->mapSelected = 0;
 }
@@ -308,7 +368,7 @@ void app_continue_game(App *app)
 {
     ensure_trading_map(app);
     reset_session(app);
-    if (!save_read(save_default_path(), &app->world, &app->player)) {
+    if (!save_read(save_path_for_level(app->loadedLevel), &app->world, &app->player)) {
         app_new_game(app);
         app_log(app, "The saved game could not be read, so a new one was started.");
         return;
@@ -322,15 +382,16 @@ void app_continue_game(App *app)
 void app_save(App *app)
 {
     if (app->screen != SCREEN_GAME || app->noSave || app->viewOnly) return;
-    if (!save_write(save_default_path(), &app->world, &app->player))
-        app_log(app, "Could not save the game to %s.", save_default_path());
+    if (!save_write(save_path_for_level(app->loadedLevel), &app->world, &app->player))
+        app_log(app, "Could not save the game to %s.", save_path_for_level(app->loadedLevel));
 }
 
 void app_refresh_save_summary(App *app)
 {
     Player p = { 0 };
+    app->hasSave = false;
     if (app->mapLoaded != 0) return;   /* the save belongs to the trading map */
-    app->hasSave = save_peek(save_default_path(), &app->world, &p);
+    app->hasSave = save_peek(save_path_for_level(app->loadedLevel), &app->world, &p);
     if (app->hasSave) {
         int city = app->world.city[p.tile];
         snprintf(app->saveSummary, sizeof app->saveSummary, "Day %d in %s, with %d d in your purse",
@@ -369,9 +430,13 @@ int main(void)
     SetExitKey(KEY_NULL); /* Esc closes dialogs; quit with the window's close button */
 
     static App app; /* large; keep it off the stack */
+    settings_load(&app.settings);
+    if (getenv("HEXMARKET_LEVEL")) app.settings.earthLevel = atoi(getenv("HEXMARKET_LEVEL"));   /* testing */
+    update_map_blurbs(&app);
     app_load_map(&app, 0);
     ui_init(&app);
     g_fontsReady = true;
+    app_apply_settings(&app);
 
     app.journey.planTarget = -1;
     app.noSave = getenv("HEXMARKET_SCREENSHOT") && !getenv("HEXMARKET_SAVE");
@@ -385,6 +450,7 @@ int main(void)
         int g = -1, cnt = 0;
         if (sscanf(getenv("HEXMARKET_GIVE"), "%d:%d", &g, &cnt) == 2 && g >= 0 && g < GOOD_COUNT) app.player.inv.count[g] += cnt;
     }
+    if (getenv("HEXMARKET_OPTIONS")) app_open_options(&app);
     /* HEXMARKET_MAP=<index> explores that map straight away (testing). */
     if (getenv("HEXMARKET_MAP")) {
         app.mapSelected = atoi(getenv("HEXMARKET_MAP"));
@@ -453,14 +519,18 @@ int main(void)
             break;
         }
         float dt = GetFrameTime();
-        if (IsKeyPressed(KEY_F11)) ToggleBorderlessWindowed();
+        if (IsKeyPressed(KEY_F11)) {
+            app.settings.fullscreen = !app.settings.fullscreen;
+            app_apply_settings(&app);
+            if (!app.noSave) settings_save(&app.settings);
+        }
         if (IsKeyPressed(KEY_TAB) && !app.market.open) app.sidePanelOpen = !app.sidePanelOpen;
         /* Designed at 1920x1080. Height drives the scale; width only shrinks it for
          * narrow (tiled) windows, and never below a readable floor. */
         app.uiScale = fmaxf(0.72f, fminf(GetScreenHeight() / UI_REF_HEIGHT, GetScreenWidth() / 1440.0f));
 
         bool pointerOnUi = ui_begin_frame(&app);
-        if (app.screen == SCREEN_TITLE) {
+        if (app.screen == SCREEN_TITLE || app.screen == SCREEN_OPTIONS) {
             app.globe.yaw += 0.07f * dt;          /* slow drift on the title screen */
             globe_update(&app.globe, &app.world, true, dt);
         } else {

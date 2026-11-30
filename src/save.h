@@ -15,6 +15,13 @@
 /* Platform default, e.g. ~/.local/share/hexmarket/save.dat, or $HEXMARKET_SAVE
  * if set. Directories are created on first write. */
 const char *save_default_path(void);
+/* Each world level keeps its own save: level 5 uses the default path, others
+ * add "-L<level>" (save-L7.dat). */
+const char *save_path_for_level(int level);
+/* Create the directories leading up to path. */
+void save_make_dirs(const char *path);
+/* Settings file next to the saves. */
+const char *settings_path(void);
 
 bool save_write(const char *path, const World *w, const Player *p);
 /* Loads into w and p only if the whole file is valid. */

@@ -47,6 +47,9 @@ Milestone 1 in progress. Working now:
   Banned goods fetch a 60% premium, but law-abiding traders refuse them, snitches
   report you, and guards search 30% of caravans arriving with them.
 
+- **Options:** play the trading map at level 5, 6, 7 or 8. Travel days stay the
+  same, and each level has its own save. Also: text size, an FPS readout and
+  fullscreen, saved in `settings.ini`.
 - **Maps:** pick a map on the title screen. Besides the trading game there's a
   level 10 stress test: 10,485,762 hexes. On a GTX 1050 Ti it builds in about 9 s,
   uses about 3 GB of RAM and 1.6 GB of video memory, and runs at 41 fps for the
@@ -80,7 +83,8 @@ view, saves a screenshot and exits. Use tile `-2` to select the tile under
 lat,lon. Add `HEXMARKET_MARKET=1` to open the local market (and
 `HEXMARKET_HAGGLE=1` to open a haggle), `HEXMARKET_TRAVEL=1` to set out for the
 selected tile, `HEXMARKET_START=<city>` to begin elsewhere, or
-`HEXMARKET_GIVE=<good index>:<count>` to add goods, or `HEXMARKET_MAP=1` to explore
+`HEXMARKET_GIVE=<good index>:<count>` to add goods, or `HEXMARKET_LEVEL=7` for the trading map's level, `HEXMARKET_OPTIONS=1` for the
+Options screen, `HEXMARKET_MAP=1` to explore
 the level 10 map (`HEXMARKET_FRAMES=n` sets the screenshot frame and logs FPS). Screenshot runs only write a
 save if `HEXMARKET_SAVE` points somewhere.
 

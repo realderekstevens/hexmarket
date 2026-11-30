@@ -68,6 +68,7 @@ typedef struct World {
     float radius;
     int subdivisions;
     WorldDetail detail;
+    float travelScale;      /* days per tile relative to level 5 (tiles halve in width per level) */
 
     int tileCount;
     Tile *tiles;            /* geometry: centre, corners, neighbours */

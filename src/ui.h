@@ -7,6 +7,8 @@
 #include <stdbool.h>
 #include "app.h"
 
+extern float ui_textScale;  /* UI text size multiplier (Options) */
+
 void ui_init(App *app);
 void ui_shutdown(void);
 

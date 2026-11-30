@@ -12,6 +12,7 @@
 #include <string.h>
 
 Font ui_fonts[FONT_COUNT];
+float ui_textScale = 1.18f;
 static void *g_clayMemory;
 
 /* Per-frame scratch for formatted strings; Clay keeps pointers until render. */
@@ -291,6 +292,7 @@ static void top_bar(App *app)
         int city = app_player_city(app);
         stat_chip("Location", ui_str(city >= 0 ? w->cities[city].name : "On the road"), NORD8);
         stat_chip("Purse", ui_thousands(inv_purse(inv), " d"), NORD13);
+        if (app->settings.showFps) stat_chip("FPS", ui_fmt("%d", GetFPS()), GetFPS() >= 50 ? NORD14 : NORD13);
         stat_chip("Day", ui_fmt("%d · %.3s", app->player.day, weekday_name(world_weekday(app->player.day))), NORD6);
         stat_chip("Load", ui_fmt("%.0f / %d", inv_weight(inv), inv_capacity(inv)), NORD14);
         ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, 116, 40, false);
@@ -498,7 +500,8 @@ void ui_shutdown(void)
 
 static void title_layout(App *app)
 {
-    static bool doContinue, doNew, doQuit, doExplore;
+    static bool doContinue, doNew, doQuit, doExplore, doOptions;
+    if (doOptions) { doOptions = false; app_open_options(app); return; }
     if (doContinue) { doContinue = false; app_continue_game(app); return; }
     if (doNew) { doNew = false; app_new_game(app); return; }
     if (doExplore) { doExplore = false; app_explore(app); return; }
@@ -549,11 +552,86 @@ static void title_layout(App *app)
             } else {
                 ui_control("TitleExplore", 0, CTRL_BUTTON, app->mapLoaded == app->mapSelected ? "Explore" : "Build and explore", &doExplore, 0, 54, false);
             }
+            ui_control("TitleOptions", 0, CTRL_BUTTON, "Options", &doOptions, 0, 54, false);
             ui_control("TitleQuit", 0, CTRL_BUTTON, "Quit", &doQuit, 0, 54, false);
         }
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(16) } } }) {}
         CLAY_TEXT(CLAY_STRING("Terrain: ETOPO1 and CHIRPS (public domain) · Built with raylib, Clay and raygui"),
                   ui_text(FONT_REGULAR, 13, dim(NORD4, 110)));
+    }
+}
+
+/* ------------------------------------------------------------- options */
+
+typedef struct { int level; const char *title; const char *note; } LevelInfo;
+static const LevelInfo LEVELS[] = {
+    { 5, "Level 5", "10,242 tiles, ~240 km across. The original: quick, with countries a few hexes wide." },
+    { 6, "Level 6", "40,962 tiles, ~120 km across. Twice the detail and still very light." },
+    { 7, "Level 7", "163,842 tiles, ~60 km across. Regional detail: coasts, seas and mountain ranges take shape." },
+    { 8, "Level 8", "655,362 tiles, ~30 km across. Very fine, with long routes. Finer than the Earth data, so expect blocky terrain." },
+};
+
+static void options_layout(App *app)
+{
+    Settings *st = &app->settings;
+    static bool doBack, textSel[3], showFps, fullscreen;
+    static bool synced;
+    if (!synced) { showFps = st->showFps; fullscreen = st->fullscreen; synced = true; }
+    if (doBack) { doBack = false; synced = false; app_close_options(app); return; }
+    /* Radio behaviour for the text size toggles. */
+    for (int i = 0; i < 3; i++) if (textSel[i] && i != st->textSize) { st->textSize = i; ui_textScale = (float[]){ 1.0f, 1.18f, 1.3f }[i]; }
+    for (int i = 0; i < 3; i++) textSel[i] = i == st->textSize;
+    st->showFps = showFps;
+    st->fullscreen = fullscreen;
+
+    float sw = GetScreenWidth() / app->uiScale;
+    CLAY({ .id = CLAY_ID("OptionsRoot"),
+           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .padding = CLAY_PADDING_ALL(30),
+                       .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } } }) {
+        CLAY({ .id = CLAY_ID("OptionsCard"),
+               .layout = { .sizing = { CLAY_SIZING_FIXED(fminf(820, sw - 60)), CLAY_SIZING_FIT(0) }, .padding = { 40, 40, 34, 34 }, .childGap = 12,
+                           .layoutDirection = CLAY_TOP_TO_BOTTOM },
+               .backgroundColor = cca(NORD0, 235), .cornerRadius = CLAY_CORNER_RADIUS(18),
+               .border = { .color = cc(THEME_PANEL_EDGE), .width = CLAY_BORDER_OUTSIDE(1) },
+               .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() } }) {
+            CLAY_TEXT(CLAY_STRING("Options"), ui_text(FONT_BOLD, 32, NORD6));
+
+            ui_section_title("WORLD DETAIL (TRADING MAP)");
+            CLAY_TEXT(CLAY_STRING("Smaller hexes make a richer map. Travel times stay the same in days, and each level keeps its own save."),
+                      ui_text_wrap(FONT_REGULAR, 15, dim(NORD4, 170)));
+            for (int i = 0; i < (int)(sizeof(LEVELS) / sizeof(LEVELS[0])); i++) {
+                Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("LevelPick"), (uint32_t)i);
+                bool sel = st->earthLevel == LEVELS[i].level, hover = ui_hovered(id);
+                CLAY({ .id = id,
+                       .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 16, 16, 10, 10 }, .childGap = 3,
+                                   .layoutDirection = CLAY_TOP_TO_BOTTOM },
+                       .backgroundColor = cc(sel ? NORD2 : (hover ? NORD1 : dim(NORD1, 150))), .cornerRadius = CLAY_CORNER_RADIUS(10),
+                       .border = { .color = cca(NORD8, sel ? 255 : 0), .width = CLAY_BORDER_OUTSIDE(sel ? 1 : 0) } }) {
+                    CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                        CLAY_TEXT(ui_str(LEVELS[i].title), ui_text(FONT_BOLD, 18, NORD6));
+                        ui_spacer();
+                        if (LEVELS[i].level == 5) CLAY_TEXT(CLAY_STRING("default"), ui_text(FONT_MEDIUM, 13, dim(NORD4, 150)));
+                        if (LEVELS[i].level == 7) CLAY_TEXT(CLAY_STRING("recommended detail"), ui_text(FONT_MEDIUM, 13, NORD14));
+                    }
+                    CLAY_TEXT(ui_str(LEVELS[i].note), ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 190)));
+                }
+                if (ui_clicked(id)) st->earthLevel = LEVELS[i].level;
+            }
+
+            ui_section_title("INTERFACE");
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                CLAY_TEXT(CLAY_STRING("Text size"), ui_text(FONT_MEDIUM, 16, NORD4));
+                ui_spacer();
+                ui_control("TextSize", 0, CTRL_TOGGLE, "Normal", &textSel[0], 120, 40, false);
+                ui_control("TextSize", 1, CTRL_TOGGLE, "Large", &textSel[1], 120, 40, false);
+                ui_control("TextSize", 2, CTRL_TOGGLE, "Larger", &textSel[2], 120, 40, false);
+            }
+            ui_control("OptFps", 0, CTRL_CHECKBOX, "Show frames per second in the top bar", &showFps, 0, 34, false);
+            ui_control("OptFull", 0, CTRL_CHECKBOX, "Borderless fullscreen (F11)", &fullscreen, 0, 34, false);
+
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(8) } } }) {}
+            ui_control("OptBack", 0, CTRL_BUTTON, "Save and go back", &doBack, 0, 52, false);
+        }
     }
 }
 
@@ -582,8 +660,9 @@ void ui_draw(App *app)
     apply_raygui_style(s);
 
     Clay_BeginLayout();
-    if (app->screen == SCREEN_TITLE) {
-        title_layout(app);
+    if (app->screen == SCREEN_TITLE || app->screen == SCREEN_OPTIONS) {
+        if (app->screen == SCREEN_TITLE) title_layout(app);
+        else options_layout(app);
         Clay_RenderCommandArray tcmds = Clay_EndLayout();
         render_commands(tcmds, s);
         draw_controls(s, 0);

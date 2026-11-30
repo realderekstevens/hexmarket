@@ -240,11 +240,17 @@ void globe_look_at(Globe *g, float lat, float lon)
 
 /* ------------------------------------------------------------- update */
 
-static void place_camera(Globe *g)
+static void place_camera(Globe *g, const World *w)
 {
     float cp = cosf(g->pitch);
     g->camera.position = (Vector3){ cp * sinf(g->yaw) * g->distance, sinf(g->pitch) * g->distance, cp * cosf(g->yaw) * g->distance };
     g->camera.target = (Vector3){ 0, 0, 0 };
+    /* Clip planes follow the altitude: raylib's default near plane (0.05)
+     * is further than the surface when zoomed right in on a fine map, which
+     * clipped the whole planet away. The far side of the globe is the limit. */
+    double alt = g->distance - w->radius;
+    double nearPlane = alt * 0.25 > 0.0002 ? alt * 0.25 : 0.0002;
+    rlSetClipPlanes(nearPlane, g->distance + w->radius * 1.5);
 }
 
 void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
@@ -310,7 +316,7 @@ void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
 
     g->targetDistance = Clamp(g->targetDistance, w->radius * g->minDistK, w->radius * MAX_DIST_K);
     g->distance = Lerp(g->distance, g->targetDistance, 1.0f - expf(-12.0f * dt));
-    place_camera(g);
+    place_camera(g, w);
 
     /* Hover pick. */
     g->hoverTile = -1;
@@ -340,7 +346,8 @@ void globe_draw_background(Globe *g, const World *w)
     /* The visible limb is a bit smaller than the radius for a perspective camera. */
     float d = g->distance, r = w->radius;
     float limb = r * sqrtf(fmaxf(d * d - r * r, 0.0001f)) / d;
-    Vector3 edge = Vector3Add(Vector3Scale(fwd, r * r / d), Vector3Scale(right, limb));
+    /* The limb circle sits on the camera's side of the centre. */
+    Vector3 edge = Vector3Add(Vector3Scale(fwd, -r * r / d), Vector3Scale(right, limb));
     float rs = Vector2Distance(c, GetWorldToScreen(edge, g->camera));
     for (int i = 0; i < 16; i++) {
         float t0 = i / 16.0f, t1 = (i + 1) / 16.0f;
@@ -349,9 +356,14 @@ void globe_draw_background(Globe *g, const World *w)
     }
 }
 
-static void draw_segments(const Segment *s, int count, float lift, Color col)
+/* Lines on the far side of the globe are hidden anyway; skipping them keeps
+ * the finer maps (tens of thousands of coast edges) cheap. */
+static void draw_segments(const Segment *s, int count, float lift, Color col, Vector3 camDir, float cosHorizon)
 {
-    for (int i = 0; i < count; i++) DrawLine3D(Vector3Scale(s[i].a, lift), Vector3Scale(s[i].b, lift), col);
+    for (int i = 0; i < count; i++) {
+        if (Vector3DotProduct(s[i].a, camDir) < cosHorizon - 0.02f) continue;
+        DrawLine3D(Vector3Scale(s[i].a, lift), Vector3Scale(s[i].b, lift), col);
+    }
 }
 
 static void draw_tile_outline(const World *w, int i, float lift, Color fill, Color line)
@@ -395,8 +407,10 @@ void globe_draw(Globe *g, const World *w)
         g->trianglesDrawn += ch->mesh.triangleCount;
     }
 
-    draw_segments(w->coast, w->coastCount, 1.0015f, (Color){ 46, 52, 64, 210 });
-    if (g->opts.showBorders) draw_segments(w->borders, w->borderCount, 1.002f, (Color){ 236, 239, 244, 190 });
+    float cosH = w->radius / g->distance;
+    float lift = 1.0f + fminf(0.0015f, world_tile_spacing(w) * 0.15f);
+    draw_segments(w->coast, w->coastCount, lift, (Color){ 46, 52, 64, 210 }, camDir, cosH);
+    if (g->opts.showBorders) draw_segments(w->borders, w->borderCount, lift + 0.0005f, (Color){ 236, 239, 244, 190 }, camDir, cosH);
 
     if (g->hoverTile >= 0 && g->hoverTile != g->selectedTile)
         draw_tile_outline(w, g->hoverTile, 1.0f + fminf(0.003f, world_tile_spacing(w) * 0.3f), (Color){ 236, 239, 244, 60 }, NORD8);

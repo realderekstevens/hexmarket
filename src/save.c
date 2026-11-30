@@ -39,8 +39,29 @@ const char *save_default_path(void)
     return path;
 }
 
+const char *save_path_for_level(int level)
+{
+    static char path[1100];
+    const char *base = save_default_path();
+    if (level == 5) return base;
+    const char *dot = strrchr(base, '.');
+    int stem = dot ? (int)(dot - base) : (int)strlen(base);
+    snprintf(path, sizeof path, "%.*s-L%d%s", stem, base, level, dot ? dot : "");
+    return path;
+}
+
+const char *settings_path(void)
+{
+    static char path[1100];
+    const char *base = save_default_path();
+    const char *slash = strrchr(base, '/');
+    int dir = slash ? (int)(slash - base) + 1 : 0;
+    snprintf(path, sizeof path, "%.*ssettings.ini", dir, base);
+    return path;
+}
+
 /* mkdir -p for the directory part of path. */
-static void make_parent_dirs(const char *path)
+void save_make_dirs(const char *path)
 {
     char buf[1024];
     snprintf(buf, sizeof buf, "%s", path);
@@ -62,7 +83,7 @@ static SaveHeader header_for(const World *w)
 
 bool save_write(const char *path, const World *w, const Player *p)
 {
-    make_parent_dirs(path);
+    save_make_dirs(path);
     /* Write to a temp file and rename, so a crash never leaves half a save. */
     char tmp[1100];
     snprintf(tmp, sizeof tmp, "%s.tmp", path);

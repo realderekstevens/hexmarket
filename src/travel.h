@@ -15,7 +15,9 @@ typedef struct Route {
     float days;             /* total, excluding the start tile */
 } Route;
 
-float travel_tile_days(Terrain t);  /* < 0 = impassable */
+float travel_tile_days(Terrain t);  /* days per level-5 tile; < 0 = impassable */
+/* Days to enter a tile of this terrain on this world (scaled by tile size). */
+float travel_step_days(const World *w, Terrain t);
 /* Provisions for a journey of `days` at `perDay` pennies a day. */
 int   travel_provisions(float days, int perDay);
 bool  travel_find_route(const World *w, int from, int to, Route *out);
