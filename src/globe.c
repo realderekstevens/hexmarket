@@ -231,9 +231,9 @@ static void block_range(int N, int b, int nb, int *lo, int *hi)
     *hi = (b == nb - 1) ? N + 1 : (b + 1) * size;      /* last block takes the edge row */
 }
 
-static Color cell_color(const World *w, Vector3 center, uint32_t hash)
+static Color cell_color(const World *w, Vector3 center, float cellDeg, uint32_t hash)
 {
-    Terrain t = world_terrain_at(center, hash, NULL, NULL, NULL, NULL);
+    Terrain t = world_terrain_at(center, cellDeg, hash, NULL, NULL, NULL, NULL);
     Color c = terrain_color(t);
     uint32_t h = hash * 2654435761u;
     h ^= h >> 15;
@@ -261,7 +261,7 @@ static void build_block(const World *w, const GeoGrid *g, BlockJob *job)
             Vector3 corners[6];
             int n = geogrid_corners(g, cell, corners);
             Vector3 center = geogrid_pos(g, f, i, j);
-            Color c = cell_color(w, center, (uint32_t)(f * 73856093u) ^ (uint32_t)(i * 19349663u) ^ (uint32_t)(j * 83492791u));
+            Color c = cell_color(w, center, 63.43f / N, (uint32_t)(f * 73856093u) ^ (uint32_t)(i * 19349663u) ^ (uint32_t)(j * 83492791u));
             int base = job->v;
             Vector3 pts[7];
             pts[0] = center;

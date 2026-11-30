@@ -113,9 +113,36 @@ save if `HEXMARKET_SAVE` points somewhere.
 | `tools/bake_earth.py` | Regenerates `src/earth_data.h` from NOAA ERDDAP |
 | `tools/find_rotation.py` | Searches for the grid rotation that keeps pentagons at sea |
 
+## Terrain data
+
+Terrain comes from three tiers. The game uses the best one available:
+
+| Tier | Resolution | Where | Used for |
+|---|---|---|---|
+| Built in | 0.5° | `src/earth_data.h` (compiled in) | fallback |
+| Tier 1 | 0.125° (~14 km) | `assets/earth/earth_0125.bin` (in the repo, 12 MB) | the trading maps, levels 5–9 |
+| Tier 2 | 1 arc-minute elevation (~1.9 km), 0.05° rainfall | `~/.local/share/hexmarket/earth-hd/` (built locally, ~480 MB) | the streamed maps, levels 10–12 |
+
+To rebuild tier 1 or build tier 2 (downloads ~1.2 GB from NOAA, about 15 minutes):
+
+```sh
+python3 tools/fetch_earth.py build/earth_raw          # resumable
+cmake --build build --target bake_earth
+./build/bake_earth tier1 build/earth_raw assets/earth/earth_0125.bin
+./build/bake_earth tier2 build/earth_raw ~/.local/share/hexmarket/earth-hd
+```
+
+Each tier-1 cell averages the roughly 56 elevation points and 6 rainfall cells
+inside it. Tier 2 keeps full resolution in 648 tiles of 10° × 10°, loaded on
+demand. It's only used where hexes are smaller than 0.1°, because averaging
+fine data over large hexes would add noise rather than accuracy. At tier-2
+resolution, coastlines come from the elevation, and the coarse land mask
+decides land below sea level (Qattara, the Dead Sea).
+
 ## Data and licences
 
-- Elevation: ETOPO1 (NOAA), public domain. Rainfall: CHIRPS v2.0, public domain.
+- Elevation: ETOPO1 1 arc-minute (NOAA), public domain. Rainfall: CHIRPS v2.0
+  0.05° annual, 2016–2020 mean (UCSB Climate Hazards Center), public domain.
   Land mask: `global-land-mask` derived grid.
 - Fonts: Noto Sans, SIL Open Font License (`assets/fonts/OFL.txt`).
 - Clay (zlib) and raygui (zlib) are vendored in `vendor/` with their licences.

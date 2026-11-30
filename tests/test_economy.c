@@ -8,8 +8,10 @@
 #include "save.h"
 #include "haggle.h"
 #include "law.h"
+#include "earth.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int failures = 0;
@@ -35,6 +37,27 @@ static void dump_city(World *w, int c)
 
 int main(int argc, char **argv)
 {
+    /* Use the shipped 0.125 degree data when it's there. */
+    earth_init(ASSETS_DIR "/earth/earth_0125.bin", NULL);
+    printf("  terrain data: %s\n", earth_has_tier1() ? "tier 1 (0.125 deg)" : "built-in 0.5 deg");
+    if (earth_has_tier1()) {
+        EarthSample ev = earth_sample(27.988f, 86.925f), mt = earth_sample(11.35f, 142.2f), lon = earth_sample(51.5f, -0.1f);
+        CHECK(ev.elevation > 4000 && ev.elevation < 8849, "tier 1 Everest cell %.0f m", ev.elevation);
+        CHECK(mt.elevation < -5000, "tier 1 Mariana cell %.0f m", mt.elevation);
+        CHECK(lon.land && lon.elevation > -10 && lon.elevation < 200, "tier 1 London %.0f m", lon.elevation);
+    }
+    /* Full-resolution tiles, when installed (HEXMARKET_EARTH_HD=<dir> to point at them). */
+    if (getenv("HEXMARKET_EARTH_HD")) {
+        earth_init(ASSETS_DIR "/earth/earth_0125.bin", getenv("HEXMARKET_EARTH_HD"));
+        CHECK(earth_has_hd(), "HD tiles found");
+        EarthSample ev = earth_sample_for(27.988f, 86.925f, 0.01f), mt = earth_sample_for(11.35f, 142.2f, 0.01f);
+        EarthSample qa = earth_sample_for(29.6f, 27.0f, 0.01f), med = earth_sample_for(35.0f, 18.0f, 0.01f);
+        CHECK(ev.elevation > 7000, "HD Everest %.0f m", ev.elevation);
+        CHECK(mt.elevation < -9000, "HD Mariana %.0f m", mt.elevation);
+        CHECK(qa.land && qa.elevation < 0, "HD Qattara is land below sea level (%.0f m, land %d)", qa.elevation, qa.land);
+        CHECK(!med.land && med.elevation < -2000, "HD Ionian Sea %.0f m", med.elevation);
+        printf("  HD samples: Everest %.0f m, Mariana %.0f m, Qattara %.0f m\n", ev.elevation, mt.elevation, qa.elevation);
+    }
     static World w;
     CHECK(world_build_earth(&w, 5, 1.0f, 1300u), "world builds");
     CHECK(w.tileCount == 10242, "level 5 has 10242 tiles, got %d", w.tileCount);

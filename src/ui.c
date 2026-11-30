@@ -4,6 +4,7 @@
 
 #include "raygui.h"
 #include "law.h"
+#include "earth.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -318,7 +319,7 @@ static void side_panel_grid(App *app)
         } else {
             GeoCell c = app->globe.selectedCell;
             float lat, lon, elev, precip;
-            Terrain t = world_terrain_at(geogrid_pos(w->grid, c.f, c.i, c.j), 0, &lat, &lon, &elev, &precip);
+            Terrain t = world_terrain_at(geogrid_pos(w->grid, c.f, c.i, c.j), 63.43f / w->grid->N, 0, &lat, &lon, &elev, &precip);
             Vector3 corners[6];
             int n = geogrid_corners(w->grid, c, corners);
             ui_section_title("TILE");
@@ -498,7 +499,7 @@ static void tooltip(App *app)
     float s = app->uiScale;
     if (w->grid) {
         GeoCell c = app->globe.hoverCell;
-        Terrain tt = world_terrain_at(geogrid_pos(w->grid, c.f, c.i, c.j), 0, NULL, NULL, NULL, NULL);
+        Terrain tt = world_terrain_at(geogrid_pos(w->grid, c.f, c.i, c.j), 63.43f / w->grid->N, 0, NULL, NULL, NULL, NULL);
         CLAY({ .id = CLAY_ID("Tooltip"),
                .floating = { .attachTo = CLAY_ATTACH_TO_ROOT, .offset = { m.x / s + 18, m.y / s + 20 }, .zIndex = 10,
                              .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH },
@@ -677,6 +678,12 @@ static void maps_layout(App *app)
             CLAY_TEXT(CLAY_STRING("The real Earth's terrain on ever finer grids. Tiles are computed rather than stored, so even 167 million load in about a second and stream in detail where you look."),
                       ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 170)));
             for (int i = 1; i < MAP_COUNT; i++) map_pick(app, i, &chosen);
+            if (earth_has_hd())
+                CLAY_TEXT(CLAY_STRING("Terrain: full-resolution pack installed (1 arc-minute elevation, 0.05 degree rainfall)."),
+                          ui_text_wrap(FONT_MEDIUM, 14, NORD14));
+            else
+                CLAY_TEXT(CLAY_STRING("Terrain: 0.125 degree data, so these maps look blocky up close. Build the full-resolution pack with tools/fetch_earth.py, then bake_earth tier2 (see README)."),
+                          ui_text_wrap(FONT_REGULAR, 14, NORD13));
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
             ui_control("MapsBack", 0, CTRL_BUTTON, "Back", &doBack, 0, 50, false);
         }
@@ -731,6 +738,10 @@ static void options_layout(App *app)
                 }
                 if (ui_clicked(id)) st->earthLevel = LEVELS[i].level;
             }
+
+            CLAY_TEXT(ui_fmt("Terrain data: %s%s", earth_has_tier1() ? "0.125 degree grid" : "built-in 0.5 degree grid",
+                             earth_has_hd() ? ", plus the full-resolution pack for the stress maps" : ""),
+                      ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 150)));
 
             ui_section_title("INTERFACE");
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {

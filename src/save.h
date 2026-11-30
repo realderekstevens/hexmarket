@@ -18,6 +18,8 @@ const char *save_default_path(void);
 /* Each world level keeps its own save: level 5 uses the default path, others
  * add "-L<level>" (save-L7.dat). */
 const char *save_path_for_level(int level);
+/* Where the optional full-resolution terrain tiles live (tools/bake_earth tier2). */
+const char *earth_hd_dir(void);
 /* Create the directories leading up to path. */
 void save_make_dirs(const char *path);
 /* Settings file next to the saves. */

@@ -50,6 +50,18 @@ const char *save_path_for_level(int level)
     return path;
 }
 
+const char *earth_hd_dir(void)
+{
+    static char path[1100];
+    const char *over = getenv("HEXMARKET_EARTH_HD");
+    if (over && over[0]) return over;
+    const char *base = save_default_path();
+    const char *slash = strrchr(base, '/');
+    int dir = slash ? (int)(slash - base) + 1 : 0;
+    snprintf(path, sizeof path, "%.*searth-hd", dir, base);
+    return path;
+}
+
 const char *settings_path(void)
 {
     static char path[1100];

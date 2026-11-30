@@ -444,6 +444,13 @@ int main(void)
     SetExitKey(KEY_NULL); /* Esc closes dialogs; quit with the window's close button */
 
     static App app; /* large; keep it off the stack */
+    /* Terrain data: the shipped 0.125 degree file, plus the optional HD tiles. */
+    char tier1[1100];
+    snprintf(tier1, sizeof tier1, "%sassets/earth/earth_0125.bin", GetApplicationDirectory());
+    if (!FileExists(tier1)) snprintf(tier1, sizeof tier1, "%s/earth/earth_0125.bin", ASSETS_DIR);
+    earth_init(tier1, earth_hd_dir());
+    TraceLog(LOG_INFO, "EARTH: tier 1 %s, HD tiles %s (%s)", earth_has_tier1() ? "loaded" : "missing (built-in 0.5 deg)",
+             earth_has_hd() ? "found" : "not installed", earth_hd_dir());
     settings_load(&app.settings);
     if (getenv("HEXMARKET_LEVEL")) app.settings.earthLevel = atoi(getenv("HEXMARKET_LEVEL"));   /* testing */
     update_map_blurbs(&app);

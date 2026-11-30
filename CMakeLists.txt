@@ -40,7 +40,7 @@ add_library(hexcore STATIC
   src/law.c
   src/geogrid.c)
 target_include_directories(hexcore PUBLIC src)
-target_compile_definitions(hexcore PUBLIC RAYMATH_STATIC_INLINE)
+target_compile_definitions(hexcore PUBLIC RAYMATH_STATIC_INLINE ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets")
 # Only raylib's headers are needed (Vector3, Color); no window code runs.
 target_include_directories(hexcore PUBLIC $<TARGET_PROPERTY:raylib,INTERFACE_INCLUDE_DIRECTORIES>)
 target_link_libraries(hexcore PUBLIC m)
@@ -58,9 +58,7 @@ add_executable(hexmarket
   src/vendor_impl.c)
 
 target_include_directories(hexmarket PRIVATE src vendor/clay vendor/raygui)
-target_compile_definitions(hexmarket PRIVATE
-  RAYMATH_STATIC_INLINE
-  ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets")
+target_compile_definitions(hexmarket PRIVATE RAYMATH_STATIC_INLINE)
 target_link_libraries(hexmarket PRIVATE hexcore raylib m)
 
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -81,3 +79,7 @@ add_test(NAME economy COMMAND test_economy)
 add_executable(test_geogrid tests/test_geogrid.c)
 target_link_libraries(test_geogrid PRIVATE hexcore)
 add_test(NAME geogrid COMMAND test_geogrid)
+
+# Offline tool: builds terrain data from tools/fetch_earth.py downloads.
+add_executable(bake_earth tools/bake_earth.c)
+target_link_libraries(bake_earth PRIVATE m)

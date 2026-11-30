@@ -105,8 +105,9 @@ bool world_build_earth_ex(World *w, int subdivisions, float radius, uint32_t see
 /* A huge map with no stored tiles: terrain is sampled where it's drawn. */
 bool world_build_implicit(World *w, int level, float radius, uint32_t seed);
 
-/* Terrain at a direction on the Earth (one sample), for implicit maps. */
-Terrain world_terrain_at(Vector3 dir, uint32_t hash, float *lat, float *lon, float *elevation, float *precip);
+/* Terrain at a direction on the Earth (one sample), for implicit maps.
+ * cellDeg is the tile size, so the finest data that helps gets used. */
+Terrain world_terrain_at(Vector3 dir, float cellDeg, uint32_t hash, float *lat, float *lon, float *elevation, float *precip);
 
 /* Average distance between neighbouring tile centres (same units as radius). */
 float world_tile_spacing(const World *w);

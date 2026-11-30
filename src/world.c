@@ -328,11 +328,11 @@ bool world_build_earth_ex(World *w, int subdivisions, float radius, uint32_t see
     return true;
 }
 
-Terrain world_terrain_at(Vector3 dir, uint32_t hash, float *latOut, float *lonOut, float *elevOut, float *precipOut)
+Terrain world_terrain_at(Vector3 dir, float cellDeg, uint32_t hash, float *latOut, float *lonOut, float *elevOut, float *precipOut)
 {
     float lat, lon;
     earth_unit_to_latlon(dir, &lat, &lon);
-    EarthSample s = earth_sample(lat, lon);
+    EarthSample s = earth_sample_for(lat, lon, cellDeg);
     float elev = s.elevation;
     if (s.land && elev < 0) elev = 0;
     if (latOut) *latOut = lat;
