@@ -22,6 +22,13 @@ float travel_tile_days(Terrain t)
     }
 }
 
+int travel_provisions(float days, int perDay)
+{
+    int whole = (int)days;
+    if ((float)whole < days) whole++;   /* a part day still needs feeding */
+    return whole * perDay;
+}
+
 /* Binary min-heap of (f, tile). */
 typedef struct { float f; int tile; } HeapItem;
 typedef struct { HeapItem *items; int count; } Heap;

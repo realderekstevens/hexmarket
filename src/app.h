@@ -37,6 +37,8 @@ typedef struct Journey {
     float progress;         /* 0..1 towards the next tile */
     float daysSpent;
     int startDay;
+    int perDay;             /* provisions per day, fixed at departure */
+    int paid;               /* provisions paid so far */
 } Journey;
 
 typedef enum Screen { SCREEN_TITLE, SCREEN_GAME } Screen;

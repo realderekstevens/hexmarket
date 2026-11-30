@@ -348,7 +348,11 @@ static void side_panel(App *app)
                 info_row("Journey", ui_fmt("%.0f days", j->plan.days), BLANK, false);
                 info_row("Distance", ui_fmt("%d tiles", j->plan.count - 1), BLANK, false);
                 info_row("Arrive", ui_fmt("day %d", app->player.day + (int)roundf(j->plan.days)), BLANK, false);
-                ui_control("TravelHere", 0, CTRL_BUTTON, "Travel here", &doTravel, 0, 44, false);
+                int perDay = inv_upkeep_per_day(&app->player.inv);
+                int cost = travel_provisions(j->plan.days, perDay);
+                bool afford = inv_purse(&app->player.inv) >= cost;
+                info_row("Provisions", ui_fmt("%d d (%d d/day)", cost, perDay), BLANK, false);
+                ui_control("TravelHere", 0, CTRL_BUTTON, afford ? "Travel here" : "Not enough coin for provisions", &doTravel, 0, 44, !afford);
             } else {
                 CLAY_TEXT(CLAY_STRING("No caravan route reaches this tile."), ui_text(FONT_MEDIUM, 16, dim(NORD11, 230)));
             }

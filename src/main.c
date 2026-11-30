@@ -61,6 +61,12 @@ void app_start_journey(App *app)
 {
     Journey *j = &app->journey;
     if (j->active || !j->planOk || j->plan.count < 2) return;
+    int perDay = inv_upkeep_per_day(&app->player.inv);
+    int cost = travel_provisions(j->plan.days, perDay);
+    if (inv_purse(&app->player.inv) < cost) {
+        app_log(app, "You can't afford %d d of provisions for that journey.", cost);
+        return;
+    }
     j->trip = j->plan;
     memset(&j->plan, 0, sizeof(j->plan));
     j->planOk = false;
@@ -70,6 +76,8 @@ void app_start_journey(App *app)
     j->progress = 0;
     j->daysSpent = 0;
     j->startDay = app->player.day;
+    j->perDay = perDay;
+    j->paid = 0;
     app_close_market(app);
 
     int dest = j->trip.tiles[j->trip.count - 1];
@@ -105,11 +113,15 @@ static void update_journey(App *app, float dt)
         app->player.tile = j->trip.tiles[j->index];
         j->daysSpent += cost;
         app->player.day = j->startDay + (int)roundf(j->daysSpent);
+        /* Pay provisions as the days pass. */
+        int owed = travel_provisions(j->daysSpent, j->perDay) - j->paid;
+        inv_set_purse(&app->player.inv, inv_purse(&app->player.inv) - owed);
+        j->paid += owed;
         if (j->index >= j->trip.count - 1) {
             j->active = false;
             j->progress = 0;
             int city = w->city[app->player.tile];
-            if (city >= 0) app_log(app, "Arrived in %s on day %d after %.0f days on the road.", w->cities[city].name, app->player.day, j->daysSpent);
+            if (city >= 0) app_log(app, "Arrived in %s on day %d after %.0f days; provisions cost %d d.", w->cities[city].name, app->player.day, j->daysSpent, j->paid);
             else app_log(app, "The caravan halts in the %s on day %d.", TextToLower(terrain_name(w->terrain[app->player.tile])), app->player.day);
             route_free(&j->trip);
             app->globe.selectedTile = app->player.tile;

@@ -27,8 +27,14 @@ Milestone 1 in progress. Working now:
   coastal boats cross shallows. Pick a destination, check the route, travel, and watch
   the days pass.
 
-Coming next: a title screen, NPC preferences that shift with reputation, then
-milestone 2 (haggling, market days, travelling NPCs, contraband).
+- **Reputation:** each deal worth 20 d or more earns a point with that trader, and
+  each point gives 1% better rates (up to 10%).
+- **Provisions:** you eat 1 d a day, a packhorse 2 d and a camel 1 d. Journeys show
+  their cost up front, and you pay as the days pass.
+- **Title screen and saves:** Continue or start a new game. The game autosaves after
+  deals, on arrival and on quit (`~/.local/share/hexmarket/save.dat`).
+
+Coming next (milestone 2): haggling, market days, travelling NPCs, contraband.
 
 ## Build
 
@@ -44,7 +50,7 @@ instead of fetching it.
 Controls: drag or WASD to rotate, scroll or +/- to zoom, click to inspect,
 Tab toggles the details panel, F11 toggles borderless fullscreen. In a market:
 click to add goods to the deal, right-click to put them back, Shift for five
-at a time, Esc to leave.
+at a time, Esc to leave. Outside a market, Esc saves and returns to the title.
 
 Tests: `ctest --test-dir build` (or `./build/test_economy --routes`).
 
@@ -63,7 +69,8 @@ lat,lon. Add `HEXMARKET_MARKET=1` to open the local market, or
 | `src/goods.c` | Goods catalogue, tags, inventories, coins |
 | `src/npc.c` | Professions, NPC generation, preferences, stock, prices |
 | `src/trade.c` | Deal quotes and settlement |
-| `src/travel.c` | Terrain travel costs and A* routes |
+| `src/travel.c` | Terrain travel costs, provisions and A* routes |
+| `src/save.c` | Versioned save files |
 | `src/globe.c` | Globe mesh, lighting shader, camera, picking, overlays |
 | `src/ui.c` | Clay layout and renderer, raygui controls, Nord styling, HUD |
 | `src/ui_market.c` | Market screen |

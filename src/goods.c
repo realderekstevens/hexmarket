@@ -5,7 +5,7 @@
 #define T(x) TAGBIT(TAG_##x)
 
 const Good GOODS[GOOD_COUNT] = {
-    /*                     name               value  weight  tags                          origin       carry */
+    /*                     name               value  weight  tags                          origin       carry upkeep */
     [GOOD_PENNY]      = { "Copper pennies",      1,  0.0f, T(COIN),                       NO_REALM,     0 },
     [GOOD_GROAT]      = { "Silver groats",      10,  0.0f, T(COIN),                       NO_REALM,     0 },
     [GOOD_DUCAT]      = { "Gold ducats",       100,  0.0f, T(COIN),                       NO_REALM,     0 },
@@ -54,8 +54,8 @@ const Good GOODS[GOOD_COUNT] = {
     [GOOD_CANDLES]    = { "Beeswax candles",     6,  1.0f, T(RELIGIOUS) | T(HOUSEHOLD),   R_HORDE,      0 },
     [GOOD_HERBS]      = { "Medicinal herbs",    40,  1.0f, T(MEDICINE),                   NO_REALM,     0 },
 
-    [GOOD_PACKHORSE]  = { "Packhorse",         300,  0.0f, T(ANIMAL),                     NO_REALM,    60 },
-    [GOOD_CAMEL]      = { "Camel",             450,  0.0f, T(ANIMAL),                     R_MAMLUK,    90 },
+    [GOOD_PACKHORSE]  = { "Packhorse",         300,  0.0f, T(ANIMAL),                     NO_REALM,    60, 2 },
+    [GOOD_CAMEL]      = { "Camel",             450,  0.0f, T(ANIMAL),                     R_MAMLUK,    90, 1 },
 };
 
 static const char *TAG_NAMES[TAG_COUNT] = {
@@ -95,6 +95,13 @@ int inv_capacity(const Inventory *inv)
     int c = BASE_CARRY;
     for (int g = 0; g < GOOD_COUNT; g++) c += inv->count[g] * GOODS[g].carry;
     return c;
+}
+
+int inv_upkeep_per_day(const Inventory *inv)
+{
+    int u = MERCHANT_UPKEEP;
+    for (int g = 0; g < GOOD_COUNT; g++) u += inv->count[g] * GOODS[g].upkeep;
+    return u;
 }
 
 int inv_goods_value(const Inventory *inv)

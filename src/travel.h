@@ -16,6 +16,8 @@ typedef struct Route {
 } Route;
 
 float travel_tile_days(Terrain t);  /* < 0 = impassable */
+/* Provisions for a journey of `days` at `perDay` pennies a day. */
+int   travel_provisions(float days, int perDay);
 bool  travel_find_route(const World *w, int from, int to, Route *out);
 void  route_free(Route *r);
 

@@ -56,6 +56,9 @@ int main(int argc, char **argv)
           "purse re-mint");
     inv.count[GOOD_PACKHORSE] = 2;
     CHECK(inv_capacity(&inv) == BASE_CARRY + 120, "packhorses add capacity");
+    inv.count[GOOD_CAMEL] = 1;
+    CHECK(inv_upkeep_per_day(&inv) == MERCHANT_UPKEEP + 2 * 2 + 1, "upkeep: you + 2 horses + 1 camel");
+    CHECK(travel_provisions(19.0f, 3) == 57 && travel_provisions(19.5f, 3) == 60 && travel_provisions(0, 3) == 0, "provisions round part days up");
 
     /* Stock respects wealth, is deterministic per day, and sells above what it buys. */
     for (int i = 0; i < w.npcCount; i++) {

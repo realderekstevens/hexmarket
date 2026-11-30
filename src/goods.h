@@ -43,6 +43,7 @@ typedef struct Good {
     uint32_t tags;      /* TAGBIT mask */
     int origin;         /* realm index (see world.c), or NO_REALM if made everywhere */
     int carry;          /* extra capacity per unit (pack animals) */
+    int upkeep;         /* pennies per day on the road (pack animals) */
 } Good;
 
 extern const Good GOODS[GOOD_COUNT];
@@ -50,6 +51,9 @@ extern const Good GOODS[GOOD_COUNT];
 const char *tag_name(Tag t);
 bool good_has_tag(int good, Tag t);
 bool good_is_coin(int good);
+
+/* What the merchant eats per day on the road, in pennies. */
+#define MERCHANT_UPKEEP 1
 
 /* Base capacity of a merchant on foot, before pack animals. */
 #define BASE_CARRY 20
@@ -63,5 +67,6 @@ void  inv_set_purse(Inventory *inv, int value); /* re-mint as ducats/groats/penn
 float inv_weight(const Inventory *inv);
 int   inv_capacity(const Inventory *inv);
 int   inv_goods_value(const Inventory *inv);    /* base value of non-coin goods */
+int   inv_upkeep_per_day(const Inventory *inv); /* provisions for you and your animals */
 
 #endif
