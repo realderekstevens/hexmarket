@@ -43,6 +43,11 @@ void npcs_generate(struct World *w, uint32_t seed);
 /* Re-roll stock if it was last rolled on a different day. */
 void npc_restock(const struct World *w, Npc *n, int day);
 
+/* Reputation narrows a trader's margins: each point is 1% better on both
+ * buying and selling, up to NPC_MAX_REP_BONUS. */
+#define NPC_MAX_REP_BONUS 10
+int  npc_rate_bonus(const Npc *n);                              /* percent */
+
 int  npc_bias(const struct World *w, const Npc *n, int good);  /* percent */
 bool npc_will_buy(const struct World *w, const Npc *n, int good);
 int  npc_sell_price(const struct World *w, const Npc *n, int good); /* NPC sells to you */

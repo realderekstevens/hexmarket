@@ -171,17 +171,22 @@ static float npc_value(const struct World *w, const Npc *n, int good)
     return GOODS[good].value * (1.0f + npc_bias(w, n, good) / 100.0f);
 }
 
+int npc_rate_bonus(const Npc *n)
+{
+    return n->reputation < 0 ? 0 : (n->reputation > NPC_MAX_REP_BONUS ? NPC_MAX_REP_BONUS : n->reputation);
+}
+
 int npc_sell_price(const struct World *w, const Npc *n, int good)
 {
     if (good_is_coin(good)) return GOODS[good].value;
-    int p = (int)ceilf(npc_value(w, n, good) * 1.15f);
+    int p = (int)ceilf(npc_value(w, n, good) * (1.15f - npc_rate_bonus(n) / 100.0f));
     return p < 1 ? 1 : p;
 }
 
 int npc_buy_price(const struct World *w, const Npc *n, int good)
 {
     if (good_is_coin(good)) return GOODS[good].value;
-    int p = (int)floorf(npc_value(w, n, good) * 0.85f);
+    int p = (int)floorf(npc_value(w, n, good) * (0.85f + npc_rate_bonus(n) / 100.0f));
     return p < 1 ? 1 : p;
 }
 

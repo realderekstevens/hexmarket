@@ -40,7 +40,7 @@ bool trade_execute(const struct World *w, Npc *n, Inventory *player, Basket *b, 
     }
     inv_set_purse(player, inv_purse(player) - q.net);
     inv_set_purse(&n->stock, inv_purse(&n->stock) + q.net);
-    n->reputation++;
+    if (q.buyTotal + q.sellTotal >= TRADE_REP_MIN_VALUE) n->reputation++;
     memset(b, 0, sizeof(*b));
     return true;
 }

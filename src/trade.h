@@ -29,6 +29,9 @@ typedef struct DealQuote {
 
 DealQuote trade_quote(const struct World *w, const Npc *n, const Inventory *player, const Basket *b);
 
+/* Deals worth at least this much (bought + sold) earn a reputation point. */
+#define TRADE_REP_MIN_VALUE 20
+
 /* Applies the deal if it quotes ok. Returns false (and changes nothing) otherwise. */
 bool trade_execute(const struct World *w, Npc *n, Inventory *player, Basket *b, DealQuote *out);
 

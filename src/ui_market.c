@@ -85,6 +85,8 @@ static void trader_card(App *app, int npcIndex)
             ui_spacer();
             CLAY_TEXT(ui_str(profession_name(n->profession)), ui_text(FONT_REGULAR, 14, NORD8));
         }
+        if (n->reputation > 0)
+            CLAY_TEXT(ui_fmt("Reputation %d (%d%% better rates)", n->reputation, npc_rate_bonus(n)), ui_text(FONT_REGULAR, 13, NORD13));
         if (likes[0]) CLAY_TEXT(ui_fmt("Likes %s", likes), ui_text_wrap(FONT_REGULAR, 13, GOOD_BADGE));
         if (dislikes[0]) CLAY_TEXT(ui_fmt("Dislikes %s", dislikes), ui_text_wrap(FONT_REGULAR, 13, BAD_BADGE));
     }
@@ -249,7 +251,11 @@ static void trade_area(App *app)
             CLAY_TEXT(ui_str(profession_name(n->profession)), ui_text(FONT_MEDIUM, 18, NORD8));
             ui_spacer();
             CLAY_TEXT(ui_fmt("Their purse %s", ui_thousands(inv_purse(&n->stock), " d").chars), ui_text(FONT_MEDIUM, 16, NORD13));
-            CLAY_TEXT(ui_fmt("Reputation %d", n->reputation), ui_text(FONT_REGULAR, 16, dim(NORD4, 170)));
+            int bonus = npc_rate_bonus(n);
+            if (bonus > 0)
+                CLAY_TEXT(ui_fmt("Reputation %d · rates %d%% better", n->reputation, bonus), ui_text(FONT_MEDIUM, 16, GOOD_BADGE));
+            else
+                CLAY_TEXT(CLAY_STRING("New customer"), ui_text(FONT_REGULAR, 16, dim(NORD4, 170)));
         }
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .childGap = 16 } }) {
             wares_column(app, n);

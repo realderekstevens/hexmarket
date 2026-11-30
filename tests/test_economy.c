@@ -99,7 +99,16 @@ int main(int argc, char **argv)
         CHECK(player.count[g] == 1 && m->stock.count[g] == npcHad - 1, "goods moved");
         CHECK(inv_purse(&player) + inv_purse(&m->stock) == coinsBefore, "coin conserved");
         CHECK(inv_purse(&player) == 2000 - q.net, "player paid the net");
-        CHECK(m->reputation == 1, "reputation rises");
+        CHECK(m->reputation == (q.buyTotal + q.sellTotal >= TRADE_REP_MIN_VALUE ? 1 : 0), "reputation rises with a real deal");
+
+        /* Better reputation narrows the margins, but never inverts them. */
+        Npc loyal = *m;
+        loyal.reputation = 0;
+        int sell0 = npc_sell_price(&w, &loyal, GOOD_PEPPER), buy0 = npc_buy_price(&w, &loyal, GOOD_PEPPER);
+        loyal.reputation = 50;
+        int sell10 = npc_sell_price(&w, &loyal, GOOD_PEPPER), buy10 = npc_buy_price(&w, &loyal, GOOD_PEPPER);
+        CHECK(npc_rate_bonus(&loyal) == NPC_MAX_REP_BONUS, "bonus capped");
+        CHECK(sell10 < sell0 && buy10 > buy0 && sell10 >= buy10, "rep improves both prices (%d->%d, %d->%d)", sell0, sell10, buy0, buy10);
 
         Basket over = { 0 };
         over.buy[g] = 999;
