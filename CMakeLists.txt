@@ -1,0 +1,52 @@
+cmake_minimum_required(VERSION 3.24)
+project(hexmarket C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+
+# raylib: fetched and pinned so every clone builds the same thing.
+# -DHEXMARKET_SYSTEM_RAYLIB=ON uses an installed raylib instead (faster first build).
+option(HEXMARKET_SYSTEM_RAYLIB "Use the system raylib instead of fetching it" OFF)
+set(RAYLIB_VERSION 6.2)
+
+if(HEXMARKET_SYSTEM_RAYLIB)
+  find_package(raylib ${RAYLIB_VERSION} REQUIRED)
+else()
+  include(FetchContent)
+  set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(raylib
+    GIT_REPOSITORY https://github.com/raysan5/raylib.git
+    GIT_TAG ${RAYLIB_VERSION}
+    GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(raylib)
+endif()
+
+add_executable(hexmarket
+  src/main.c
+  src/world.c
+  src/earth.c
+  src/hexsphere.c
+  src/globe.c
+  src/ui.c
+  src/vendor_impl.c)
+
+target_include_directories(hexmarket PRIVATE src vendor/clay vendor/raygui)
+target_compile_definitions(hexmarket PRIVATE
+  RAYMATH_STATIC_INLINE
+  ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets")
+target_link_libraries(hexmarket PRIVATE raylib m)
+
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(hexmarket PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
+  # Third-party headers are not ours to fix.
+  set_source_files_properties(src/vendor_impl.c PROPERTIES COMPILE_OPTIONS "-w")
+endif()
+
+# Ship the assets next to the binary so it runs from anywhere.
+add_custom_command(TARGET hexmarket POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:hexmarket>/assets)

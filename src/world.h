@@ -1,0 +1,84 @@
+/* world.h - everything about one world lives in a World struct (no globals),
+ * so more worlds can be loaded side by side later. */
+#ifndef WORLD_H
+#define WORLD_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "raylib.h"
+#include "hexsphere.h"
+
+typedef enum Terrain {
+    TERRAIN_DEEP_SEA,
+    TERRAIN_SEA,
+    TERRAIN_SHALLOWS,
+    TERRAIN_SEA_ICE,
+    TERRAIN_PLAINS,
+    TERRAIN_STEPPE,
+    TERRAIN_DESERT,
+    TERRAIN_FOREST,
+    TERRAIN_JUNGLE,
+    TERRAIN_TUNDRA,
+    TERRAIN_HILLS,
+    TERRAIN_MOUNTAINS,
+    TERRAIN_SNOW,
+    TERRAIN_COUNT
+} Terrain;
+
+const char *terrain_name(Terrain t);
+Color       terrain_color(Terrain t);
+bool        terrain_is_water(Terrain t);
+
+#define WORLD_MAX_REALMS 16
+#define WORLD_MAX_CITIES 64
+
+typedef struct Realm {
+    const char *name;
+    Color color;
+    int capital;            /* index into World.cities */
+} Realm;
+
+typedef struct City {
+    const char *name;
+    float lat, lon;         /* degrees */
+    int realm;              /* index into World.realms */
+    bool capital;
+    int tile;               /* tile the city sits on */
+} City;
+
+typedef struct Segment { Vector3 a, b; } Segment;
+
+typedef struct World {
+    const char *name;
+    float radius;
+    int subdivisions;
+
+    int tileCount;
+    Tile *tiles;            /* geometry: centre, corners, neighbours */
+
+    /* Per-tile data, all tileCount long. */
+    Terrain *terrain;
+    float *lat, *lon;       /* degrees */
+    float *elevation;       /* metres */
+    float *precip;          /* mm/yr, < 0 unknown */
+    int8_t *realm;          /* -1 = unclaimed */
+    int16_t *city;          /* -1 = none */
+
+    Realm realms[WORLD_MAX_REALMS];
+    int realmCount;
+    City cities[WORLD_MAX_CITIES];
+    int cityCount;
+
+    /* Precomputed line work for the renderer. */
+    Segment *coast;   int coastCount;
+    Segment *borders; int borderCount;
+} World;
+
+/* Build the historical Earth (c. 1300) at the given subdivision level. */
+bool world_build_earth(World *w, int subdivisions, float radius);
+void world_free(World *w);
+
+/* Tile whose centre is closest to the direction of p (any length). */
+int world_tile_nearest(const World *w, Vector3 p);
+
+#endif

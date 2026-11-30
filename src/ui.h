@@ -1,0 +1,20 @@
+/* ui.h - Clay lays out and draws the panels; raygui supplies the controls,
+ * placed inside rectangles Clay computes. Layout happens in 1920x1080
+ * "design units" and is scaled to the window when drawn. */
+#ifndef UI_H
+#define UI_H
+
+#include <stdbool.h>
+#include "app.h"
+
+void ui_init(App *app);
+void ui_shutdown(void);
+
+/* Feed this frame's pointer to Clay. Returns true when the pointer is over a
+ * panel (based on the previous frame's layout), so the globe should ignore it. */
+bool ui_begin_frame(App *app);
+
+/* Build this frame's layout and draw it (panels, text, then raygui controls). */
+void ui_draw(App *app);
+
+#endif
