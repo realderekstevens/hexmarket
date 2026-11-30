@@ -42,8 +42,6 @@ bool terrain_is_water(Terrain t) { return TERRAIN_INFO[t].water; }
 typedef struct { const char *name; Color color; } RealmDef;
 typedef struct { const char *name; float lat, lon; int realm; bool capital; } CityDef;
 
-enum { R_ENGLAND, R_FRANCE, R_HRE, R_ITALY, R_BYZANTIUM, R_MAMLUK, R_ILKHANATE, R_HORDE, R_CHAGATAI, R_YUAN, R_COUNT };
-
 static const RealmDef REALMS[R_COUNT] = {
     [R_ENGLAND]   = { "Kingdom of England",      { 191,  97, 106, 255 } },
     [R_FRANCE]    = { "Kingdom of France",       {  94, 129, 172, 255 } },
@@ -166,7 +164,7 @@ static Segment tile_edge(const Tile *t, int k)
 
 /* ------------------------------------------------------------------- build */
 
-bool world_build_earth(World *w, int subdivisions, float radius)
+bool world_build_earth(World *w, int subdivisions, float radius, uint32_t seed)
 {
     memset(w, 0, sizeof(*w));
     w->name = "Earth, Anno 1300";
@@ -240,7 +238,7 @@ bool world_build_earth(World *w, int subdivisions, float radius)
     for (int c = 0; c < CITY_COUNT; c++) {
         const CityDef *d = &CITIES[c];
         City *city = &w->cities[c];
-        *city = (City){ d->name, d->lat, d->lon, d->realm, d->capital, -1 };
+        *city = (City){ d->name, d->lat, d->lon, d->realm, d->capital, -1, 0, 0 };
         if (d->capital) w->realms[d->realm].capital = c;
 
         Vector3 pos = earth_latlon_to_unit(d->lat, d->lon);
@@ -271,6 +269,8 @@ bool world_build_earth(World *w, int subdivisions, float radius)
         }
     }
 
+    npcs_generate(w, seed);
+
     /* Line work: coastlines and realm borders. */
     w->coast = malloc(sizeof(Segment) * n * 3);
     w->borders = malloc(sizeof(Segment) * n * 3);
@@ -292,6 +292,6 @@ void world_free(World *w)
 {
     free(w->tiles); free(w->terrain); free(w->lat); free(w->lon);
     free(w->elevation); free(w->precip); free(w->realm); free(w->city);
-    free(w->coast); free(w->borders);
+    free(w->coast); free(w->borders); free(w->npcs);
     memset(w, 0, sizeof(*w));
 }

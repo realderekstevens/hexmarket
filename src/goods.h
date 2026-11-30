@@ -1,0 +1,67 @@
+/* goods.h - the goods catalogue, item tags, and inventories.
+ *
+ * Every good has a base value in pennies (d), a weight, a set of tags that
+ * NPC preferences key off, and an origin realm where it is produced (and
+ * therefore cheaper). Coins are goods too: pennies, groats and ducats. */
+#ifndef GOODS_H
+#define GOODS_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef enum Tag {
+    TAG_FOOD, TAG_DRINK, TAG_SPICE, TAG_CLOTH, TAG_LUXURY, TAG_METAL, TAG_TOOL,
+    TAG_WEAPON, TAG_ARMOR, TAG_BOOK, TAG_MEDICINE, TAG_DYE, TAG_RELIGIOUS,
+    TAG_TIMBER, TAG_ANIMAL, TAG_COIN, TAG_GEM, TAG_FUR, TAG_CERAMIC, TAG_HOUSEHOLD,
+    TAG_COUNT
+} Tag;
+
+#define TAGBIT(t) (1u << (t))
+
+typedef enum GoodId {
+    GOOD_PENNY, GOOD_GROAT, GOOD_DUCAT,          /* coins first */
+    GOOD_GRAIN, GOOD_BREAD, GOOD_SALT, GOOD_SALT_FISH, GOOD_OLIVE_OIL, GOOD_SUGAR,
+    GOOD_WINE, GOOD_ALE, GOOD_TEA,
+    GOOD_PEPPER, GOOD_CINNAMON, GOOD_SAFFRON, GOOD_INCENSE,
+    GOOD_RAW_WOOL, GOOD_WOOL_CLOTH, GOOD_LINEN, GOOD_COTTON, GOOD_SILK,
+    GOOD_INDIGO, GOOD_ALUM,
+    GOOD_FURS, GOOD_AMBER, GOOD_PEARLS,
+    GOOD_IRON, GOOD_COPPER, GOOD_TOOLS, GOOD_SWORDS, GOOD_MAIL,
+    GOOD_TIMBER, GOOD_GLASS, GOOD_PORCELAIN,
+    GOOD_PAPER, GOOD_BOOKS, GOOD_CANDLES, GOOD_HERBS,
+    GOOD_PACKHORSE, GOOD_CAMEL,
+    GOOD_COUNT
+} GoodId;
+
+#define COIN_COUNT 3
+#define NO_REALM (-1)
+
+typedef struct Good {
+    const char *name;
+    int value;          /* base value in pennies */
+    float weight;       /* per unit; capacity is in the same units */
+    uint32_t tags;      /* TAGBIT mask */
+    int origin;         /* realm index (see world.c), or NO_REALM if made everywhere */
+    int carry;          /* extra capacity per unit (pack animals) */
+} Good;
+
+extern const Good GOODS[GOOD_COUNT];
+
+const char *tag_name(Tag t);
+bool good_has_tag(int good, Tag t);
+bool good_is_coin(int good);
+
+/* Base capacity of a merchant on foot, before pack animals. */
+#define BASE_CARRY 20
+
+typedef struct Inventory {
+    int count[GOOD_COUNT];
+} Inventory;
+
+int   inv_purse(const Inventory *inv);          /* total coin value, pennies */
+void  inv_set_purse(Inventory *inv, int value); /* re-mint as ducats/groats/pennies */
+float inv_weight(const Inventory *inv);
+int   inv_capacity(const Inventory *inv);
+int   inv_goods_value(const Inventory *inv);    /* base value of non-coin goods */
+
+#endif

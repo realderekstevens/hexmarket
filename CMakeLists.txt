@@ -26,22 +26,35 @@ else()
   FetchContent_MakeAvailable(raylib)
 endif()
 
-add_executable(hexmarket
-  src/main.c
+# World and economy code shared by the game and the headless tests.
+add_library(hexcore STATIC
   src/world.c
   src/earth.c
   src/hexsphere.c
+  src/goods.c
+  src/npc.c
+  src/trade.c)
+target_include_directories(hexcore PUBLIC src)
+target_compile_definitions(hexcore PUBLIC RAYMATH_STATIC_INLINE)
+# Only raylib's headers are needed (Vector3, Color); no window code runs.
+target_include_directories(hexcore PUBLIC $<TARGET_PROPERTY:raylib,INTERFACE_INCLUDE_DIRECTORIES>)
+target_link_libraries(hexcore PUBLIC m)
+
+add_executable(hexmarket
+  src/main.c
   src/globe.c
   src/ui.c
+  src/ui_market.c
   src/vendor_impl.c)
 
 target_include_directories(hexmarket PRIVATE src vendor/clay vendor/raygui)
 target_compile_definitions(hexmarket PRIVATE
   RAYMATH_STATIC_INLINE
   ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets")
-target_link_libraries(hexmarket PRIVATE raylib m)
+target_link_libraries(hexmarket PRIVATE hexcore raylib m)
 
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(hexcore PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
   target_compile_options(hexmarket PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
   # Third-party headers are not ours to fix.
   set_source_files_properties(src/vendor_impl.c PROPERTIES COMPILE_OPTIONS "-w")
@@ -50,3 +63,8 @@ endif()
 # Ship the assets next to the binary so it runs from anywhere.
 add_custom_command(TARGET hexmarket POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/assets $<TARGET_FILE_DIR:hexmarket>/assets)
+
+enable_testing()
+add_executable(test_economy tests/test_economy.c)
+target_link_libraries(test_economy PRIVATE hexcore)
+add_test(NAME economy COMMAND test_economy)

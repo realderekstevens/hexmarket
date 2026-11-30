@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include "raylib.h"
 #include "hexsphere.h"
+#include "npc.h"
 
 typedef enum Terrain {
     TERRAIN_DEEP_SEA,
@@ -29,6 +30,12 @@ const char *terrain_name(Terrain t);
 Color       terrain_color(Terrain t);
 bool        terrain_is_water(Terrain t);
 
+/* Realms of the Earth world, c. 1300. Goods reference these as origins. */
+typedef enum RealmId {
+    R_ENGLAND, R_FRANCE, R_HRE, R_ITALY, R_BYZANTIUM, R_MAMLUK,
+    R_ILKHANATE, R_HORDE, R_CHAGATAI, R_YUAN, R_COUNT
+} RealmId;
+
 #define WORLD_MAX_REALMS 16
 #define WORLD_MAX_CITIES 64
 
@@ -44,6 +51,7 @@ typedef struct City {
     int realm;              /* index into World.realms */
     bool capital;
     int tile;               /* tile the city sits on */
+    int firstNpc, npcCount; /* range in World.npcs */
 } City;
 
 typedef struct Segment { Vector3 a, b; } Segment;
@@ -69,13 +77,16 @@ typedef struct World {
     City cities[WORLD_MAX_CITIES];
     int cityCount;
 
+    Npc *npcs;
+    int npcCount;
+
     /* Precomputed line work for the renderer. */
     Segment *coast;   int coastCount;
     Segment *borders; int borderCount;
 } World;
 
 /* Build the historical Earth (c. 1300) at the given subdivision level. */
-bool world_build_earth(World *w, int subdivisions, float radius);
+bool world_build_earth(World *w, int subdivisions, float radius, uint32_t seed);
 void world_free(World *w);
 
 /* Tile whose centre is closest to the direction of p (any length). */

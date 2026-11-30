@@ -1,0 +1,130 @@
+/* test_economy.c - headless checks for world building, NPCs, stock and prices.
+ * Run: ./build/test_economy [city]   (prints that city's market when given) */
+#include "world.h"
+#include "goods.h"
+#include "npc.h"
+#include "trade.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int failures = 0;
+#define CHECK(cond, ...) do { if (!(cond)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static void dump_city(World *w, int c)
+{
+    City *city = &w->cities[c];
+    printf("== %s (%s)\n", city->name, w->realms[city->realm].name);
+    for (int i = 0; i < city->npcCount; i++) {
+        Npc *n = &w->npcs[city->firstNpc + i];
+        npc_restock(w, n, 1);
+        char likes[128], dislikes[128];
+        npc_likes_text(w, n, likes, sizeof likes, dislikes, sizeof dislikes);
+        printf("  %-12s %-12s purse %5d d | likes: %s | dislikes: %s\n", n->name, profession_name(n->profession),
+               inv_purse(&n->stock), likes, dislikes);
+        for (int g = COIN_COUNT; g < GOOD_COUNT; g++)
+            if (n->stock.count[g])
+                printf("      %2d x %-18s sells %4d  buys %4d  bias %+d%%\n", n->stock.count[g], GOODS[g].name,
+                       npc_sell_price(w, n, g), npc_buy_price(w, n, g), npc_bias(w, n, g));
+    }
+}
+
+int main(int argc, char **argv)
+{
+    static World w;
+    CHECK(world_build_earth(&w, 5, 1.0f, 1300u), "world builds");
+    CHECK(w.tileCount == 10242, "level 5 has 10242 tiles, got %d", w.tileCount);
+
+    /* Pentagons (the first 12 tiles) are all at sea. */
+    for (int i = 0; i < 12; i++) CHECK(terrain_is_water(w.terrain[i]), "pentagon %d is on land", i);
+
+    /* Every city stands on land, has a realm, and has NPCs including a merchant. */
+    for (int c = 0; c < w.cityCount; c++) {
+        City *city = &w.cities[c];
+        CHECK(!terrain_is_water(w.terrain[city->tile]), "%s is on water", city->name);
+        CHECK(w.realm[city->tile] == city->realm, "%s tile is not in its own realm", city->name);
+        CHECK(city->npcCount >= 4, "%s has %d NPCs", city->name, city->npcCount);
+        CHECK(w.npcs[city->firstNpc].profession == PROF_MERCHANT, "%s has no merchant first", city->name);
+    }
+
+    /* Coins re-mint without losing value. */
+    Inventory inv = { 0 };
+    inv_set_purse(&inv, 1234);
+    CHECK(inv_purse(&inv) == 1234 && inv.count[GOOD_DUCAT] == 12 && inv.count[GOOD_GROAT] == 3 && inv.count[GOOD_PENNY] == 4,
+          "purse re-mint");
+    inv.count[GOOD_PACKHORSE] = 2;
+    CHECK(inv_capacity(&inv) == BASE_CARRY + 120, "packhorses add capacity");
+
+    /* Stock respects wealth, is deterministic per day, and sells above what it buys. */
+    for (int i = 0; i < w.npcCount; i++) {
+        Npc *n = &w.npcs[i];
+        npc_restock(&w, n, 1);
+        Inventory first = n->stock;
+        n->stockDay = -1;
+        npc_restock(&w, n, 1);
+        CHECK(memcmp(&first, &n->stock, sizeof first) == 0, "%s restock not deterministic", n->name);
+        CHECK(inv_purse(&n->stock) >= 10, "%s is broke", n->name);
+        for (int g = COIN_COUNT; g < GOOD_COUNT; g++)
+            CHECK(npc_sell_price(&w, n, g) >= npc_buy_price(&w, n, g), "%s buys %s above sell price", n->name, GOODS[g].name);
+    }
+
+    /* Local goods are cheaper at home: Venetian glass costs less in Venice than in Paris. */
+    int venice = -1, paris = -1;
+    for (int c = 0; c < w.cityCount; c++) {
+        if (!strcmp(w.cities[c].name, "Venice")) venice = c;
+        if (!strcmp(w.cities[c].name, "Paris")) paris = c;
+    }
+    Npc *vm = &w.npcs[w.cities[venice].firstNpc], *pm = &w.npcs[w.cities[paris].firstNpc];
+    CHECK(npc_bias(&w, vm, GOOD_GLASS) < npc_bias(&w, pm, GOOD_GLASS) || vm->personalSet || pm->personalSet,
+          "local discount for glass");
+
+    /* A deal moves goods and settles the difference in coin; value is conserved. */
+    {
+        Npc *m = vm;
+        npc_restock(&w, m, 1);
+        Inventory player = { 0 };
+        inv_set_purse(&player, 2000);
+        player.count[GOOD_RAW_WOOL] = 2;
+        int g = -1;
+        for (int k = COIN_COUNT; k < GOOD_COUNT; k++) if (m->stock.count[k] && GOODS[k].weight <= 5) { g = k; break; }
+        CHECK(g >= 0, "merchant has something light to sell");
+        Basket b = { 0 };
+        b.buy[g] = 1;
+        b.sell[GOOD_RAW_WOOL] = npc_will_buy(&w, m, GOOD_RAW_WOOL) ? 1 : 0;
+        int coinsBefore = inv_purse(&player) + inv_purse(&m->stock);
+        int npcHad = m->stock.count[g];
+        DealQuote q;
+        CHECK(trade_execute(&w, m, &player, &b, &q), "deal executes");
+        CHECK(player.count[g] == 1 && m->stock.count[g] == npcHad - 1, "goods moved");
+        CHECK(inv_purse(&player) + inv_purse(&m->stock) == coinsBefore, "coin conserved");
+        CHECK(inv_purse(&player) == 2000 - q.net, "player paid the net");
+        CHECK(m->reputation == 1, "reputation rises");
+
+        Basket over = { 0 };
+        over.buy[g] = 999;
+        CHECK(!trade_quote(&w, m, &player, &over).ok, "cannot buy more than stock");
+        Inventory poor = { 0 };
+        Basket tooDear = { 0 };
+        tooDear.buy[g] = 1;
+        CHECK(!trade_quote(&w, m, &poor, &tooDear).ok && !trade_quote(&w, m, &poor, &tooDear).playerCanPay, "empty purse cannot pay");
+
+        /* Too heavy: timber with no pack animal. */
+        Inventory onFoot = { 0 };
+        inv_set_purse(&onFoot, 100000);
+        Npc fake = *m;
+        fake.stock.count[GOOD_TIMBER] = 5;
+        Basket logs = { 0 };
+        logs.buy[GOOD_TIMBER] = 5;
+        DealQuote hq = trade_quote(&w, &fake, &onFoot, &logs);
+        CHECK(!hq.fits && !hq.ok, "100 weight of timber does not fit a merchant on foot");
+    }
+
+    if (argc > 1) {
+        for (int c = 0; c < w.cityCount; c++)
+            if (!strcmp(w.cities[c].name, argv[1])) dump_city(&w, c);
+    }
+
+    world_free(&w);
+    printf(failures ? "%d check(s) failed\n" : "all checks passed\n", failures);
+    return failures ? 1 : 0;
+}
