@@ -52,6 +52,7 @@ typedef struct City {
     bool capital;
     int tile;               /* tile the city sits on */
     int firstNpc, npcCount; /* range in World.npcs */
+    int marketDay;          /* weekday of the weekly market, 0 = Monday */
 } City;
 
 typedef struct Segment { Vector3 a, b; } Segment;

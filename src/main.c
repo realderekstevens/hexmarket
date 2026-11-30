@@ -36,7 +36,7 @@ void app_open_market(App *app, int city)
     memset(&app->market, 0, sizeof(app->market));
     app->market.open = true;
     app->market.city = city;
-    app->market.npc = c->firstNpc;   /* start with the merchant */
+    app->market.npc = c->firstNpc;   /* start with the merchant, who is always there */
     app_log(app, "You enter the market of %s.", c->name);
 }
 
@@ -84,6 +84,24 @@ void app_start_journey(App *app)
     int city = app->world.city[dest];
     if (city >= 0) app_log(app, "The caravan sets out for %s, about %.0f days away.", app->world.cities[city].name, j->trip.days);
     else app_log(app, "The caravan sets out into the %s, about %.0f days away.", TextToLower(terrain_name(app->world.terrain[dest])), j->trip.days);
+}
+
+void app_rest_day(App *app)
+{
+    if (app->journey.active) return;
+    int cost = inv_upkeep_per_day(&app->player.inv);
+    if (inv_purse(&app->player.inv) < cost) {
+        app_log(app, "You can't afford a day's provisions.");
+        return;
+    }
+    inv_set_purse(&app->player.inv, inv_purse(&app->player.inv) - cost);
+    app->player.day++;
+    int city = app_player_city(app);
+    if (city >= 0 && city_days_to_market(&app->world, city, app->player.day) == 0)
+        app_log(app, "You rest a day (%d d). It's market day in %s!", cost, app->world.cities[city].name);
+    else
+        app_log(app, "You rest a day (%d d). It is now %s, day %d.", cost, weekday_name(world_weekday(app->player.day)), app->player.day);
+    app_save(app);
 }
 
 Vector3 app_caravan_position(const App *app)

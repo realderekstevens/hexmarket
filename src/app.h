@@ -81,6 +81,7 @@ int  app_player_city(const App *app);       /* city index the caravan is in, or 
 void app_open_market(App *app, int city);
 void app_close_market(App *app);
 void app_start_journey(App *app);
+void app_rest_day(App *app);                /* wait a day where you are, paying provisions */
 Vector3 app_caravan_position(const App *app);
 
 #endif

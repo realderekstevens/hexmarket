@@ -401,7 +401,13 @@ void ui_market_layout(App *app)
                     CLAY_TEXT(ui_str(realm->name), ui_text(FONT_MEDIUM, 16, realm->color));
                 }
                 ui_spacer();
-                CLAY_TEXT(ui_fmt("Day %d", app->player.day), ui_text(FONT_MEDIUM, 17, NORD4));
+                int toMarket = city_days_to_market(w, app->market.city, app->player.day);
+                if (toMarket == 0) {
+                    CLAY({ .layout = { .padding = { 10, 10, 4, 4 } }, .backgroundColor = cca(NORD13, 45), .cornerRadius = CLAY_CORNER_RADIUS(6) }) {
+                        CLAY_TEXT(CLAY_STRING("Market day"), ui_text(FONT_BOLD, 15, NORD13));
+                    }
+                }
+                CLAY_TEXT(ui_fmt("%s, day %d", weekday_name(world_weekday(app->player.day)), app->player.day), ui_text(FONT_MEDIUM, 17, NORD4));
                 CLAY_TEXT(ui_fmt("Your purse %s", ui_thousands(inv_purse(&app->player.inv), " d").chars), ui_text(FONT_BOLD, 17, NORD13));
                 ui_control("MarketClose", 0, CTRL_BUTTON, "Leave market", &doClose, 170, 44, false);
             }
@@ -412,7 +418,17 @@ void ui_market_layout(App *app)
                     CLAY({ .id = CLAY_ID("TraderList"),
                            .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .childGap = 8, .layoutDirection = CLAY_TOP_TO_BOTTOM },
                            .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() } }) {
-                        for (int i = 0; i < city->npcCount; i++) trader_card(app, city->firstNpc + i);
+                        int away = 0;
+                        for (int i = 0; i < city->npcCount; i++) {
+                            int ni = city->firstNpc + i;
+                            if (npc_present(w, &w->npcs[ni], app->player.day)) trader_card(app, ni);
+                            else away++;
+                        }
+                        if (away) {
+                            CLAY_TEXT(ui_fmt("%d trader%s away today. Everyone comes on market day (%s).", away, away == 1 ? " is" : "s are",
+                                             weekday_name(city->marketDay)),
+                                      ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 150)));
+                        }
                     }
                 }
                 CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(1), CLAY_SIZING_GROW(0) } }, .backgroundColor = cc(NORD2) }) {}

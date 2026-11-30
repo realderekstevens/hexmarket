@@ -281,7 +281,7 @@ static void top_bar(App *app)
         int city = app_player_city(app);
         stat_chip("Location", ui_str(city >= 0 ? w->cities[city].name : "On the road"), NORD8);
         stat_chip("Purse", ui_thousands(inv_purse(inv), " d"), NORD13);
-        stat_chip("Day", ui_fmt("%d", app->player.day), NORD6);
+        stat_chip("Day", ui_fmt("%d · %.3s", app->player.day, weekday_name(world_weekday(app->player.day))), NORD6);
         stat_chip("Load", ui_fmt("%.0f / %d", inv_weight(inv), inv_capacity(inv)), NORD14);
         ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, 116, 40, false);
     }
@@ -291,7 +291,11 @@ static void side_panel(App *app)
 {
     const World *w = &app->world;
     int t = app->globe.selectedTile;
-    static bool enterMarket, doTravel;
+    static bool enterMarket, doTravel, doRest;
+    if (doRest) {
+        doRest = false;
+        app_rest_day(app);
+    }
     if (doTravel) {
         doTravel = false;
         app_start_journey(app);
@@ -334,7 +338,16 @@ static void side_panel(App *app)
             else
                 info_row("Elevation", ui_thousands((int)roundf(w->elevation[t]), " m"), BLANK, false);
             info_row("Rainfall", w->precip[t] >= 0 ? ui_thousands((int)roundf(w->precip[t]), " mm/yr") : CLAY_STRING("—"), BLANK, false);
-            if (ci >= 0) info_row("Market", ui_fmt("%d traders", w->cities[ci].npcCount), BLANK, false);
+            if (ci >= 0) {
+                int present = 0;
+                for (int i = 0; i < w->cities[ci].npcCount; i++)
+                    present += npc_present(w, &w->npcs[w->cities[ci].firstNpc + i], app->player.day);
+                info_row("Traders today", ui_fmt("%d of %d", present, w->cities[ci].npcCount), BLANK, false);
+                int toMarket = city_days_to_market(w, ci, app->player.day);
+                info_row("Market day", toMarket == 0 ? ui_fmt("today (%s)", weekday_name(w->cities[ci].marketDay))
+                                                     : ui_fmt("%s, in %d day%s", weekday_name(w->cities[ci].marketDay), toMarket, toMarket == 1 ? "" : "s"),
+                         BLANK, false);
+            }
 
             const Journey *j = &app->journey;
             bool here = app->player.tile == t;
@@ -355,6 +368,11 @@ static void side_panel(App *app)
                 ui_control("TravelHere", 0, CTRL_BUTTON, afford ? "Travel here" : "Not enough coin for provisions", &doTravel, 0, 44, !afford);
             } else {
                 CLAY_TEXT(CLAY_STRING("No caravan route reaches this tile."), ui_text(FONT_MEDIUM, 16, dim(NORD11, 230)));
+            }
+            if (here && !j->active) {
+                int cost = inv_upkeep_per_day(&app->player.inv);
+                ui_control("RestDay", 0, CTRL_BUTTON, TextFormat("Rest a day (%d d)", cost), &doRest, 0, 44,
+                           inv_purse(&app->player.inv) < cost);
             }
             if (ci >= 0)
                 ui_control("EnterMarket", 0, CTRL_BUTTON, here && !j->active ? "Enter market" : "Market (travel here first)",

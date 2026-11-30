@@ -39,6 +39,7 @@ typedef struct Npc {
      *   turnover     - how quickly their stock sells through and refreshes */
     uint8_t frugal, haggle, closeToDeal, reachingDeal, turnover;
     int haggleLockDay;      /* walked away from haggling on this day; -1 = none */
+    uint8_t daysMask;       /* weekdays at their stall, bit 0 = Monday */
     uint32_t seed;
     int stockDay;           /* day the stock was last rolled; -1 = never */
     Inventory stock;
@@ -49,7 +50,16 @@ const char *profession_name(int p);
 /* Fill World.npcs and each city's NPC range. */
 void npcs_generate(struct World *w, uint32_t seed);
 
-/* Re-roll stock if it was last rolled on a different day. */
+/* The calendar: day 1 is Friday 1 January 1300. */
+int  world_weekday(int day);                /* 0 = Monday .. 6 = Sunday */
+const char *weekday_name(int weekday);
+int  city_days_to_market(const struct World *w, int city, int day); /* 0 = today */
+
+bool npc_present(const struct World *w, const Npc *n, int day);
+int  npc_restock_every(const Npc *n);       /* days between deliveries */
+
+/* Refresh stock when the trader's restock interval has passed, or on their
+ * city's market day (with a fuller stall). Otherwise stock carries over. */
 void npc_restock(const struct World *w, Npc *n, int day);
 
 /* Reputation narrows a trader's margins: each point is 1% better on both

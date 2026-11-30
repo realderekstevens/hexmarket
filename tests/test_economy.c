@@ -158,6 +158,30 @@ int main(int argc, char **argv)
         }
     }
 
+    /* Calendar and market days. */
+    {
+        CHECK(world_weekday(1) == 4 && world_weekday(4) == 0 && world_weekday(8) == 4, "day 1 is a Friday");
+        for (int c = 0; c < w.cityCount; c++) {
+            const City *city = &w.cities[c];
+            int d = 1 + city_days_to_market(&w, c, 1);
+            CHECK(world_weekday(d) == city->marketDay && city_days_to_market(&w, c, d) == 0, "%s market day maths", city->name);
+            for (int i = 0; i < city->npcCount; i++)
+                CHECK(npc_present(&w, &w.npcs[city->firstNpc + i], d), "everyone is in %s on market day", city->name);
+            CHECK(npc_present(&w, &w.npcs[city->firstNpc], d + 1), "%s merchant is there every day", city->name);
+        }
+        /* Stock carries over between deliveries and refreshes after the interval. */
+        Npc *n = &w.npcs[3];
+        n->stockDay = -1;
+        int start = 100;
+        while (city_days_to_market(&w, n->city, start) == 0 || city_days_to_market(&w, n->city, start + 1) == 0) start++;
+        npc_restock(&w, n, start);
+        n->stock.count[GOOD_SILK] += 7;              /* something you sold them */
+        npc_restock(&w, n, start + 1);
+        CHECK(n->stock.count[GOOD_SILK] >= 7 && n->stockDay == start, "stock carries over to the next day");
+        npc_restock(&w, n, start + npc_restock_every(n));
+        CHECK(n->stockDay == start + npc_restock_every(n), "stock refreshes after %d days", npc_restock_every(n));
+    }
+
     /* Haggling: counters move towards you, never past the floor; patience runs out. */
     {
         Npc n = w.npcs[0];

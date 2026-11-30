@@ -247,6 +247,8 @@ void npcs_generate(struct World *w, uint32_t seed)
         Rng r = { mix(seed, (uint32_t)c + 1) };
         int count = city->capital ? 6 : 4;
         city->firstNpc = w->npcCount;
+        Rng md = { mix(seed ^ 0xDA75u, (uint32_t)c + 1) };
+        city->marketDay = rng_range(&md, 0, 6);
         city->npcCount = count;
 
         bool profUsed[PROF_COUNT] = { 0 };
@@ -294,6 +296,15 @@ void npcs_generate(struct World *w, uint32_t seed)
             n->reachingDeal = (uint8_t)rng_range(&t, 25, 60);
             n->turnover = (uint8_t)Clampi(base->turnover + rng_range(&t, -15, 15), 10, 95);
             n->haggleLockDay = -1;
+
+            /* Merchants keep their stall every day; others 4-6 days a week,
+             * always including market day. */
+            if (prof == PROF_MERCHANT) n->daysMask = 0x7F;
+            else {
+                int open = rng_range(&t, 4, 6);
+                n->daysMask = (uint8_t)(1u << city->marketDay);
+                while (__builtin_popcount(n->daysMask) < open) n->daysMask |= (uint8_t)(1u << rng_range(&t, 0, 6));
+            }
         }
     }
 }
@@ -320,15 +331,38 @@ static int pick_good_with_tag(Rng *r, int tag, int realm)
     return -1;
 }
 
+int world_weekday(int day) { return ((day - 1) % 7 + 7 + 4) % 7; }
+
+const char *weekday_name(int weekday)
+{
+    static const char *NAMES[7] = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" };
+    return NAMES[((weekday % 7) + 7) % 7];
+}
+
+int city_days_to_market(const struct World *w, int city, int day)
+{
+    return ((w->cities[city].marketDay - world_weekday(day)) % 7 + 7) % 7;
+}
+
+bool npc_present(const struct World *w, const Npc *n, int day)
+{
+    (void)w;
+    return (n->daysMask >> world_weekday(day)) & 1;
+}
+
+int npc_restock_every(const Npc *n) { return 10 - n->turnover / 12; }
+
 void npc_restock(const struct World *w, Npc *n, int day)
 {
+    bool marketDay = city_days_to_market(w, n->city, day) == 0;
     if (n->stockDay == day) return;
+    if (n->stockDay >= 0 && day - n->stockDay < npc_restock_every(n) && !marketDay) return;
     n->stockDay = day;
     memset(&n->stock, 0, sizeof(n->stock));
 
     const Profession *p = &PROFESSIONS[n->profession];
     Rng r = { mix(n->seed, (uint32_t)day) };
-    int budget = (int)(p->wealth * (0.7f + 0.6f * rng_float(&r)));
+    int budget = (int)(p->wealth * (0.7f + 0.6f * rng_float(&r)) * (marketDay ? 1.4f : 1.0f));
 
     /* Goods first, then coin with what the budget leaves. */
     for (int pass = 0; pass < 2; pass++) {
