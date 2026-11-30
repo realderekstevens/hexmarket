@@ -9,14 +9,9 @@
 #include "goods.h"
 #include "trade.h"
 #include "travel.h"
+#include "player.h"
 
 #define LOG_LINES 32
-
-typedef struct Player {
-    Inventory inv;          /* goods and coins */
-    int day;
-    int tile;               /* where the caravan is */
-} Player;
 
 typedef struct MessageLog {
     char lines[LOG_LINES][128];
@@ -49,6 +44,7 @@ typedef enum Screen { SCREEN_TITLE, SCREEN_GAME } Screen;
 typedef struct App {
     Screen screen;
     bool quit;
+    bool noSave;            /* screenshot runs never touch the real save */
     bool hasSave;           /* a saved game exists (enables Continue) */
     char saveSummary[96];   /* "Day 42 in Venice" */
 
@@ -70,6 +66,8 @@ void app_log(App *app, const char *fmt, ...);
 void app_new_game(App *app);
 void app_continue_game(App *app);
 void app_to_title(App *app);
+void app_save(App *app);                    /* autosave; no-op outside a game */
+void app_refresh_save_summary(App *app);
 int  app_player_city(const App *app);       /* city index the caravan is in, or -1 */
 void app_open_market(App *app, int city);
 void app_close_market(App *app);

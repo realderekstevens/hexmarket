@@ -195,6 +195,7 @@ static void deal_column(App *app, Npc *n)
             else if (q.net < 0) snprintf(app->market.status, sizeof app->market.status, "Deal! %s paid you %d d for %d item(s).", n->name, -q.net, items);
             else snprintf(app->market.status, sizeof app->market.status, "Deal! An even swap with %s.", n->name);
             app_log(app, "%s", app->market.status);
+            app_save(app);
         }
     }
 

@@ -4,6 +4,7 @@
 #include "theme.h"
 #include "earth.h"
 #include "raymath.h"
+#include "save.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -113,6 +114,7 @@ static void update_journey(App *app, float dt)
             route_free(&j->trip);
             app->globe.selectedTile = app->player.tile;
             j->planTarget = -1;
+            app_save(app);
         } else {
             cost = travel_tile_days(w->terrain[j->trip.tiles[j->index + 1]]);
         }
@@ -122,13 +124,14 @@ static void update_journey(App *app, float dt)
 
 /* ------------------------------------------------------------ screens */
 
-void app_new_game(App *app)
+static void reset_session(App *app)
 {
     World *w = &app->world;
     /* Fresh traders: stock and reputation reset. */
     for (int i = 0; i < w->npcCount; i++) {
         w->npcs[i].reputation = 0;
         w->npcs[i].stockDay = -1;
+        memset(&w->npcs[i].stock, 0, sizeof(w->npcs[i].stock));
     }
     route_free(&app->journey.plan);
     route_free(&app->journey.trip);
@@ -136,6 +139,24 @@ void app_new_game(App *app)
     app->journey.planTarget = -1;
     memset(&app->market, 0, sizeof(app->market));
     memset(&app->log, 0, sizeof(app->log));
+}
+
+/* Enter the game view at the caravan's position. */
+static void begin_play(App *app)
+{
+    World *w = &app->world;
+    app->globe.selectedTile = app->player.tile; /* so "Enter market" is right there */
+    app->sidePanelOpen = true;
+    app->logOpen = true;
+    app->screen = SCREEN_GAME;
+    globe_look_at(&app->globe, w->lat[app->player.tile], w->lon[app->player.tile]);
+    app->globe.targetDistance = w->radius * 2.4f;
+}
+
+void app_new_game(App *app)
+{
+    World *w = &app->world;
+    reset_session(app);
 
     /* Start with a packhorse, some coin and a little wool to sell. */
     app->player = (Player){ .day = 1, .tile = -1 };
@@ -145,26 +166,51 @@ void app_new_game(App *app)
     for (int c = 0; c < w->cityCount; c++)
         if (TextIsEqual(w->cities[c].name, "Constantinople")) app->player.tile = w->cities[c].tile;
 
-    app->globe.selectedTile = app->player.tile; /* so "Enter market" is right there */
-    app->sidePanelOpen = true;
-    app->logOpen = true;
-    app->screen = SCREEN_GAME;
-    globe_look_at(&app->globe, w->lat[app->player.tile], w->lon[app->player.tile]);
-    app->globe.targetDistance = w->radius * 2.4f;
+    begin_play(app);
     app_log(app, "Welcome to Hexmarket. %d cities, %d realms, %d traders.", w->cityCount, w->realmCount, w->npcCount);
     app_log(app, "Your caravan rests in Constantinople. Buy low, travel, sell high.");
+    app_save(app);
 }
 
 void app_continue_game(App *app)
 {
-    app_new_game(app); /* replaced by loading the save in a later step */
+    reset_session(app);
+    if (!save_read(save_default_path(), &app->world, &app->player)) {
+        app_new_game(app);
+        app_log(app, "The saved game could not be read, so a new one was started.");
+        return;
+    }
+    begin_play(app);
+    int city = app_player_city(app);
+    app_log(app, "Welcome back. Day %d, %s.", app->player.day,
+            city >= 0 ? app->world.cities[city].name : "on the road");
+}
+
+void app_save(App *app)
+{
+    if (app->screen != SCREEN_GAME || app->noSave) return;
+    if (!save_write(save_default_path(), &app->world, &app->player))
+        app_log(app, "Could not save the game to %s.", save_default_path());
+}
+
+void app_refresh_save_summary(App *app)
+{
+    Player p = { 0 };
+    app->hasSave = save_peek(save_default_path(), &app->world, &p);
+    if (app->hasSave) {
+        int city = app->world.city[p.tile];
+        snprintf(app->saveSummary, sizeof app->saveSummary, "Day %d in %s, with %d d in your purse",
+                 p.day, city >= 0 ? app->world.cities[city].name : "the wilds", inv_purse(&p.inv));
+    }
 }
 
 void app_to_title(App *app)
 {
+    app_save(app);
     app_close_market(app);
     app->screen = SCREEN_TITLE;
     app->globe.targetDistance = app->world.radius * 4.0f;
+    app_refresh_save_summary(app);
 }
 
 static void on_selection(App *app)
@@ -198,6 +244,7 @@ int main(void)
     ui_init(&app);
 
     app.journey.planTarget = -1;
+    app.noSave = getenv("HEXMARKET_SCREENSHOT") && !getenv("HEXMARKET_SAVE");
     app_to_title(&app);
     app.globe.distance = app.globe.targetDistance;
     app.globe.selectedTile = -1;
@@ -272,6 +319,7 @@ int main(void)
         EndDrawing();
     }
 
+    if (!shotPath) app_save(&app);
     ui_shutdown();
     globe_unload(&app.globe);
     world_free(&app.world);

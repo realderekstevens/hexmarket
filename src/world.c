@@ -170,6 +170,7 @@ bool world_build_earth(World *w, int subdivisions, float radius, uint32_t seed)
     w->name = "Earth, Anno 1300";
     w->radius = radius;
     w->subdivisions = subdivisions;
+    w->seed = seed;
 
     SphereMesh sm = BuildSphereMesh(subdivisions, radius);
     int pentagons = 0;

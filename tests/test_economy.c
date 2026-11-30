@@ -5,6 +5,7 @@
 #include "npc.h"
 #include "trade.h"
 #include "travel.h"
+#include "save.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -151,6 +152,37 @@ int main(int argc, char **argv)
                 route_free(&r);
             }
         }
+    }
+
+    /* Save round trip: player and trader state come back exactly. */
+    {
+        const char *path = "test_save.dat";
+        Player p = { 0 };
+        p.day = 42;
+        p.tile = w.cities[venice].tile;
+        inv_set_purse(&p.inv, 1234);
+        p.inv.count[GOOD_SILK] = 3;
+        Npc *n = &w.npcs[5];
+        npc_restock(&w, n, 42);
+        n->reputation = 7;
+        Inventory npcStock = n->stock;
+        CHECK(save_write(path, &w, &p), "save writes");
+
+        n->reputation = 0;
+        memset(&n->stock, 0, sizeof n->stock);
+        Player back = { 0 }, peek = { 0 };
+        CHECK(save_peek(path, &w, &peek) && peek.day == 42, "save peek");
+        CHECK(save_read(path, &w, &back), "save reads");
+        CHECK(back.day == 42 && back.tile == p.tile && memcmp(&back.inv, &p.inv, sizeof p.inv) == 0, "player restored");
+        CHECK(n->reputation == 7 && memcmp(&n->stock, &npcStock, sizeof npcStock) == 0, "trader restored");
+
+        /* A save from a different world is refused and changes nothing. */
+        World other = w;
+        other.seed = w.seed + 1;
+        Player untouched = { .day = 9 };
+        CHECK(!save_read(path, &other, &untouched) && untouched.day == 9, "mismatched world refused");
+        CHECK(!save_read("does_not_exist.dat", &w, &untouched), "missing file refused");
+        remove(path);
     }
 
     if (argc > 1) {

@@ -58,6 +58,7 @@ typedef struct Segment { Vector3 a, b; } Segment;
 
 typedef struct World {
     const char *name;
+    uint32_t seed;          /* rebuilds the same world (and traders) */
     float radius;
     int subdivisions;
 
