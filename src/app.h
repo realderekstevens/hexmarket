@@ -44,7 +44,14 @@ typedef struct Journey {
     int startDay;
 } Journey;
 
+typedef enum Screen { SCREEN_TITLE, SCREEN_GAME } Screen;
+
 typedef struct App {
+    Screen screen;
+    bool quit;
+    bool hasSave;           /* a saved game exists (enables Continue) */
+    char saveSummary[96];   /* "Day 42 in Venice" */
+
     World world;            /* the active world; more can be added later */
     Globe globe;
     Player player;
@@ -60,6 +67,9 @@ typedef struct App {
 } App;
 
 void app_log(App *app, const char *fmt, ...);
+void app_new_game(App *app);
+void app_continue_game(App *app);
+void app_to_title(App *app);
 int  app_player_city(const App *app);       /* city index the caravan is in, or -1 */
 void app_open_market(App *app, int city);
 void app_close_market(App *app);

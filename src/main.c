@@ -120,6 +120,53 @@ static void update_journey(App *app, float dt)
     globe_follow(&app->globe, app_caravan_position(app), dt);
 }
 
+/* ------------------------------------------------------------ screens */
+
+void app_new_game(App *app)
+{
+    World *w = &app->world;
+    /* Fresh traders: stock and reputation reset. */
+    for (int i = 0; i < w->npcCount; i++) {
+        w->npcs[i].reputation = 0;
+        w->npcs[i].stockDay = -1;
+    }
+    route_free(&app->journey.plan);
+    route_free(&app->journey.trip);
+    memset(&app->journey, 0, sizeof(app->journey));
+    app->journey.planTarget = -1;
+    memset(&app->market, 0, sizeof(app->market));
+    memset(&app->log, 0, sizeof(app->log));
+
+    /* Start with a packhorse, some coin and a little wool to sell. */
+    app->player = (Player){ .day = 1, .tile = -1 };
+    inv_set_purse(&app->player.inv, 600);
+    app->player.inv.count[GOOD_PACKHORSE] = 1;
+    app->player.inv.count[GOOD_RAW_WOOL] = 3;
+    for (int c = 0; c < w->cityCount; c++)
+        if (TextIsEqual(w->cities[c].name, "Constantinople")) app->player.tile = w->cities[c].tile;
+
+    app->globe.selectedTile = app->player.tile; /* so "Enter market" is right there */
+    app->sidePanelOpen = true;
+    app->logOpen = true;
+    app->screen = SCREEN_GAME;
+    globe_look_at(&app->globe, w->lat[app->player.tile], w->lon[app->player.tile]);
+    app->globe.targetDistance = w->radius * 2.4f;
+    app_log(app, "Welcome to Hexmarket. %d cities, %d realms, %d traders.", w->cityCount, w->realmCount, w->npcCount);
+    app_log(app, "Your caravan rests in Constantinople. Buy low, travel, sell high.");
+}
+
+void app_continue_game(App *app)
+{
+    app_new_game(app); /* replaced by loading the save in a later step */
+}
+
+void app_to_title(App *app)
+{
+    app_close_market(app);
+    app->screen = SCREEN_TITLE;
+    app->globe.targetDistance = app->world.radius * 4.0f;
+}
+
 static void on_selection(App *app)
 {
     const World *w = &app->world;
@@ -150,19 +197,12 @@ int main(void)
     globe_init(&app.globe, &app.world);
     ui_init(&app);
 
-    /* Start with a packhorse, some coin and a little wool to sell. */
-    app.player = (Player){ .day = 1, .tile = -1 };
-    inv_set_purse(&app.player.inv, 600);
-    app.player.inv.count[GOOD_PACKHORSE] = 1;
-    app.player.inv.count[GOOD_RAW_WOOL] = 3;
-    for (int c = 0; c < app.world.cityCount; c++)
-        if (TextIsEqual(app.world.cities[c].name, "Constantinople")) app.player.tile = app.world.cities[c].tile;
     app.journey.planTarget = -1;
-    app.globe.selectedTile = app.player.tile; /* so "Enter market" is right there */
-    app.sidePanelOpen = true;
-    app.logOpen = true;
-    app_log(&app, "Welcome to Hexmarket. %d tiles, %d cities, %d realms.", app.world.tileCount, app.world.cityCount, app.world.realmCount);
-    app_log(&app, "Your caravan rests in Constantinople.");
+    app_to_title(&app);
+    app.globe.distance = app.globe.targetDistance;
+    app.globe.selectedTile = -1;
+    /* Screenshot/debug hooks below start straight in the game. */
+    if (getenv("HEXMARKET_LOOK") || getenv("HEXMARKET_MARKET") || getenv("HEXMARKET_TRAVEL")) app_new_game(&app);
 
     /* HEXMARKET_SCREENSHOT=out.png [HEXMARKET_LOOK=lat,lon,zoom,tile] renders a
      * few frames, saves a screenshot and exits (for docs and visual checks). */
@@ -190,7 +230,7 @@ int main(void)
     if (getenv("HEXMARKET_TRAVEL")) { update_plan(&app); app_start_journey(&app); }
     int frame = 0;
 
-    while (!WindowShouldClose()) {
+    while (!WindowShouldClose() && !app.quit) {
         if (shotPath && ++frame == 30) {
             TakeScreenshot(shotPath);
             break;
@@ -203,15 +243,22 @@ int main(void)
         app.uiScale = fmaxf(0.72f, fminf(GetScreenHeight() / UI_REF_HEIGHT, GetScreenWidth() / 1440.0f));
 
         bool pointerOnUi = ui_begin_frame(&app);
-        globe_update(&app.globe, &app.world, pointerOnUi, dt);
-        if (app.globe.selectionChanged) on_selection(&app);
-        update_plan(&app);
-        update_journey(&app, dt);
+        if (app.screen == SCREEN_TITLE) {
+            app.globe.yaw += 0.07f * dt;          /* slow drift on the title screen */
+            globe_update(&app.globe, &app.world, true, dt);
+        } else {
+            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open) app_to_title(&app);
+            globe_update(&app.globe, &app.world, pointerOnUi, dt);
+            if (app.globe.selectionChanged) on_selection(&app);
+            update_plan(&app);
+            update_journey(&app, dt);
+        }
 
         BeginDrawing();
         ClearBackground(THEME_SPACE);
         globe_draw_background(&app.globe, &app.world);
         globe_draw(&app.globe, &app.world);
+        if (app.screen == SCREEN_GAME) {
         if (app.journey.active)
             globe_draw_route(&app.globe, &app.world, app.journey.trip.tiles, app.journey.trip.count, app.journey.index,
                              app_caravan_position(&app), app.uiScale, NORD13);
@@ -220,6 +267,7 @@ int main(void)
                              app.world.tiles[app.player.tile].center, app.uiScale, NORD6);
         globe_draw_labels(&app.globe, &app.world, app.fontMedium, app.fontBold, app.uiScale);
         globe_draw_caravan(&app.globe, &app.world, app_caravan_position(&app), app.uiScale);
+        }
         ui_draw(&app);
         EndDrawing();
     }

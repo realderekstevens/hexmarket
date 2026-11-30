@@ -441,6 +441,45 @@ void ui_shutdown(void)
     free(g_clayMemory);
 }
 
+/* ------------------------------------------------------------- title */
+
+static void title_layout(App *app)
+{
+    static bool doContinue, doNew, doQuit;
+    if (doContinue) { doContinue = false; app_continue_game(app); return; }
+    if (doNew) { doNew = false; app_new_game(app); return; }
+    if (doQuit) { doQuit = false; app->quit = true; }
+
+    CLAY({ .id = CLAY_ID("TitleRoot"),
+           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .padding = CLAY_PADDING_ALL(40),
+                       .childAlignment = { .x = CLAY_ALIGN_X_LEFT, .y = CLAY_ALIGN_Y_CENTER }, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+        CLAY({ .id = CLAY_ID("TitleCard"),
+               .layout = { .sizing = { CLAY_SIZING_FIXED(560), CLAY_SIZING_FIT(0) }, .padding = { 48, 48, 44, 44 }, .childGap = 14,
+                           .layoutDirection = CLAY_TOP_TO_BOTTOM },
+               .backgroundColor = cca(NORD0, 215), .cornerRadius = CLAY_CORNER_RADIUS(18),
+               .border = { .color = cc(THEME_PANEL_EDGE), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(56), CLAY_SIZING_FIXED(6) } },
+                   .backgroundColor = cc(NORD8), .cornerRadius = CLAY_CORNER_RADIUS(3) }) {}
+            CLAY_TEXT(CLAY_STRING("HEXMARKET"), CLAY_TEXT_CONFIG({ .fontId = FONT_BOLD, .fontSize = 54, .letterSpacing = 8,
+                                                                   .textColor = cc(NORD6), .wrapMode = CLAY_TEXT_WRAP_NONE }));
+            CLAY_TEXT(CLAY_STRING("A merchant's road across the medieval world. Buy where goods are cheap, cross deserts and steppe, and sell to traders who each want something different."),
+                      CLAY_TEXT_CONFIG({ .fontId = FONT_REGULAR, .fontSize = 17, .lineHeight = 30, .textColor = cca(NORD4, 200) }));
+            CLAY_TEXT(CLAY_STRING("ANNO 1300 · 30 CITIES · 10 REALMS"), CLAY_TEXT_CONFIG({ .fontId = FONT_BOLD, .fontSize = 13, .letterSpacing = 2,
+                                                                                         .textColor = cc(NORD9), .wrapMode = CLAY_TEXT_WRAP_NONE }));
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(12) } } }) {}
+            if (app->hasSave) {
+                ui_control("TitleContinue", 0, CTRL_BUTTON, "Continue", &doContinue, 0, 54, false);
+                CLAY_TEXT(ui_str(app->saveSummary), ui_text(FONT_REGULAR, 15, dim(NORD4, 160)));
+            }
+            ui_control("TitleNew", 0, CTRL_BUTTON, app->hasSave ? "New game (replaces your save)" : "New game", &doNew, 0, 54, false);
+            ui_control("TitleQuit", 0, CTRL_BUTTON, "Quit", &doQuit, 0, 54, false);
+        }
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(16) } } }) {}
+        CLAY_TEXT(CLAY_STRING("Terrain: ETOPO1 and CHIRPS (public domain) · Built with raylib, Clay and raygui"),
+                  ui_text(FONT_REGULAR, 13, dim(NORD4, 110)));
+    }
+}
+
 bool ui_begin_frame(App *app)
 {
     float s = app->uiScale;
@@ -466,6 +505,13 @@ void ui_draw(App *app)
     apply_raygui_style(s);
 
     Clay_BeginLayout();
+    if (app->screen == SCREEN_TITLE) {
+        title_layout(app);
+        Clay_RenderCommandArray tcmds = Clay_EndLayout();
+        render_commands(tcmds, s);
+        draw_controls(s, 0);
+        return;
+    }
     CLAY({ .id = CLAY_ID("Root"),
            .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .padding = CLAY_PADDING_ALL(18), .childGap = 14,
                        .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
