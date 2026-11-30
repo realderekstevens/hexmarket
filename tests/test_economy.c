@@ -4,6 +4,7 @@
 #include "goods.h"
 #include "npc.h"
 #include "trade.h"
+#include "travel.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -117,6 +118,30 @@ int main(int argc, char **argv)
         logs.buy[GOOD_TIMBER] = 5;
         DealQuote hq = trade_quote(&w, &fake, &onFoot, &logs);
         CHECK(!hq.fits && !hq.ok, "100 weight of timber does not fit a merchant on foot");
+    }
+
+    /* Every city can reach every other city from Constantinople over land or coast. */
+    {
+        int from = -1;
+        for (int c = 0; c < w.cityCount; c++) if (!strcmp(w.cities[c].name, "Constantinople")) from = w.cities[c].tile;
+        bool verbose = argc > 1 && !strcmp(argv[1], "--routes");
+        for (int c = 0; c < w.cityCount; c++) {
+            Route r;
+            bool ok = travel_find_route(&w, from, w.cities[c].tile, &r);
+            CHECK(ok, "no route from Constantinople to %s", w.cities[c].name);
+            if (ok) {
+                CHECK(r.tiles[0] == from && r.tiles[r.count - 1] == w.cities[c].tile, "route endpoints");
+                for (int i = 1; i < r.count; i++) {
+                    const Tile *t = &w.tiles[r.tiles[i - 1]];
+                    bool adj = false;
+                    for (int k = 0; k < t->cornerCount; k++) if (t->neighbors[k] == r.tiles[i]) adj = true;
+                    CHECK(adj, "route to %s jumps between non-neighbours", w.cities[c].name);
+                    CHECK(travel_tile_days(w.terrain[r.tiles[i]]) > 0, "route to %s crosses impassable tile", w.cities[c].name);
+                }
+                if (verbose) printf("  Constantinople -> %-14s %3d tiles %5.0f days\n", w.cities[c].name, r.count - 1, r.days);
+                route_free(&r);
+            }
+        }
     }
 
     if (argc > 1) {

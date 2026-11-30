@@ -348,3 +348,67 @@ void globe_draw_labels(Globe *g, const World *w, Font font, Font fontBold, float
         DrawTextEx(f, city->name, tp, fs, 0.5f, (Color){ 236, 239, 244, a });
     }
 }
+
+/* ------------------------------------------------------------ journeys */
+
+static bool project_facing(Globe *g, Vector3 p, Vector2 *out, float *alpha)
+{
+    float facing = Vector3DotProduct(Vector3Normalize(p), Vector3Normalize(g->camera.position));
+    if (facing < 0.08f) return false;
+    *out = GetWorldToScreen(p, g->camera);
+    *alpha = Clamp((facing - 0.08f) / 0.2f, 0.0f, 1.0f);
+    return true;
+}
+
+void globe_draw_route(Globe *g, const World *w, const int *tiles, int count, int startIndex, Vector3 from, float s, Color c)
+{
+    if (!tiles || count < 2 || startIndex >= count - 1) return;
+    Vector3 prev = from;
+    for (int i = startIndex + 1; i < count; i++) {
+        Vector3 next = w->tiles[tiles[i]].center;
+        for (int k = 0; k < 4; k++) {
+            float t = (k + 0.5f) / 4.0f;
+            Vector3 p = Vector3Scale(Vector3Normalize(Vector3Lerp(prev, next, t)), w->radius * 1.002f);
+            Vector2 sp; float a;
+            if (!project_facing(g, p, &sp, &a)) continue;
+            DrawCircleV(sp, 4.6f * s, (Color){ 46, 52, 64, (unsigned char)(220 * a) });
+            DrawCircleV(sp, 3.0f * s, (Color){ c.r, c.g, c.b, (unsigned char)(255 * a) });
+        }
+        prev = next;
+    }
+    /* Destination ring. */
+    Vector2 sp; float a;
+    if (project_facing(g, w->tiles[tiles[count - 1]].center, &sp, &a)) {
+        DrawRing(sp, 8.0f * s, 11.0f * s, 0, 360, 32, (Color){ c.r, c.g, c.b, (unsigned char)(230 * a) });
+    }
+}
+
+void globe_draw_caravan(Globe *g, const World *w, Vector3 pos, float s)
+{
+    Vector2 sp; float a;
+    if (!project_facing(g, Vector3Scale(Vector3Normalize(pos), w->radius), &sp, &a)) return;
+    unsigned char al = (unsigned char)(255 * a);
+    /* A small banner: diamond with a dark rim. */
+    float r = 10.0f * s;
+    Vector2 top = { sp.x, sp.y - r }, right = { sp.x + r, sp.y }, bottom = { sp.x, sp.y + r }, left = { sp.x - r, sp.y };
+    float r2 = r + 3 * s;
+    DrawTriangle((Vector2){ sp.x, sp.y - r2 }, (Vector2){ sp.x - r2, sp.y }, (Vector2){ sp.x + r2, sp.y }, (Color){ 46, 52, 64, al });
+    DrawTriangle((Vector2){ sp.x - r2, sp.y }, (Vector2){ sp.x, sp.y + r2 }, (Vector2){ sp.x + r2, sp.y }, (Color){ 46, 52, 64, al });
+    DrawTriangle(top, left, right, (Color){ 235, 203, 139, al });
+    DrawTriangle(left, bottom, right, (Color){ 208, 135, 112, al });
+}
+
+void globe_follow(Globe *g, Vector3 dir, float dt)
+{
+    if (g->dragging) return;
+    Vector3 d = Vector3Normalize(dir);
+    float targetYaw = atan2f(d.x, d.z);
+    float targetPitch = Clamp(asinf(Clamp(d.y, -1, 1)), -80.0f * DEG2RAD, 80.0f * DEG2RAD);
+    float dy = targetYaw - g->yaw;
+    while (dy > PI) dy -= 2 * PI;
+    while (dy < -PI) dy += 2 * PI;
+    float k = 1.0f - expf(-1.5f * dt);
+    g->yaw += dy * k;
+    g->pitch += (targetPitch - g->pitch) * k;
+    g->yawVel = g->pitchVel = 0;
+}

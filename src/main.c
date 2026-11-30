@@ -3,6 +3,7 @@
 #include "ui.h"
 #include "theme.h"
 #include "earth.h"
+#include "raymath.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -43,6 +44,82 @@ void app_close_market(App *app)
     app->market.open = false;
 }
 
+/* ------------------------------------------------------------ journeys */
+
+static void update_plan(App *app)
+{
+    Journey *j = &app->journey;
+    int t = app->globe.selectedTile;
+    if (j->active || t == j->planTarget) return;
+    route_free(&j->plan);
+    j->planTarget = t;
+    j->planOk = t >= 0 && t != app->player.tile && travel_find_route(&app->world, app->player.tile, t, &j->plan);
+}
+
+void app_start_journey(App *app)
+{
+    Journey *j = &app->journey;
+    if (j->active || !j->planOk || j->plan.count < 2) return;
+    j->trip = j->plan;
+    memset(&j->plan, 0, sizeof(j->plan));
+    j->planOk = false;
+    j->planTarget = -1;
+    j->active = true;
+    j->index = 0;
+    j->progress = 0;
+    j->daysSpent = 0;
+    j->startDay = app->player.day;
+    app_close_market(app);
+
+    int dest = j->trip.tiles[j->trip.count - 1];
+    int city = app->world.city[dest];
+    if (city >= 0) app_log(app, "The caravan sets out for %s, about %.0f days away.", app->world.cities[city].name, j->trip.days);
+    else app_log(app, "The caravan sets out into the %s, about %.0f days away.", TextToLower(terrain_name(app->world.terrain[dest])), j->trip.days);
+}
+
+Vector3 app_caravan_position(const App *app)
+{
+    const Journey *j = &app->journey;
+    const World *w = &app->world;
+    if (j->active && j->index < j->trip.count - 1) {
+        Vector3 a = w->tiles[j->trip.tiles[j->index]].center;
+        Vector3 b = w->tiles[j->trip.tiles[j->index + 1]].center;
+        return Vector3Scale(Vector3Normalize(Vector3Lerp(a, b, j->progress)), w->radius);
+    }
+    return app->player.tile >= 0 ? w->tiles[app->player.tile].center : (Vector3){ 0, 0, 1 };
+}
+
+static void update_journey(App *app, float dt)
+{
+    Journey *j = &app->journey;
+    if (!j->active) return;
+    World *w = &app->world;
+
+    float cost = travel_tile_days(w->terrain[j->trip.tiles[j->index + 1]]);
+    float secondsPerTile = 0.10f + cost * 0.035f;
+    j->progress += dt / secondsPerTile;
+    while (j->progress >= 1.0f && j->active) {
+        j->progress -= 1.0f;
+        j->index++;
+        app->player.tile = j->trip.tiles[j->index];
+        j->daysSpent += cost;
+        app->player.day = j->startDay + (int)roundf(j->daysSpent);
+        if (j->index >= j->trip.count - 1) {
+            j->active = false;
+            j->progress = 0;
+            int city = w->city[app->player.tile];
+            if (city >= 0) app_log(app, "Arrived in %s on day %d after %.0f days on the road.", w->cities[city].name, app->player.day, j->daysSpent);
+            else app_log(app, "The caravan halts in the %s on day %d.", TextToLower(terrain_name(w->terrain[app->player.tile])), app->player.day);
+            route_free(&j->trip);
+            app->globe.selectedTile = app->player.tile;
+            j->planTarget = -1;
+        } else {
+            cost = travel_tile_days(w->terrain[j->trip.tiles[j->index + 1]]);
+        }
+    }
+    globe_follow(&app->globe, app_caravan_position(app), dt);
+}
+
 static void on_selection(App *app)
 {
     const World *w = &app->world;
@@ -53,8 +130,6 @@ static void on_selection(App *app)
     if (ci >= 0) {
         const City *c = &w->cities[ci];
         app_log(app, "Inspecting %s, %s%s.", c->name, c->capital ? "capital of the " : "", w->realms[c->realm].name);
-    } else {
-        app_log(app, "Inspecting %s at %.1f°, %.1f°.", terrain_name(w->terrain[t]), w->lat[t], w->lon[t]);
     }
 }
 
@@ -82,6 +157,7 @@ int main(void)
     app.player.inv.count[GOOD_RAW_WOOL] = 3;
     for (int c = 0; c < app.world.cityCount; c++)
         if (TextIsEqual(app.world.cities[c].name, "Constantinople")) app.player.tile = app.world.cities[c].tile;
+    app.journey.planTarget = -1;
     app.globe.selectedTile = app.player.tile; /* so "Enter market" is right there */
     app.sidePanelOpen = true;
     app.logOpen = true;
@@ -110,6 +186,8 @@ int main(void)
             if (n->stock.count[g]) { app.market.basket.buy[g] = 1; break; }
         app.market.basket.sell[GOOD_RAW_WOOL] = 2;
     }
+    /* HEXMARKET_TRAVEL=1 sets out towards the selected tile straight away. */
+    if (getenv("HEXMARKET_TRAVEL")) { update_plan(&app); app_start_journey(&app); }
     int frame = 0;
 
     while (!WindowShouldClose()) {
@@ -127,12 +205,21 @@ int main(void)
         bool pointerOnUi = ui_begin_frame(&app);
         globe_update(&app.globe, &app.world, pointerOnUi, dt);
         if (app.globe.selectionChanged) on_selection(&app);
+        update_plan(&app);
+        update_journey(&app, dt);
 
         BeginDrawing();
         ClearBackground(THEME_SPACE);
         globe_draw_background(&app.globe, &app.world);
         globe_draw(&app.globe, &app.world);
+        if (app.journey.active)
+            globe_draw_route(&app.globe, &app.world, app.journey.trip.tiles, app.journey.trip.count, app.journey.index,
+                             app_caravan_position(&app), app.uiScale, NORD13);
+        else if (app.journey.planOk)
+            globe_draw_route(&app.globe, &app.world, app.journey.plan.tiles, app.journey.plan.count, 0,
+                             app.world.tiles[app.player.tile].center, app.uiScale, NORD6);
         globe_draw_labels(&app.globe, &app.world, app.fontMedium, app.fontBold, app.uiScale);
+        globe_draw_caravan(&app.globe, &app.world, app_caravan_position(&app), app.uiScale);
         ui_draw(&app);
         EndDrawing();
     }

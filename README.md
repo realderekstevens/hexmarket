@@ -19,8 +19,16 @@ Milestone 1 in progress. Working now:
 - Orbit camera: drag to rotate (with momentum), scroll to zoom, hover and click to inspect.
 - Nord dark HUD: top bar, details panel, map options, message log. Designed at
   1920×1080 and scaled to fit the window.
+- **Markets:** 37 goods (coins are goods too), 11 professions, and 4–6 traders per city.
+  Each trader's prices come from their profession, their own quirks, their realm's
+  tastes, and a discount on locally made goods. Strike deals by buying and selling;
+  coin settles the difference, and pack animals add carrying capacity.
+- **Travel:** A* routes over the tiles. Each terrain costs a set number of days, and
+  coastal boats cross shallows. Pick a destination, check the route, travel, and watch
+  the days pass.
 
-Coming next: the city screen, NPC stock and buying and selling, then caravan travel.
+Coming next: a title screen, NPC preferences that shift with reputation, then
+milestone 2 (haggling, market days, travelling NPCs, contraband).
 
 ## Build
 
@@ -34,11 +42,16 @@ Use `-DHEXMARKET_SYSTEM_RAYLIB=ON` to build against an installed raylib 6.2
 instead of fetching it.
 
 Controls: drag or WASD to rotate, scroll or +/- to zoom, click to inspect,
-Tab toggles the details panel, F11 toggles borderless fullscreen.
+Tab toggles the details panel, F11 toggles borderless fullscreen. In a market:
+click to add goods to the deal, right-click to put them back, Shift for five
+at a time, Esc to leave.
+
+Tests: `ctest --test-dir build` (or `./build/test_economy --routes`).
 
 `HEXMARKET_SCREENSHOT=out.png HEXMARKET_LOOK=lat,lon,zoom[,tile]` renders a
 view, saves a screenshot and exits. Use tile `-2` to select the tile under
-lat,lon.
+lat,lon. Add `HEXMARKET_MARKET=1` to open the local market, or
+`HEXMARKET_TRAVEL=1` to set out for the selected tile.
 
 ## Layout
 
@@ -47,8 +60,14 @@ lat,lon.
 | `src/hexsphere.c` | Icosphere subdivision, then hex/pentagon tiles with neighbour lists |
 | `src/earth.c` | Lookups into the baked Earth data |
 | `src/world.c` | `World` struct: terrain, realms, cities, border lines (no globals) |
+| `src/goods.c` | Goods catalogue, tags, inventories, coins |
+| `src/npc.c` | Professions, NPC generation, preferences, stock, prices |
+| `src/trade.c` | Deal quotes and settlement |
+| `src/travel.c` | Terrain travel costs and A* routes |
 | `src/globe.c` | Globe mesh, lighting shader, camera, picking, overlays |
-| `src/ui.c` | Clay layout and renderer, raygui controls, Nord styling |
+| `src/ui.c` | Clay layout and renderer, raygui controls, Nord styling, HUD |
+| `src/ui_market.c` | Market screen |
+| `tests/test_economy.c` | Headless checks for world, NPCs, deals and routes |
 | `src/theme.h` | Nord palette |
 | `tools/bake_earth.py` | Regenerates `src/earth_data.h` from NOAA ERDDAP |
 | `tools/find_rotation.py` | Searches for the grid rotation that keeps pentagons at sea |

@@ -284,7 +284,11 @@ static void side_panel(App *app)
 {
     const World *w = &app->world;
     int t = app->globe.selectedTile;
-    static bool enterMarket;
+    static bool enterMarket, doTravel;
+    if (doTravel) {
+        doTravel = false;
+        app_start_journey(app);
+    }
     if (enterMarket) {
         enterMarket = false;
         if (t >= 0 && w->city[t] >= 0) app_open_market(app, w->city[t]);
@@ -323,13 +327,27 @@ static void side_panel(App *app)
             else
                 info_row("Elevation", ui_thousands((int)roundf(w->elevation[t]), " m"), BLANK, false);
             info_row("Rainfall", w->precip[t] >= 0 ? ui_thousands((int)roundf(w->precip[t]), " mm/yr") : CLAY_STRING("—"), BLANK, false);
-            if (ci >= 0) {
-                const City *city = &w->cities[ci];
-                info_row("Market", ui_fmt("%d traders", city->npcCount), BLANK, false);
-                ui_divider();
-                bool here = app->player.tile == city->tile;
-                ui_control("EnterMarket", 0, CTRL_BUTTON, here ? "Enter market" : "Market (travel here first)", &enterMarket, 0, 40, !here);
+            if (ci >= 0) info_row("Market", ui_fmt("%d traders", w->cities[ci].npcCount), BLANK, false);
+
+            const Journey *j = &app->journey;
+            bool here = app->player.tile == t;
+            ui_divider();
+            if (j->active) {
+                CLAY_TEXT(ui_fmt("On the road, %.0f of %.0f days travelled.", j->daysSpent, j->trip.days),
+                          ui_text(FONT_MEDIUM, 16, NORD13));
+            } else if (here) {
+                CLAY_TEXT(CLAY_STRING("Your caravan is here."), ui_text(FONT_MEDIUM, 16, NORD13));
+            } else if (j->planOk && j->planTarget == t) {
+                info_row("Journey", ui_fmt("%.0f days", j->plan.days), BLANK, false);
+                info_row("Distance", ui_fmt("%d tiles", j->plan.count - 1), BLANK, false);
+                info_row("Arrive", ui_fmt("day %d", app->player.day + (int)roundf(j->plan.days)), BLANK, false);
+                ui_control("TravelHere", 0, CTRL_BUTTON, "Travel here", &doTravel, 0, 40, false);
+            } else {
+                CLAY_TEXT(CLAY_STRING("No caravan route reaches this tile."), ui_text(FONT_MEDIUM, 16, dim(NORD11, 230)));
             }
+            if (ci >= 0)
+                ui_control("EnterMarket", 0, CTRL_BUTTON, here && !j->active ? "Enter market" : "Market (travel here first)",
+                           &enterMarket, 0, 40, !here || j->active);
         }
     }
 }

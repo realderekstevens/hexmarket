@@ -8,6 +8,7 @@
 #include "globe.h"
 #include "goods.h"
 #include "trade.h"
+#include "travel.h"
 
 #define LOG_LINES 32
 
@@ -30,12 +31,26 @@ typedef struct Market {
     char status[160];       /* last deal result / hint */
 } Market;
 
+typedef struct Journey {
+    Route plan;             /* preview from the caravan to the selected tile */
+    int planTarget;         /* tile the plan was computed for, -1 = none */
+    bool planOk;
+
+    bool active;            /* caravan is on the move */
+    Route trip;
+    int index;              /* trip.tiles[index] is the last tile reached */
+    float progress;         /* 0..1 towards the next tile */
+    float daysSpent;
+    int startDay;
+} Journey;
+
 typedef struct App {
     World world;            /* the active world; more can be added later */
     Globe globe;
     Player player;
     MessageLog log;
     Market market;
+    Journey journey;
 
     bool sidePanelOpen;
     bool logOpen;
@@ -48,5 +63,7 @@ void app_log(App *app, const char *fmt, ...);
 int  app_player_city(const App *app);       /* city index the caravan is in, or -1 */
 void app_open_market(App *app, int city);
 void app_close_market(App *app);
+void app_start_journey(App *app);
+Vector3 app_caravan_position(const App *app);
 
 #endif

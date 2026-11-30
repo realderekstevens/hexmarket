@@ -33,7 +33,8 @@ add_library(hexcore STATIC
   src/hexsphere.c
   src/goods.c
   src/npc.c
-  src/trade.c)
+  src/trade.c
+  src/travel.c)
 target_include_directories(hexcore PUBLIC src)
 target_compile_definitions(hexcore PUBLIC RAYMATH_STATIC_INLINE)
 # Only raylib's headers are needed (Vector3, Color); no window code runs.

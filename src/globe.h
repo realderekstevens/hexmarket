@@ -47,6 +47,13 @@ void globe_draw(Globe *g, const World *w);
 /* 2D overlay: city markers and labels. uiScale = window / 1920x1080. */
 void globe_draw_labels(Globe *g, const World *w, Font font, Font fontBold, float uiScale);
 
+/* Dotted route from tiles[startIndex] onward (2D overlay). */
+void globe_draw_route(Globe *g, const World *w, const int *tiles, int count, int startIndex, Vector3 from, float uiScale, Color c);
+/* The player's caravan marker at a point on the globe. */
+void globe_draw_caravan(Globe *g, const World *w, Vector3 pos, float uiScale);
+/* Ease the camera towards looking down at dir. */
+void globe_follow(Globe *g, Vector3 dir, float dt);
+
 /* Point the camera at a lat/lon (degrees). */
 void globe_look_at(Globe *g, float lat, float lon);
 
