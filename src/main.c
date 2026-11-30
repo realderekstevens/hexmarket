@@ -32,7 +32,9 @@ void app_open_market(App *app, int city)
 {
     World *w = &app->world;
     const City *c = &w->cities[city];
-    for (int i = 0; i < c->npcCount; i++) npc_restock(w, &w->npcs[c->firstNpc + i], app->player.day);
+    for (int i = 0; i < w->npcCount; i++)
+        if (npc_trading_in(w, &w->npcs[i], city, app->player.day) || w->npcs[i].city == city)
+            npc_restock(w, &w->npcs[i], app->player.day);
     memset(&app->market, 0, sizeof(app->market));
     app->market.open = true;
     app->market.city = city;
@@ -280,6 +282,15 @@ int main(void)
     app.globe.selectedTile = -1;
     /* Screenshot/debug hooks below start straight in the game. */
     if (getenv("HEXMARKET_LOOK") || getenv("HEXMARKET_MARKET") || getenv("HEXMARKET_TRAVEL")) app_new_game(&app);
+    /* HEXMARKET_START=<city> moves the caravan there (testing). */
+    if (getenv("HEXMARKET_START") && app.screen == SCREEN_GAME) {
+        for (int c = 0; c < app.world.cityCount; c++)
+            if (TextIsEqual(app.world.cities[c].name, getenv("HEXMARKET_START"))) {
+                app.player.tile = app.world.cities[c].tile;
+                app.globe.selectedTile = app.player.tile;
+                globe_look_at(&app.globe, app.world.lat[app.player.tile], app.world.lon[app.player.tile]);
+            }
+    }
 
     /* HEXMARKET_SCREENSHOT=out.png [HEXMARKET_LOOK=lat,lon,zoom,tile] renders a
      * few frames, saves a screenshot and exits (for docs and visual checks). */

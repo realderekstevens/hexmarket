@@ -85,6 +85,15 @@ static void trader_card(App *app, int npcIndex)
             ui_spacer();
             CLAY_TEXT(ui_str(profession_name(n->profession)), ui_text(FONT_REGULAR, 14, NORD8));
         }
+        if (n->traveller) {
+            int left, next;
+            npc_city_on(w, n, app->player.day, &left, &next);
+            CLAY({ .layout = { .padding = { 8, 8, 2, 2 } }, .backgroundColor = cca(NORD15, 50), .cornerRadius = CLAY_CORNER_RADIUS(4) }) {
+                CLAY_TEXT(ui_fmt("Travelling from %s", w->realms[n->realm].name), ui_text(FONT_MEDIUM, 13, NORD15));
+            }
+            CLAY_TEXT(ui_fmt("Leaves for %s in %d day%s", w->cities[next].name, left, left == 1 ? "" : "s"),
+                      ui_text_wrap(FONT_REGULAR, 13, dim(NORD4, 170)));
+        }
         if (n->reputation > 0)
             CLAY_TEXT(ui_fmt("Reputation %d (%d%% better rates)", n->reputation, npc_rate_bonus(n)), ui_text(FONT_REGULAR, 13, NORD13));
         if (likes[0]) CLAY_TEXT(ui_fmt("Likes %s", likes), ui_text_wrap(FONT_REGULAR, 13, GOOD_BADGE));
@@ -424,6 +433,9 @@ void ui_market_layout(App *app)
                             if (npc_present(w, &w->npcs[ni], app->player.day)) trader_card(app, ni);
                             else away++;
                         }
+                        for (int ni = 0; ni < w->npcCount; ni++)
+                            if (w->npcs[ni].traveller && npc_trading_in(w, &w->npcs[ni], app->market.city, app->player.day))
+                                trader_card(app, ni);
                         if (away) {
                             CLAY_TEXT(ui_fmt("%d trader%s away today. Everyone comes on market day (%s).", away, away == 1 ? " is" : "s are",
                                              weekday_name(city->marketDay)),

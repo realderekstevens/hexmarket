@@ -182,6 +182,36 @@ int main(int argc, char **argv)
         CHECK(n->stockDay == start + npc_restock_every(n), "stock refreshes after %d days", npc_restock_every(n));
     }
 
+    /* Travelling traders: one per realm, valid loops, and the schedule adds up. */
+    {
+        int travellers = 0;
+        for (int i = 0; i < w.npcCount; i++) {
+            const Npc *n = &w.npcs[i];
+            if (!n->traveller) continue;
+            travellers++;
+            CHECK(n->itinCount >= 3 && n->itin[0] == w.realms[n->realm].capital, "%s's loop starts at home", n->name);
+            int inCity = 0, cycle = 0;
+            for (int k = 0; k < n->itinCount; k++) { cycle += n->stay + n->legDays[k]; CHECK(n->legDays[k] >= 1, "leg length"); }
+            for (int d = 1; d <= cycle; d++) {
+                int left, next;
+                int c = npc_city_on(&w, n, d, &left, &next);
+                if (c >= 0) { inCity++; CHECK(npc_trading_in(&w, n, c, d), "%s trades where they are", n->name); }
+                CHECK(left >= 1 && next >= 0, "%s schedule has a next stop", n->name);
+            }
+            CHECK(inCity == n->stay * n->itinCount, "%s spends %d of %d days in cities", n->name, inCity, cycle);
+        }
+        CHECK(travellers == w.realmCount, "one traveller per realm (%d)", travellers);
+        if (argc > 1 && !strcmp(argv[1], "--travellers")) {
+            for (int i = 0; i < w.npcCount; i++) {
+                const Npc *n = &w.npcs[i];
+                if (!n->traveller) continue;
+                int left, next, c = npc_city_on(&w, n, 1, &left, &next);
+                printf("  %-10s %-12s %-18s day 1: %-14s (%d days, then %s)\n", n->name, profession_name(n->profession),
+                       w.realms[n->realm].name, c >= 0 ? w.cities[c].name : "on the road", left, w.cities[next].name);
+            }
+        }
+    }
+
     /* Haggling: counters move towards you, never past the floor; patience runs out. */
     {
         Npc n = w.npcs[0];

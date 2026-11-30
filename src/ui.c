@@ -343,6 +343,13 @@ static void side_panel(App *app)
                 for (int i = 0; i < w->cities[ci].npcCount; i++)
                     present += npc_present(w, &w->npcs[w->cities[ci].firstNpc + i], app->player.day);
                 info_row("Traders today", ui_fmt("%d of %d", present, w->cities[ci].npcCount), BLANK, false);
+                for (int ni = 0; ni < w->npcCount; ni++) {
+                    const Npc *tn = &w->npcs[ni];
+                    if (!tn->traveller || !npc_trading_in(w, tn, ci, app->player.day)) continue;
+                    int left, next;
+                    npc_city_on(w, tn, app->player.day, &left, &next);
+                    info_row("Visiting", ui_fmt("%s, %d more day%s", tn->name, left, left == 1 ? "" : "s"), NORD15, true);
+                }
                 int toMarket = city_days_to_market(w, ci, app->player.day);
                 info_row("Market day", toMarket == 0 ? ui_fmt("today (%s)", weekday_name(w->cities[ci].marketDay))
                                                      : ui_fmt("%s, in %d day%s", weekday_name(w->cities[ci].marketDay), toMarket, toMarket == 1 ? "" : "s"),

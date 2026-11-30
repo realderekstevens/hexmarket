@@ -10,7 +10,7 @@
 #include "world.h"
 #include "player.h"
 
-#define SAVE_VERSION 1
+#define SAVE_VERSION 2   /* 2: travelling traders */
 
 /* Platform default, e.g. ~/.local/share/hexmarket/save.dat, or $HEXMARKET_SAVE
  * if set. Directories are created on first write. */

@@ -21,6 +21,8 @@ typedef enum ProfessionId {
     PROF_HORSE_TRADER, PROF_COUNT
 } ProfessionId;
 
+#define NPC_MAX_ITIN 5
+
 typedef struct Npc {
     char name[24];
     int profession;
@@ -40,6 +42,16 @@ typedef struct Npc {
     uint8_t frugal, haggle, closeToDeal, reachingDeal, turnover;
     int haggleLockDay;      /* walked away from haggling on this day; -1 = none */
     uint8_t daysMask;       /* weekdays at their stall, bit 0 = Monday */
+
+    /* Travelling traders tour a loop of cities: `stay` days in each, then
+     * the road to the next. `city` is their home capital; `realm` their home,
+     * so they carry (and sell cheaply) their homeland's goods. */
+    bool traveller;
+    int itinCount;
+    int itin[NPC_MAX_ITIN];     /* city indices */
+    int legDays[NPC_MAX_ITIN];  /* road days from itin[i] to itin[i+1] (wrapping) */
+    int stay;
+    int phase;
     uint32_t seed;
     int stockDay;           /* day the stock was last rolled; -1 = never */
     Inventory stock;
@@ -55,7 +67,16 @@ int  world_weekday(int day);                /* 0 = Monday .. 6 = Sunday */
 const char *weekday_name(int weekday);
 int  city_days_to_market(const struct World *w, int city, int day); /* 0 = today */
 
-bool npc_present(const struct World *w, const Npc *n, int day);
+bool npc_present(const struct World *w, const Npc *n, int day);  /* stall open (city traders) */
+
+/* Where a trader is on `day`: a city index, or -1 on the road. For travellers,
+ * *daysLeft is how long they'll stay and *next where they go after. */
+int  npc_city_on(const struct World *w, const Npc *n, int day, int *daysLeft, int *next);
+/* Is this trader trading in `city` today? Covers both kinds. */
+bool npc_trading_in(const struct World *w, const Npc *n, int city, int day);
+
+/* Append one travelling trader per realm (call after npcs_generate). */
+void travellers_generate(struct World *w, uint32_t seed);
 int  npc_restock_every(const Npc *n);       /* days between deliveries */
 
 /* Refresh stock when the trader's restock interval has passed, or on their

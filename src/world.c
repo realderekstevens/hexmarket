@@ -271,6 +271,7 @@ bool world_build_earth(World *w, int subdivisions, float radius, uint32_t seed)
     }
 
     npcs_generate(w, seed);
+    travellers_generate(w, seed);
 
     /* Line work: coastlines and realm borders. */
     w->coast = malloc(sizeof(Segment) * n * 3);

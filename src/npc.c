@@ -1,6 +1,8 @@
 /* npc.c - professions, NPC generation, stock rolls and pricing. */
 #include "npc.h"
 #include "world.h"
+#include "travel.h"
+#include "raymath.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -352,9 +354,120 @@ bool npc_present(const struct World *w, const Npc *n, int day)
 
 int npc_restock_every(const Npc *n) { return 10 - n->turnover / 12; }
 
+int npc_city_on(const struct World *w, const Npc *n, int day, int *daysLeft, int *next)
+{
+    if (daysLeft) *daysLeft = 0;
+    if (next) *next = -1;
+    if (!n->traveller) return n->city;
+    int cycle = 0;
+    for (int i = 0; i < n->itinCount; i++) cycle += n->stay + n->legDays[i];
+    int t = ((day + n->phase) % cycle + cycle) % cycle;
+    for (int i = 0; i < n->itinCount; i++) {
+        int nxt = n->itin[(i + 1) % n->itinCount];
+        if (t < n->stay) {
+            if (daysLeft) *daysLeft = n->stay - t;
+            if (next) *next = nxt;
+            return n->itin[i];
+        }
+        t -= n->stay;
+        if (t < n->legDays[i]) {
+            if (daysLeft) *daysLeft = n->legDays[i] - t;
+            if (next) *next = nxt;
+            return -1;
+        }
+        t -= n->legDays[i];
+    }
+    return -1;
+}
+
+bool npc_trading_in(const struct World *w, const Npc *n, int city, int day)
+{
+    if (n->traveller) return npc_city_on(w, n, day, NULL, NULL) == city;
+    return n->city == city && npc_present(w, n, day);
+}
+
+void travellers_generate(struct World *w, uint32_t seed)
+{
+    static const int PROFS[3] = { PROF_MERCHANT, PROF_JEWELLER, PROF_HORSE_TRADER };
+    w->npcs = realloc(w->npcs, sizeof(Npc) * (w->npcCount + w->realmCount));
+    for (int r = 0; r < w->realmCount; r++) {
+        int home = w->realms[r].capital;
+        if (home < 0) continue;
+        Rng rng = { mix(seed ^ 0x7EA1u, (uint32_t)r + 1) };
+        Npc *n = &w->npcs[w->npcCount];
+        memset(n, 0, sizeof(*n));
+        n->traveller = true;
+        n->city = home;
+        n->realm = r;
+        n->profession = PROFS[r % 3];
+        n->stockDay = -1;
+        n->haggleLockDay = -1;
+        n->seed = mix(seed ^ 0x5151u, (uint32_t)w->npcCount);
+        /* A name nobody at their home market already has. */
+        for (int tries = 0; tries < 32; tries++) {
+            const char *nm = NAMES[r][rng_range(&rng, 0, 11)];
+            bool taken = false;
+            const City *hc0 = &w->cities[home];
+            for (int k = 0; k < hc0->npcCount; k++) taken |= strcmp(w->npcs[hc0->firstNpc + k].name, nm) == 0;
+            snprintf(n->name, sizeof n->name, "%s", nm);
+            if (!taken) break;
+        }
+        const Temperament *base = &TEMPERAMENT[n->profession];
+        n->frugal = (uint8_t)Clampi(base->frugal + rng_range(&rng, -10, 10), 5, 95);
+        n->haggle = (uint8_t)Clampi(base->haggle + rng_range(&rng, -10, 10), 20, 100);
+        n->closeToDeal = (uint8_t)rng_range(&rng, 2, 6);
+        n->reachingDeal = (uint8_t)rng_range(&rng, 25, 60);
+        n->turnover = 90;
+        n->daysMask = 0x7F;
+        int tag;
+        do tag = rng_range(&rng, 0, TAG_COUNT - 1); while (tag == TAG_COIN);
+        n->personal[tag] = 30;
+        n->personalSet = TAGBIT(tag);
+
+        /* Itinerary: home, then the nearest other cities by angle. */
+        n->itin[0] = home;
+        n->itinCount = 1;
+        Vector3 hc = w->tiles[w->cities[home].tile].center;
+        while (n->itinCount < NPC_MAX_ITIN) {
+            int best = -1;
+            float bestDot = -2;
+            for (int c = 0; c < w->cityCount; c++) {
+                bool used = false;
+                for (int k = 0; k < n->itinCount; k++) used |= n->itin[k] == c;
+                if (used) continue;
+                float d = Vector3DotProduct(hc, w->tiles[w->cities[c].tile].center);
+                if (d > bestDot) { bestDot = d; best = c; }
+            }
+            if (best < 0) break;
+            n->itin[n->itinCount++] = best;
+        }
+        /* Order the stops as a loop: greedy nearest-next from home. */
+        for (int i = 1; i < n->itinCount - 1; i++) {
+            Vector3 cur = w->tiles[w->cities[n->itin[i - 1]].tile].center;
+            int bi = i;
+            float bd = -2;
+            for (int k = i; k < n->itinCount; k++) {
+                float d = Vector3DotProduct(cur, w->tiles[w->cities[n->itin[k]].tile].center);
+                if (d > bd) { bd = d; bi = k; }
+            }
+            int tmp = n->itin[i]; n->itin[i] = n->itin[bi]; n->itin[bi] = tmp;
+        }
+        for (int i = 0; i < n->itinCount; i++) {
+            Route route;
+            int a = w->cities[n->itin[i]].tile, b = w->cities[n->itin[(i + 1) % n->itinCount]].tile;
+            n->legDays[i] = travel_find_route(w, a, b, &route) ? (int)(route.days + 0.5f) : 30;
+            if (n->legDays[i] < 1) n->legDays[i] = 1;
+            route_free(&route);
+        }
+        n->stay = rng_range(&rng, 4, 7);
+        n->phase = rng_range(&rng, 0, 400);
+        w->npcCount++;
+    }
+}
+
 void npc_restock(const struct World *w, Npc *n, int day)
 {
-    bool marketDay = city_days_to_market(w, n->city, day) == 0;
+    bool marketDay = !n->traveller && city_days_to_market(w, n->city, day) == 0;
     if (n->stockDay == day) return;
     if (n->stockDay >= 0 && day - n->stockDay < npc_restock_every(n) && !marketDay) return;
     n->stockDay = day;
