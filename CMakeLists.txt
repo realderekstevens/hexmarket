@@ -43,6 +43,11 @@ target_compile_definitions(hexcore PUBLIC RAYMATH_STATIC_INLINE)
 # Only raylib's headers are needed (Vector3, Color); no window code runs.
 target_include_directories(hexcore PUBLIC $<TARGET_PROPERTY:raylib,INTERFACE_INCLUDE_DIRECTORIES>)
 target_link_libraries(hexcore PUBLIC m)
+# Per-tile terrain sampling runs on all cores when OpenMP is available.
+find_package(OpenMP)
+if(OpenMP_C_FOUND)
+  target_link_libraries(hexcore PUBLIC OpenMP::OpenMP_C)
+endif()
 
 add_executable(hexmarket
   src/main.c

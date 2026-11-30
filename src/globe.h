@@ -13,10 +13,21 @@ typedef struct GlobeOptions {
     bool showGrid;
 } GlobeOptions;
 
+typedef struct GlobeChunk {
+    Mesh mesh;              /* a compact patch of tiles, GPU only */
+    Vector3 dir;            /* centre of the patch on the unit sphere */
+    float angle;            /* angular radius of the patch, radians */
+} GlobeChunk;
+
 typedef struct Globe {
-    Model model;
+    GlobeChunk *chunks;
+    int chunkCount;
+    Material material;
     Shader shader;
-    int locLightDir, locCamPos;
+    int locLightDir, locCamPos, locGrid;
+    float minDistK;         /* closest zoom, in globe radii (depends on tile size) */
+    int chunksDrawn, trianglesDrawn;   /* last frame, for the stats readout */
+    int lastPick;           /* picking walks from here */
     Camera3D camera;
 
     /* Orbit state: the camera circles the origin. */

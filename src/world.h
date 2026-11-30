@@ -36,6 +36,11 @@ typedef enum RealmId {
     R_ILKHANATE, R_HORDE, R_CHAGATAI, R_YUAN, R_COUNT
 } RealmId;
 
+typedef enum WorldDetail {
+    WORLD_FULL,             /* terrain, realms, cities, traders, border lines */
+    WORLD_TERRAIN_ONLY      /* just the tiles and their terrain (stress maps) */
+} WorldDetail;
+
 #define WORLD_MAX_REALMS 16
 #define WORLD_MAX_CITIES 64
 
@@ -62,6 +67,7 @@ typedef struct World {
     uint32_t seed;          /* rebuilds the same world (and traders) */
     float radius;
     int subdivisions;
+    WorldDetail detail;
 
     int tileCount;
     Tile *tiles;            /* geometry: centre, corners, neighbours */
@@ -89,9 +95,15 @@ typedef struct World {
 
 /* Build the historical Earth (c. 1300) at the given subdivision level. */
 bool world_build_earth(World *w, int subdivisions, float radius, uint32_t seed);
+bool world_build_earth_ex(World *w, int subdivisions, float radius, uint32_t seed, WorldDetail detail);
+
+/* Average distance between neighbouring tile centres (same units as radius). */
+float world_tile_spacing(const World *w);
 void world_free(World *w);
 
 /* Tile whose centre is closest to the direction of p (any length). */
 int world_tile_nearest(const World *w, Vector3 p);
+/* Same, walking from a nearby tile: fast for picking (start < 0 = anywhere). */
+int world_tile_nearest_from(const World *w, Vector3 p, int start);
 
 #endif

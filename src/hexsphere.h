@@ -3,7 +3,7 @@
 
 #include "raylib.h"   // for the Vector3 / Color structs only - no linking against libraylib required
 
-#define MAX_SUBDIVISIONS 8
+#define MAX_SUBDIVISIONS 10   /* 10,485,762 tiles */
 #define MAX_TILE_CORNERS 6
 
 typedef struct {

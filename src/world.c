@@ -144,16 +144,34 @@ static float angle_deg(Vector3 a, Vector3 b)
     return acosf(Clamp(d, -1.0f, 1.0f)) * RAD2DEG;
 }
 
+int world_tile_nearest_from(const World *w, Vector3 p, int start)
+{
+    /* Greedy walk over neighbours: on a Voronoi tiling of the sphere, moving
+     * to whichever neighbour is closer always ends at the nearest tile. */
+    Vector3 d = Vector3Normalize(p);
+    int cur = (start >= 0 && start < w->tileCount) ? start : 0;
+    float curDot = Vector3DotProduct(d, w->tiles[cur].center);
+    for (;;) {
+        const Tile *t = &w->tiles[cur];
+        int next = -1;
+        for (int k = 0; k < t->cornerCount; k++) {
+            float dot = Vector3DotProduct(d, w->tiles[t->neighbors[k]].center);
+            if (dot > curDot) { curDot = dot; next = t->neighbors[k]; }
+        }
+        if (next < 0) return cur;
+        cur = next;
+    }
+}
+
 int world_tile_nearest(const World *w, Vector3 p)
 {
-    Vector3 d = Vector3Normalize(p);
-    int best = 0;
-    float bestDot = -2.0f;
-    for (int i = 0; i < w->tileCount; i++) {
-        float dot = Vector3DotProduct(d, w->tiles[i].center);
-        if (dot > bestDot) { bestDot = dot; best = i; }
-    }
-    return best;
+    return world_tile_nearest_from(w, p, 0);
+}
+
+float world_tile_spacing(const World *w)
+{
+    const Tile *t = &w->tiles[w->tileCount / 2];
+    return Vector3Distance(t->center, w->tiles[t->neighbors[0]].center);
 }
 
 /* Edge between tile and its k-th neighbour runs between corners k and k+1. */
@@ -166,8 +184,14 @@ static Segment tile_edge(const Tile *t, int k)
 
 bool world_build_earth(World *w, int subdivisions, float radius, uint32_t seed)
 {
+    return world_build_earth_ex(w, subdivisions, radius, seed, WORLD_FULL);
+}
+
+bool world_build_earth_ex(World *w, int subdivisions, float radius, uint32_t seed, WorldDetail detail)
+{
     memset(w, 0, sizeof(*w));
-    w->name = "Earth, Anno 1300";
+    w->name = detail == WORLD_FULL ? "Earth, Anno 1300" : "Hex stress test";
+    w->detail = detail;
     w->radius = radius;
     w->subdivisions = subdivisions;
     w->seed = seed;
@@ -180,6 +204,7 @@ bool world_build_earth(World *w, int subdivisions, float radius, uint32_t seed)
 
     /* Orient the grid on the Earth. */
     Quaternion q = EARTH_GRID_ROTATION;
+    #pragma omp parallel for schedule(static)
     for (int i = 0; i < w->tileCount; i++) {
         Tile *t = &w->tiles[i];
         t->center = Vector3RotateByQuaternion(t->center, q);
@@ -198,6 +223,7 @@ bool world_build_earth(World *w, int subdivisions, float radius, uint32_t seed)
     for (int i = 0; i < n; i++) w->city[i] = -1;
 
     /* Terrain: sample the tile centre and its corners, majority decides land. */
+    #pragma omp parallel for schedule(dynamic, 4096)
     for (int i = 0; i < n; i++) {
         Tile *t = &w->tiles[i];
         earth_unit_to_latlon(t->center, &w->lat[i], &w->lon[i]);
@@ -222,7 +248,9 @@ bool world_build_earth(World *w, int subdivisions, float radius, uint32_t seed)
         w->terrain[i] = land ? classify_land(w->lat[i], w->elevation[i], w->precip[i], hash01((uint32_t)i * 2654435761u))
                              : classify_water(w->lat[i], w->elevation[i]);
     }
-    /* Any open water touching land reads as shallows. */
+    /* Any open water touching land reads as shallows. (Only land/water is
+     * read, which this pass never changes, so it parallelises safely.) */
+    #pragma omp parallel for schedule(static)
     for (int i = 0; i < n; i++) {
         Terrain t = w->terrain[i];
         if (t != TERRAIN_SEA && t != TERRAIN_DEEP_SEA) continue;
@@ -230,6 +258,8 @@ bool world_build_earth(World *w, int subdivisions, float radius, uint32_t seed)
             if (!terrain_is_water(w->terrain[w->tiles[i].neighbors[k]])) { w->terrain[i] = TERRAIN_SHALLOWS; break; }
         }
     }
+
+    if (detail == WORLD_TERRAIN_ONLY) return true;
 
     /* Realms and cities. */
     w->realmCount = R_COUNT;
@@ -273,9 +303,13 @@ bool world_build_earth(World *w, int subdivisions, float radius, uint32_t seed)
     npcs_generate(w, seed);
     travellers_generate(w, seed);
 
-    /* Line work: coastlines and realm borders. */
-    w->coast = malloc(sizeof(Segment) * n * 3);
-    w->borders = malloc(sizeof(Segment) * n * 3);
+    /* Line work: coastlines and realm borders. Count first, then allocate. */
+    for (int pass = 0; pass < 2; pass++) {
+    if (pass == 1) {
+        w->coast = malloc(sizeof(Segment) * (w->coastCount + 1));
+        w->borders = malloc(sizeof(Segment) * (w->borderCount + 1));
+        w->coastCount = w->borderCount = 0;
+    }
     for (int i = 0; i < n; i++) {
         Tile *t = &w->tiles[i];
         bool water = terrain_is_water(w->terrain[i]);
@@ -283,9 +317,10 @@ bool world_build_earth(World *w, int subdivisions, float radius, uint32_t seed)
             int nb = t->neighbors[k];
             if (nb < i) continue; /* each shared edge once */
             bool nbWater = terrain_is_water(w->terrain[nb]);
-            if (water != nbWater) w->coast[w->coastCount++] = tile_edge(t, k);
-            else if (!water && w->realm[i] != w->realm[nb]) w->borders[w->borderCount++] = tile_edge(t, k);
+            if (water != nbWater) { if (pass) w->coast[w->coastCount] = tile_edge(t, k); w->coastCount++; }
+            else if (!water && w->realm[i] != w->realm[nb]) { if (pass) w->borders[w->borderCount] = tile_edge(t, k); w->borderCount++; }
         }
+    }
     }
     return true;
 }

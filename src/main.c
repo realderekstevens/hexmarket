@@ -178,6 +178,74 @@ static void update_journey(App *app, float dt)
     globe_follow(&app->globe, app_caravan_position(app), dt);
 }
 
+/* ------------------------------------------------------------ maps */
+
+const MapDef MAPS[] = {
+    { "Earth, Anno 1300", "The trading game. Level 5, 10,242 tiles.", 5, WORLD_FULL },
+    { "Hex stress test", "Explore only. Level 10, 10,485,762 tiles of terrain.", 10, WORLD_TERRAIN_ONLY },
+};
+const int MAP_COUNT = (int)(sizeof(MAPS) / sizeof(MAPS[0]));
+
+static bool g_fontsReady;
+
+static void draw_loading(App *app, const char *text)
+{
+    if (!g_fontsReady) return;
+    BeginDrawing();
+    ClearBackground(THEME_SPACE);
+    float s = fmaxf(0.72f, fminf(GetScreenHeight() / UI_REF_HEIGHT, GetScreenWidth() / 1440.0f));
+    Vector2 sz = MeasureTextEx(app->fontBold, text, 30 * s, 1);
+    DrawTextEx(app->fontBold, text, (Vector2){ (GetScreenWidth() - sz.x) / 2, GetScreenHeight() / 2 - sz.y }, 30 * s, 1, NORD6);
+    const char *sub = "This can take a few seconds for very large maps.";
+    Vector2 s2 = MeasureTextEx(app->fontRegular, sub, 20 * s, 0);
+    DrawTextEx(app->fontRegular, sub, (Vector2){ (GetScreenWidth() - s2.x) / 2, GetScreenHeight() / 2 + 12 * s }, 20 * s, 0, NORD4);
+    EndDrawing();
+}
+
+void app_load_map(App *app, int index)
+{
+    const MapDef *m = &MAPS[index];
+    char msg[128];
+    snprintf(msg, sizeof msg, "Building %s hexagons...", TextFormat("%d", 10 * (1 << (2 * m->level)) + 2));
+    draw_loading(app, msg);
+    if (g_fontsReady) {
+        route_free(&app->journey.plan);
+        route_free(&app->journey.trip);
+        memset(&app->journey, 0, sizeof(app->journey));
+        app->journey.planTarget = -1;
+        globe_unload(&app->globe);
+        world_free(&app->world);
+    }
+    double t0 = GetTime();
+    world_build_earth_ex(&app->world, m->level, 1.0f, 1300u, m->detail);
+    app->world.name = m->name;
+    double t1 = GetTime();
+    float yaw = app->globe.yaw, pitch = app->globe.pitch;
+    globe_init(&app->globe, &app->world);
+    if (g_fontsReady) { app->globe.yaw = yaw; app->globe.pitch = pitch; }
+    double t2 = GetTime();
+    app->buildSeconds = (float)(t1 - t0);
+    app->meshSeconds = (float)(t2 - t1);
+    app->mapLoaded = index;
+    TraceLog(LOG_INFO, "MAP: %s: %d tiles, world %.2f s, mesh %.2f s (%d chunks)", m->name, app->world.tileCount,
+             t1 - t0, t2 - t1, app->globe.chunkCount);
+}
+
+void app_explore(App *app)
+{
+    if (app->mapLoaded != app->mapSelected) app_load_map(app, app->mapSelected);
+    memset(&app->log, 0, sizeof(app->log));
+    app->viewOnly = true;
+    app->screen = SCREEN_GAME;
+    app->player.tile = -1;
+    app->globe.selectedTile = -1;
+    app->sidePanelOpen = true;
+    app->globe.targetDistance = app->world.radius * 2.2f;
+    app_log(app, "%s: %d tiles built in %.1f s, globe mesh in %.1f s (%d chunks).", MAPS[app->mapLoaded].name,
+            app->world.tileCount, app->buildSeconds, app->meshSeconds, app->globe.chunkCount);
+    app_log(app, "Scroll in close: tiles here are about %.1f km across.", world_tile_spacing(&app->world) * 6371.0f);
+}
+
 /* ------------------------------------------------------------ screens */
 
 static void reset_session(App *app)
@@ -209,8 +277,16 @@ static void begin_play(App *app)
     app->globe.targetDistance = w->radius * 2.4f;
 }
 
+static void ensure_trading_map(App *app)
+{
+    if (app->mapLoaded != 0) app_load_map(app, 0);
+    app->viewOnly = false;
+    app->mapSelected = 0;
+}
+
 void app_new_game(App *app)
 {
+    ensure_trading_map(app);
     World *w = &app->world;
     reset_session(app);
 
@@ -230,6 +306,7 @@ void app_new_game(App *app)
 
 void app_continue_game(App *app)
 {
+    ensure_trading_map(app);
     reset_session(app);
     if (!save_read(save_default_path(), &app->world, &app->player)) {
         app_new_game(app);
@@ -244,7 +321,7 @@ void app_continue_game(App *app)
 
 void app_save(App *app)
 {
-    if (app->screen != SCREEN_GAME || app->noSave) return;
+    if (app->screen != SCREEN_GAME || app->noSave || app->viewOnly) return;
     if (!save_write(save_default_path(), &app->world, &app->player))
         app_log(app, "Could not save the game to %s.", save_default_path());
 }
@@ -252,6 +329,7 @@ void app_save(App *app)
 void app_refresh_save_summary(App *app)
 {
     Player p = { 0 };
+    if (app->mapLoaded != 0) return;   /* the save belongs to the trading map */
     app->hasSave = save_peek(save_default_path(), &app->world, &p);
     if (app->hasSave) {
         int city = app->world.city[p.tile];
@@ -291,13 +369,9 @@ int main(void)
     SetExitKey(KEY_NULL); /* Esc closes dialogs; quit with the window's close button */
 
     static App app; /* large; keep it off the stack */
-    if (!world_build_earth(&app.world, 5, 1.0f, 1300u)) {
-        TraceLog(LOG_ERROR, "Failed to build the world");
-        CloseWindow();
-        return 1;
-    }
-    globe_init(&app.globe, &app.world);
+    app_load_map(&app, 0);
     ui_init(&app);
+    g_fontsReady = true;
 
     app.journey.planTarget = -1;
     app.noSave = getenv("HEXMARKET_SCREENSHOT") && !getenv("HEXMARKET_SAVE");
@@ -305,11 +379,22 @@ int main(void)
     app.globe.distance = app.globe.targetDistance;
     app.globe.selectedTile = -1;
     /* Screenshot/debug hooks below start straight in the game. */
-    if (getenv("HEXMARKET_LOOK") || getenv("HEXMARKET_MARKET") || getenv("HEXMARKET_TRAVEL")) app_new_game(&app);
+    if (!getenv("HEXMARKET_MAP") && (getenv("HEXMARKET_LOOK") || getenv("HEXMARKET_MARKET") || getenv("HEXMARKET_TRAVEL"))) app_new_game(&app);
     /* HEXMARKET_GIVE=<good index>:<count> adds goods to your pack (testing). */
     if (getenv("HEXMARKET_GIVE") && app.screen == SCREEN_GAME) {
         int g = -1, cnt = 0;
         if (sscanf(getenv("HEXMARKET_GIVE"), "%d:%d", &g, &cnt) == 2 && g >= 0 && g < GOOD_COUNT) app.player.inv.count[g] += cnt;
+    }
+    /* HEXMARKET_MAP=<index> explores that map straight away (testing). */
+    if (getenv("HEXMARKET_MAP")) {
+        app.mapSelected = atoi(getenv("HEXMARKET_MAP"));
+        if (app.mapSelected > 0 && app.mapSelected < MAP_COUNT) app_explore(&app);
+        if (getenv("HEXMARKET_LOOK")) {
+            float la = 40, lo = 30, zoom = 2.2f;
+            sscanf(getenv("HEXMARKET_LOOK"), "%f,%f,%f", &la, &lo, &zoom);
+            globe_look_at(&app.globe, la, lo);
+            app.globe.distance = app.globe.targetDistance = zoom * app.world.radius;
+        }
     }
     /* HEXMARKET_START=<city> moves the caravan there (testing). */
     if (getenv("HEXMARKET_START") && app.screen == SCREEN_GAME) {
@@ -360,7 +445,10 @@ int main(void)
     int frame = 0;
 
     while (!WindowShouldClose() && !app.quit) {
-        if (shotPath && ++frame == 30) {
+        int shotFrame = getenv("HEXMARKET_FRAMES") ? atoi(getenv("HEXMARKET_FRAMES")) : 30;
+        if (shotPath && ++frame == shotFrame) {
+            TraceLog(LOG_INFO, "BENCH: %d fps, %.2f ms/frame, %d/%d chunks, %.2fM triangles drawn", GetFPS(),
+                     GetFrameTime() * 1000.0f, app.globe.chunksDrawn, app.globe.chunkCount, app.globe.trianglesDrawn / 1e6f);
             TakeScreenshot(shotPath);
             break;
         }
@@ -378,16 +466,18 @@ int main(void)
         } else {
             if (IsKeyPressed(KEY_ESCAPE) && !app.market.open) app_to_title(&app);
             globe_update(&app.globe, &app.world, pointerOnUi, dt);
-            if (app.globe.selectionChanged) on_selection(&app);
-            update_plan(&app);
-            update_journey(&app, dt);
+            if (!app.viewOnly) {
+                if (app.globe.selectionChanged) on_selection(&app);
+                update_plan(&app);
+                update_journey(&app, dt);
+            }
         }
 
         BeginDrawing();
         ClearBackground(THEME_SPACE);
         globe_draw_background(&app.globe, &app.world);
         globe_draw(&app.globe, &app.world);
-        if (app.screen == SCREEN_GAME) {
+        if (app.screen == SCREEN_GAME && !app.viewOnly) {
         if (app.journey.active)
             globe_draw_route(&app.globe, &app.world, app.journey.trip.tiles, app.journey.trip.count, app.journey.index,
                              app_caravan_position(&app), app.uiScale, NORD13);

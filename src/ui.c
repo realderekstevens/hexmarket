@@ -280,12 +280,21 @@ static void top_bar(App *app)
         }
         ui_spacer();
 
+        if (app->viewOnly) {
+            stat_chip("Tiles", ui_thousands(w->tileCount, ""), NORD8);
+            stat_chip("Level", ui_fmt("%d", w->subdivisions), NORD6);
+            stat_chip("FPS", ui_fmt("%d", GetFPS()), GetFPS() >= 50 ? NORD14 : (GetFPS() >= 25 ? NORD13 : NORD11));
+            stat_chip("Drawn", ui_fmt("%d/%d chunks · %.1fM tris", app->globe.chunksDrawn, app->globe.chunkCount,
+                                      app->globe.trianglesDrawn / 1e6f), NORD4);
+            ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, 116, 40, false);
+        } else {
         int city = app_player_city(app);
         stat_chip("Location", ui_str(city >= 0 ? w->cities[city].name : "On the road"), NORD8);
         stat_chip("Purse", ui_thousands(inv_purse(inv), " d"), NORD13);
         stat_chip("Day", ui_fmt("%d · %.3s", app->player.day, weekday_name(world_weekday(app->player.day))), NORD6);
         stat_chip("Load", ui_fmt("%.0f / %d", inv_weight(inv), inv_capacity(inv)), NORD14);
         ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, 116, 40, false);
+        }
     }
 }
 
@@ -313,7 +322,8 @@ static void side_panel(App *app)
            PANEL_STYLE }) {
         if (t < 0) {
             ui_section_title("NOTHING SELECTED");
-            CLAY_TEXT(CLAY_STRING("Click any tile on the globe to inspect it. Cities are marked with dots; realm capitals have a ring."),
+            CLAY_TEXT(app->viewOnly ? CLAY_STRING("Click any tile to inspect it. Scroll all the way in to see individual hexes.")
+                                    : CLAY_STRING("Click any tile on the globe to inspect it. Cities are marked with dots; realm capitals have a ring."),
                       CLAY_TEXT_CONFIG({ .fontId = FONT_REGULAR, .fontSize = 16, .lineHeight = 28, .textColor = cc(NORD4) }));
         } else {
             int ci = w->city[t];
@@ -364,7 +374,11 @@ static void side_panel(App *app)
             const Journey *j = &app->journey;
             bool here = app->player.tile == t;
             ui_divider();
-            if (j->active) {
+            if (app->viewOnly) {
+                info_row("Tile", ui_fmt("#%s%s", ui_thousands(t, "").chars, w->tiles[t].cornerCount == 5 ? " (pentagon)" : ""), BLANK, false);
+                info_row("Tile width", ui_fmt("~%.1f km", world_tile_spacing(w) * 6371.0f), BLANK, false);
+                CLAY_TEXT(CLAY_STRING("Explore-only test map: no cities or trading."), ui_text_wrap(FONT_REGULAR, 15, dim(NORD4, 160)));
+            } else if (j->active) {
                 CLAY_TEXT(ui_fmt("On the road, %.0f of %.0f days travelled.", j->daysSpent, j->trip.days),
                           ui_text(FONT_MEDIUM, 16, NORD13));
             } else if (here) {
@@ -384,12 +398,12 @@ static void side_panel(App *app)
             } else {
                 CLAY_TEXT(CLAY_STRING("No caravan route reaches this tile."), ui_text(FONT_MEDIUM, 16, dim(NORD11, 230)));
             }
-            if (here && !j->active) {
+            if (here && !j->active && !app->viewOnly) {
                 int cost = inv_upkeep_per_day(&app->player.inv);
                 ui_control("RestDay", 0, CTRL_BUTTON, ui_fmt("Rest a day (%d d)", cost).chars, &doRest, 0, 44,
                            inv_purse(&app->player.inv) < cost);
             }
-            if (ci >= 0)
+            if (ci >= 0 && !app->viewOnly)
                 ui_control("EnterMarket", 0, CTRL_BUTTON, here && !j->active ? "Enter market" : "Market (travel here first)",
                            &enterMarket, 0, 44, !here || j->active);
         }
@@ -403,9 +417,11 @@ static void map_card(App *app)
                        .layoutDirection = CLAY_TOP_TO_BOTTOM },
            PANEL_STYLE }) {
         ui_section_title("MAP");
-        ui_control("CbBorders", 0, CTRL_CHECKBOX, "Realm borders", &app->globe.opts.showBorders, 0, 34, false);
-        ui_control("CbRealm", 0, CTRL_CHECKBOX, "Realm colours", &app->globe.opts.showRealmTint, 0, 34, false);
-        ui_control("CbLabels", 0, CTRL_CHECKBOX, "City names", &app->globe.opts.showLabels, 0, 34, false);
+        if (!app->viewOnly) {
+            ui_control("CbBorders", 0, CTRL_CHECKBOX, "Realm borders", &app->globe.opts.showBorders, 0, 34, false);
+            ui_control("CbRealm", 0, CTRL_CHECKBOX, "Realm colours", &app->globe.opts.showRealmTint, 0, 34, false);
+            ui_control("CbLabels", 0, CTRL_CHECKBOX, "City names", &app->globe.opts.showLabels, 0, 34, false);
+        }
         ui_control("CbGrid", 0, CTRL_CHECKBOX, "Hex grid", &app->globe.opts.showGrid, 0, 34, false);
         ui_divider();
         CLAY_TEXT(CLAY_STRING("Drag to rotate · Scroll to zoom\nClick to inspect · F11 fullscreen"),
@@ -482,9 +498,10 @@ void ui_shutdown(void)
 
 static void title_layout(App *app)
 {
-    static bool doContinue, doNew, doQuit;
+    static bool doContinue, doNew, doQuit, doExplore;
     if (doContinue) { doContinue = false; app_continue_game(app); return; }
     if (doNew) { doNew = false; app_new_game(app); return; }
+    if (doExplore) { doExplore = false; app_explore(app); return; }
     if (doQuit) { doQuit = false; app->quit = true; }
 
     CLAY({ .id = CLAY_ID("TitleRoot"),
@@ -503,12 +520,35 @@ static void title_layout(App *app)
                       CLAY_TEXT_CONFIG({ .fontId = FONT_REGULAR, .fontSize = 17, .lineHeight = 30, .textColor = cca(NORD4, 200) }));
             CLAY_TEXT(CLAY_STRING("ANNO 1300 · 30 CITIES · 10 REALMS"), CLAY_TEXT_CONFIG({ .fontId = FONT_BOLD, .fontSize = 13, .letterSpacing = 2,
                                                                                          .textColor = cc(NORD9), .wrapMode = CLAY_TEXT_WRAP_NONE }));
-            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(12) } } }) {}
-            if (app->hasSave) {
-                ui_control("TitleContinue", 0, CTRL_BUTTON, "Continue", &doContinue, 0, 54, false);
-                CLAY_TEXT(ui_str(app->saveSummary), ui_text(FONT_REGULAR, 15, dim(NORD4, 160)));
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
+            ui_section_title("MAP");
+            for (int i = 0; i < MAP_COUNT; i++) {
+                Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("MapPick"), (uint32_t)i);
+                bool sel = app->mapSelected == i, hover = ui_hovered(id);
+                CLAY({ .id = id,
+                       .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 16, 16, 12, 12 }, .childGap = 4,
+                                   .layoutDirection = CLAY_TOP_TO_BOTTOM },
+                       .backgroundColor = cc(sel ? NORD2 : (hover ? NORD1 : dim(NORD1, 150))), .cornerRadius = CLAY_CORNER_RADIUS(10),
+                       .border = { .color = cca(NORD8, sel ? 255 : 0), .width = CLAY_BORDER_OUTSIDE(sel ? 1 : 0) } }) {
+                    CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                        CLAY_TEXT(ui_str(MAPS[i].name), ui_text(FONT_BOLD, 18, NORD6));
+                        ui_spacer();
+                        if (app->mapLoaded == i) CLAY_TEXT(CLAY_STRING("loaded"), ui_text(FONT_MEDIUM, 13, NORD14));
+                    }
+                    CLAY_TEXT(ui_str(MAPS[i].blurb), ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 180)));
+                }
+                if (ui_clicked(id)) app->mapSelected = i;
             }
-            ui_control("TitleNew", 0, CTRL_BUTTON, app->hasSave ? "New game (replaces your save)" : "New game", &doNew, 0, 54, false);
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
+            if (MAPS[app->mapSelected].detail == WORLD_FULL) {
+                if (app->hasSave) {
+                    ui_control("TitleContinue", 0, CTRL_BUTTON, "Continue", &doContinue, 0, 54, false);
+                    CLAY_TEXT(ui_str(app->saveSummary), ui_text(FONT_REGULAR, 15, dim(NORD4, 160)));
+                }
+                ui_control("TitleNew", 0, CTRL_BUTTON, app->hasSave ? "New game (replaces your save)" : "New game", &doNew, 0, 54, false);
+            } else {
+                ui_control("TitleExplore", 0, CTRL_BUTTON, app->mapLoaded == app->mapSelected ? "Explore" : "Build and explore", &doExplore, 0, 54, false);
+            }
             ui_control("TitleQuit", 0, CTRL_BUTTON, "Quit", &doQuit, 0, 54, false);
         }
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(16) } } }) {}

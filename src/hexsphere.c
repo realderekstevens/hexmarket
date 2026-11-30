@@ -224,7 +224,6 @@ SphereMesh BuildSphereMesh(int subdivisions, float radius)
 // STAGE 3: dual polyhedron -> hex/pentagon tiles
 // ============================================================================
 
-typedef struct { int *faces; int count; int cap; } VertexFaceList;
 
 static int NextVertexInFace(SphereMesh *sm, int faceIdx, int v)
 {
@@ -256,7 +255,10 @@ Tile *BuildTiles(SphereMesh *sm, float radius, int *outTileCount, int *outPentag
         faceCentroids[f] = Vector3Scale(sum, 1.0f / 3.0f);
     }
 
-    VertexFaceList *adj = (VertexFaceList *)calloc(sm->vertCount, sizeof(VertexFaceList));
+    /* Faces around each vertex: at most 6 (5 at the 12 pentagons). Flat
+     * arrays instead of one allocation per vertex, which matters at 10M+. */
+    int *adjF = (int *)malloc(sizeof(int) * (size_t)sm->vertCount * MAX_TILE_CORNERS);
+    unsigned char *adjN = (unsigned char *)calloc(sm->vertCount, 1);
     for (int f = 0; f < faceCount; f++)
     {
         int a, b, c; GetFaceVerts(sm, f, &a, &b, &c);
@@ -264,12 +266,7 @@ Tile *BuildTiles(SphereMesh *sm, float radius, int *outTileCount, int *outPentag
         for (int k = 0; k < 3; k++)
         {
             int v = vs[k];
-            if (adj[v].count >= adj[v].cap)
-            {
-                adj[v].cap = adj[v].cap ? adj[v].cap * 2 : 8;
-                adj[v].faces = (int *)realloc(adj[v].faces, sizeof(int) * adj[v].cap);
-            }
-            adj[v].faces[adj[v].count++] = f;
+            if (adjN[v] < MAX_TILE_CORNERS) adjF[(size_t)v * MAX_TILE_CORNERS + adjN[v]++] = f;
         }
     }
 
@@ -283,12 +280,14 @@ Tile *BuildTiles(SphereMesh *sm, float radius, int *outTileCount, int *outPentag
         tile->center = sm->verts[v];
         tile->cornerCount = 0;
 
-        if (adj[v].count == 0) continue;
+        int adjCount = adjN[v];
+        const int *adjFaces = &adjF[(size_t)v * MAX_TILE_CORNERS];
+        if (adjCount == 0) continue;
 
-        int startFace = adj[v].faces[0];
+        int startFace = adjFaces[0];
         int currentFace = startFace;
         int currentNext = NextVertexInFace(sm, currentFace, v);
-        int safety = adj[v].count + 2;
+        int safety = adjCount + 2;
 
         while (safety-- > 0 && tile->cornerCount < MAX_TILE_CORNERS)
         {
@@ -298,9 +297,9 @@ Tile *BuildTiles(SphereMesh *sm, float radius, int *outTileCount, int *outPentag
             tile->cornerCount++;
 
             int nextFace = -1;
-            for (int i = 0; i < adj[v].count; i++)
+            for (int i = 0; i < adjCount; i++)
             {
-                int f = adj[v].faces[i];
+                int f = adjFaces[i];
                 if (f == currentFace) continue;
                 if (PrevVertexInFace(sm, f, v) == currentNext) { nextFace = f; break; }
             }
@@ -317,8 +316,8 @@ Tile *BuildTiles(SphereMesh *sm, float radius, int *outTileCount, int *outPentag
                                   : (Color){ 70, 120, 150, 255 };
     }
 
-    for (int v = 0; v < sm->vertCount; v++) free(adj[v].faces);
-    free(adj);
+    free(adjF);
+    free(adjN);
     free(faceCentroids);
 
     *outTileCount = sm->vertCount;

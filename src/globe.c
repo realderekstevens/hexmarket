@@ -8,45 +8,50 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define GRID_INSET   0.88f   /* inner hex size; the rest is the darker rim */
-#define RIM_SHADE    0.80f
 #define TINT_AMOUNT  0.38f
-#define MIN_DIST_K   1.22f   /* closest camera distance, in globe radii */
-#define MAX_DIST_K   4.20f
+#define MAX_DIST_K   4.20f   /* furthest camera distance, in globe radii */
 
+/* Vertex colour alpha carries "distance to the tile's edge": 0 at the tile
+ * centre, 1 on its outline. The fragment shader darkens a thin band near 1
+ * to draw the hex grid, sized in screen pixels and faded out when tiles get
+ * too small to show it, so the grid costs no extra geometry. Normals come
+ * from the position, since the globe is a sphere at the origin. */
 static const char *GLOBE_VS =
     "#version 330\n"
-    "in vec3 vertexPosition; in vec3 vertexNormal; in vec4 vertexColor;\n"
-    "uniform mat4 mvp; uniform mat4 matModel;\n"
-    "out vec4 fragColor; out vec3 fragNormal; out vec3 fragPos;\n"
+    "in vec3 vertexPosition; in vec4 vertexColor;\n"
+    "uniform mat4 mvp;\n"
+    "out vec4 fragColor; out vec3 fragPos;\n"
     "void main() {\n"
     "  fragColor = vertexColor;\n"
-    "  fragNormal = normalize(mat3(matModel) * vertexNormal);\n"
-    "  fragPos = vec3(matModel * vec4(vertexPosition, 1.0));\n"
+    "  fragPos = vertexPosition;\n"
     "  gl_Position = mvp * vec4(vertexPosition, 1.0);\n"
     "}\n";
 
 static const char *GLOBE_FS =
     "#version 330\n"
-    "in vec4 fragColor; in vec3 fragNormal; in vec3 fragPos;\n"
-    "uniform vec3 lightDir; uniform vec3 camPos;\n"
+    "in vec4 fragColor; in vec3 fragPos;\n"
+    "uniform vec3 lightDir; uniform vec3 camPos; uniform float gridStrength;\n"
     "out vec4 finalColor;\n"
     "void main() {\n"
-    "  vec3 n = normalize(fragNormal);\n"
+    "  vec3 n = normalize(fragPos);\n"
     "  float diff = max(dot(n, normalize(lightDir)), 0.0);\n"
     "  vec3 v = normalize(camPos - fragPos);\n"
     "  float rim = pow(1.0 - max(dot(n, v), 0.0), 2.5);\n"
     "  vec3 c = fragColor.rgb * (0.52 + 0.60 * diff);\n"
+    "  float e = fragColor.a;\n"
+    "  float px = max(fwidth(e), 1e-5);\n"                    /* edge units per pixel */
+    "  float band = max(0.11, 1.3 * px);\n"                   /* at least ~1.3 px wide */
+    "  float line = smoothstep(1.0 - band - px, 1.0 - band, e);\n"
+    "  float fade = clamp((1.0 / px - 4.0) / 6.0, 0.0, 1.0);\n" /* hide below ~4 px */
+    "  c *= 1.0 - 0.24 * line * fade * gridStrength;\n"
     "  c = mix(c, vec3(0.533, 0.753, 0.816), rim * 0.45);\n"   /* nord8 atmosphere */
     "  finalColor = vec4(c, 1.0);\n"
     "}\n";
 
 /* ------------------------------------------------------------------ mesh */
 
-static Color shade(Color c, float k)
-{
-    return (Color){ (unsigned char)(c.r * k), (unsigned char)(c.g * k), (unsigned char)(c.b * k), 255 };
-}
+#define CHUNK_MAX_VERTS 65535               /* 16-bit indices */
+#define CHUNK_TARGET_TILES 8000
 
 static Color mix_color(Color a, Color b, float t)
 {
@@ -58,64 +63,129 @@ static Color tile_color(const World *w, int i, const GlobeOptions *o)
 {
     Color c = terrain_color(w->terrain[i]);
     if (o->showRealmTint && w->realm[i] >= 0) c = mix_color(c, w->realms[w->realm[i]].color, TINT_AMOUNT);
-    return c;
+    /* A whisper of per-tile variation so large areas read as a mosaic. */
+    uint32_t h = (uint32_t)i * 2654435761u;
+    h ^= h >> 15;
+    float k = 0.965f + 0.07f * ((h & 1023) / 1023.0f);
+    return (Color){ (unsigned char)fminf(255, c.r * k), (unsigned char)fminf(255, c.g * k), (unsigned char)fminf(255, c.b * k), 255 };
 }
 
-typedef struct { Mesh *m; int v; } MeshWriter;
+/* raylib decides "indexed or not" by whether mesh.indices is non-NULL, even
+ * when drawing from the GPU buffer. GPU-only meshes point here instead. */
+static unsigned short g_gpuOnlyIndices[1];
 
-static void put_tri(MeshWriter *mw, Vector3 a, Vector3 b, Vector3 c, Color col)
+static void free_chunks(Globe *g)
 {
-    /* Wind counter-clockwise as seen from outside the sphere. */
-    if (Vector3DotProduct(Vector3CrossProduct(Vector3Subtract(b, a), Vector3Subtract(c, a)), a) < 0) {
-        Vector3 t = b; b = c; c = t;
+    for (int i = 0; i < g->chunkCount; i++) {
+        g->chunks[i].mesh.indices = NULL;   /* not ours to free */
+        UnloadMesh(g->chunks[i].mesh);
     }
-    Vector3 p[3] = { a, b, c };
-    for (int k = 0; k < 3; k++) {
-        int v = mw->v++;
-        Vector3 n = Vector3Normalize(p[k]);
-        mw->m->vertices[v * 3 + 0] = p[k].x; mw->m->vertices[v * 3 + 1] = p[k].y; mw->m->vertices[v * 3 + 2] = p[k].z;
-        mw->m->normals[v * 3 + 0] = n.x;     mw->m->normals[v * 3 + 1] = n.y;     mw->m->normals[v * 3 + 2] = n.z;
-        mw->m->colors[v * 4 + 0] = col.r; mw->m->colors[v * 4 + 1] = col.g;
-        mw->m->colors[v * 4 + 2] = col.b; mw->m->colors[v * 4 + 3] = 255;
-    }
+    free(g->chunks);
+    g->chunks = NULL;
+    g->chunkCount = 0;
 }
 
-static Mesh build_globe_mesh(const World *w, const GlobeOptions *o)
+/* Upload tiles order[from..to) as one mesh; CPU copies are dropped after. */
+static GlobeChunk build_chunk(const World *w, const GlobeOptions *o, const int *order, int from, int to)
 {
-    int maxVerts = w->tileCount * MAX_TILE_CORNERS * 9;
-    Mesh mesh = { 0 };
-    mesh.vertices = MemAlloc(sizeof(float) * 3 * maxVerts);
-    mesh.normals  = MemAlloc(sizeof(float) * 3 * maxVerts);
-    mesh.colors   = MemAlloc(sizeof(unsigned char) * 4 * maxVerts);
-    MeshWriter mw = { &mesh, 0 };
-
-    for (int i = 0; i < w->tileCount; i++) {
+    GlobeChunk ch = { 0 };
+    int tiles = to - from, maxV = tiles * (MAX_TILE_CORNERS + 1), maxI = tiles * MAX_TILE_CORNERS * 3;
+    Mesh *m = &ch.mesh;
+    m->vertices = MemAlloc(sizeof(float) * 3 * maxV);
+    m->colors = MemAlloc(4 * maxV);
+    m->indices = MemAlloc(sizeof(unsigned short) * maxI);
+    int v = 0, ix = 0;
+    Vector3 sum = { 0 };
+    for (int k = from; k < to; k++) {
+        int i = order[k];
         const Tile *t = &w->tiles[i];
-        Color base = tile_color(w, i, o);
-        Color rim = shade(base, RIM_SHADE);
-        Vector3 inner[MAX_TILE_CORNERS];
-        float inset = o->showGrid ? GRID_INSET : 1.0f;
-        for (int k = 0; k < t->cornerCount; k++) inner[k] = Vector3Lerp(t->center, t->corners[k], inset);
-        for (int k = 0; k < t->cornerCount; k++) {
-            int k2 = (k + 1) % t->cornerCount;
-            put_tri(&mw, t->center, inner[k], inner[k2], base);
-            if (o->showGrid) {
-                put_tri(&mw, inner[k], t->corners[k], t->corners[k2], rim);
-                put_tri(&mw, inner[k], t->corners[k2], inner[k2], rim);
-            }
+        Color c = tile_color(w, i, o);
+        int base = v;
+        Vector3 pts[MAX_TILE_CORNERS + 1];
+        pts[0] = t->center;
+        for (int j = 0; j < t->cornerCount; j++) pts[j + 1] = t->corners[j];
+        for (int j = 0; j <= t->cornerCount; j++) {
+            m->vertices[v * 3 + 0] = pts[j].x; m->vertices[v * 3 + 1] = pts[j].y; m->vertices[v * 3 + 2] = pts[j].z;
+            m->colors[v * 4 + 0] = c.r; m->colors[v * 4 + 1] = c.g; m->colors[v * 4 + 2] = c.b;
+            m->colors[v * 4 + 3] = j == 0 ? 0 : 255;
+            v++;
+        }
+        /* Fan from the centre, wound counter-clockwise seen from outside. */
+        Vector3 nrm = Vector3CrossProduct(Vector3Subtract(pts[1], pts[0]), Vector3Subtract(pts[2], pts[0]));
+        bool flip = Vector3DotProduct(nrm, pts[0]) < 0;
+        for (int j = 0; j < t->cornerCount; j++) {
+            int a = base + 1 + j, b = base + 1 + (j + 1) % t->cornerCount;
+            m->indices[ix++] = (unsigned short)base;
+            m->indices[ix++] = (unsigned short)(flip ? b : a);
+            m->indices[ix++] = (unsigned short)(flip ? a : b);
+        }
+        sum = Vector3Add(sum, t->center);
+    }
+    m->vertexCount = v;
+    m->triangleCount = ix / 3;
+    UploadMesh(m, false);
+    MemFree(m->vertices); m->vertices = NULL;
+    MemFree(m->colors); m->colors = NULL;
+    MemFree(m->indices); m->indices = g_gpuOnlyIndices;
+
+    /* Bounding cone for horizon culling. */
+    ch.dir = Vector3Normalize(sum);
+    float minDot = 1.0f;
+    for (int k = from; k < to; k++) {
+        float d = Vector3DotProduct(ch.dir, Vector3Normalize(w->tiles[order[k]].center));
+        if (d < minDot) minDot = d;
+    }
+    ch.angle = acosf(Clamp(minDot, -1.0f, 1.0f)) + world_tile_spacing(w) / w->radius;
+    return ch;
+}
+
+static void rebuild_chunks(Globe *g, const World *w)
+{
+    free_chunks(g);
+    int n = w->tileCount;
+
+    /* Bucket tiles into roughly equal-area lat/lon cells about one chunk in
+     * size, so each chunk is a compact patch that can be culled as a unit. */
+    int cells = n / CHUNK_TARGET_TILES > 1 ? n / CHUNK_TARGET_TILES : 1;
+    float cellDeg = sqrtf(41253.0f / cells);
+    int bands = (int)ceilf(180.0f / cellDeg);
+    int *cols = malloc(sizeof(int) * bands), *bandStart = malloc(sizeof(int) * (bands + 1));
+    bandStart[0] = 0;
+    for (int b = 0; b < bands; b++) {
+        float mid = -90.0f + (b + 0.5f) * 180.0f / bands;
+        cols[b] = (int)fmaxf(1.0f, roundf(360.0f * cosf(mid * DEG2RAD) / cellDeg));
+        bandStart[b + 1] = bandStart[b] + cols[b];
+    }
+    int totalCells = bandStart[bands];
+    int *cellOf = malloc(sizeof(int) * n), *count = calloc(totalCells + 1, sizeof(int));
+    for (int i = 0; i < n; i++) {
+        int b = (int)((w->lat[i] + 90.0f) / 180.0f * bands);
+        if (b >= bands) b = bands - 1;
+        if (b < 0) b = 0;
+        int c = (int)((w->lon[i] + 180.0f) / 360.0f * cols[b]);
+        if (c >= cols[b]) c = cols[b] - 1;
+        if (c < 0) c = 0;
+        cellOf[i] = bandStart[b] + c;
+        count[cellOf[i] + 1]++;
+    }
+    for (int c = 0; c < totalCells; c++) count[c + 1] += count[c];
+    int *order = malloc(sizeof(int) * n), *fill = malloc(sizeof(int) * totalCells);
+    memcpy(fill, count, sizeof(int) * totalCells);
+    for (int i = 0; i < n; i++) order[fill[cellOf[i]]++] = i;
+
+    int cap = totalCells * 2 + 16;
+    g->chunks = malloc(sizeof(GlobeChunk) * cap);
+    for (int c = 0; c < totalCells; c++) {
+        int from = count[c], end = count[c + 1];
+        while (from < end) {
+            int to = from, verts = 0;
+            while (to < end && verts + w->tiles[order[to]].cornerCount + 1 <= CHUNK_MAX_VERTS) verts += w->tiles[order[to++]].cornerCount + 1;
+            if (g->chunkCount == cap) { cap *= 2; g->chunks = realloc(g->chunks, sizeof(GlobeChunk) * cap); }
+            g->chunks[g->chunkCount++] = build_chunk(w, &g->opts, order, from, to);
+            from = to;
         }
     }
-    mesh.vertexCount = mw.v;
-    mesh.triangleCount = mw.v / 3;
-    UploadMesh(&mesh, false);
-    return mesh;
-}
-
-static void rebuild_model(Globe *g, const World *w)
-{
-    if (g->model.meshCount > 0) UnloadModel(g->model);
-    g->model = LoadModelFromMesh(build_globe_mesh(w, &g->opts));
-    g->model.materials[0].shader = g->shader;
+    free(cols); free(bandStart); free(cellOf); free(count); free(order); free(fill);
     g->builtWith = g->opts;
 }
 
@@ -128,7 +198,12 @@ void globe_init(Globe *g, const World *w)
     g->shader = LoadShaderFromMemory(GLOBE_VS, GLOBE_FS);
     g->locLightDir = GetShaderLocation(g->shader, "lightDir");
     g->locCamPos = GetShaderLocation(g->shader, "camPos");
-    rebuild_model(g, w);
+    g->locGrid = GetShaderLocation(g->shader, "gridStrength");
+    g->material = LoadMaterialDefault();
+    g->material.shader = g->shader;
+    /* Close enough to see individual tiles, whatever the level. */
+    g->minDistK = fminf(1.22f, 1.0f + 40.0f * world_tile_spacing(w) / w->radius);
+    rebuild_chunks(g, w);
 
     g->camera.up = (Vector3){ 0, 1, 0 };
     g->camera.fovy = 35.0f;
@@ -150,8 +225,8 @@ void globe_init(Globe *g, const World *w)
 
 void globe_unload(Globe *g)
 {
-    UnloadModel(g->model);
-    UnloadShader(g->shader);
+    free_chunks(g);
+    UnloadMaterial(g->material);   /* also unloads the shader */
     free(g->stars);
     free(g->starSize);
 }
@@ -174,13 +249,13 @@ static void place_camera(Globe *g)
 
 void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
 {
-    if (memcmp(&g->opts, &g->builtWith, sizeof(GlobeOptions)) != 0) rebuild_model(g, w);
+    if (g->opts.showRealmTint != g->builtWith.showRealmTint) rebuild_chunks(g, w);
 
     Vector2 mouse = GetMousePosition();
     g->selectionChanged = false;
 
     /* Radians of rotation per pixel: keeps the surface under the cursor. */
-    float perPixel = 1.15f * (g->distance - w->radius * 0.85f) / (w->radius * (float)GetScreenHeight());
+    float perPixel = 1.15f * (g->distance - w->radius * 0.97f) / (w->radius * (float)GetScreenHeight());
 
     if (!pointerBlocked && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         g->dragging = true;
@@ -217,19 +292,23 @@ void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
     g->pitch = Clamp(g->pitch, -80.0f * DEG2RAD, 80.0f * DEG2RAD);
 
     float wheel = pointerBlocked ? 0.0f : GetMouseWheelMove();
-    if (wheel != 0) g->targetDistance *= powf(0.88f, wheel);
+    /* Zoom scales the height above the surface, so it stays smooth from orbit
+     * all the way down to individual tiles. */
+    float alt = g->targetDistance - w->radius;
+    if (wheel != 0) alt *= powf(0.85f, wheel);
     if (!pointerBlocked) {
-        if (IsKeyDown(KEY_EQUAL) || IsKeyDown(KEY_KP_ADD)) g->targetDistance *= 1.0f - 1.2f * dt;
-        if (IsKeyDown(KEY_MINUS) || IsKeyDown(KEY_KP_SUBTRACT)) g->targetDistance *= 1.0f + 1.2f * dt;
+        if (IsKeyDown(KEY_EQUAL) || IsKeyDown(KEY_KP_ADD)) alt *= 1.0f - 1.5f * dt;
+        if (IsKeyDown(KEY_MINUS) || IsKeyDown(KEY_KP_SUBTRACT)) alt *= 1.0f + 1.5f * dt;
     }
+    g->targetDistance = w->radius + alt;
     /* Keyboard orbit for people without a mouse handy. */
-    float key = 1.4f * dt * (g->distance - w->radius * 0.85f) / w->radius;
+    float key = 1.4f * dt * (g->distance - w->radius * 0.97f) / w->radius;
     if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT))  g->yaw -= key;
     if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) g->yaw += key;
     if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP))    g->pitch = fminf(g->pitch + key, 80.0f * DEG2RAD);
     if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN))  g->pitch = fmaxf(g->pitch - key, -80.0f * DEG2RAD);
 
-    g->targetDistance = Clamp(g->targetDistance, w->radius * MIN_DIST_K, w->radius * MAX_DIST_K);
+    g->targetDistance = Clamp(g->targetDistance, w->radius * g->minDistK, w->radius * MAX_DIST_K);
     g->distance = Lerp(g->distance, g->targetDistance, 1.0f - expf(-12.0f * dt));
     place_camera(g);
 
@@ -238,7 +317,7 @@ void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
     if ((!pointerBlocked || g->dragging) && IsCursorOnScreen()) {
         Ray ray = GetScreenToWorldRay(mouse, g->camera);
         RayCollision hit = GetRayCollisionSphere(ray, (Vector3){ 0, 0, 0 }, w->radius);
-        if (hit.hit) g->hoverTile = world_tile_nearest(w, hit.point);
+        if (hit.hit) g->hoverTile = g->lastPick = world_tile_nearest_from(w, hit.point, g->lastPick);
     }
 }
 
@@ -300,15 +379,29 @@ void globe_draw(Globe *g, const World *w)
     SetShaderValue(g->shader, g->locCamPos, &g->camera.position, SHADER_UNIFORM_VEC3);
 
     BeginMode3D(g->camera);
-    DrawModel(g->model, (Vector3){ 0, 0, 0 }, 1.0f, WHITE);
+    float grid = g->opts.showGrid ? 1.0f : 0.0f;
+    SetShaderValue(g->shader, g->locGrid, &grid, SHADER_UNIFORM_FLOAT);
+    /* Skip chunks entirely beyond the horizon. */
+    Vector3 camDir = Vector3Normalize(g->camera.position);
+    float horizon = acosf(Clamp(w->radius / g->distance, -1.0f, 1.0f));
+    g->chunksDrawn = 0;
+    g->trianglesDrawn = 0;
+    for (int i = 0; i < g->chunkCount; i++) {
+        GlobeChunk *ch = &g->chunks[i];
+        float a = acosf(Clamp(Vector3DotProduct(ch->dir, camDir), -1.0f, 1.0f));
+        if (a - ch->angle > horizon) continue;
+        DrawMesh(ch->mesh, g->material, MatrixIdentity());
+        g->chunksDrawn++;
+        g->trianglesDrawn += ch->mesh.triangleCount;
+    }
 
     draw_segments(w->coast, w->coastCount, 1.0015f, (Color){ 46, 52, 64, 210 });
     if (g->opts.showBorders) draw_segments(w->borders, w->borderCount, 1.002f, (Color){ 236, 239, 244, 190 });
 
     if (g->hoverTile >= 0 && g->hoverTile != g->selectedTile)
-        draw_tile_outline(w, g->hoverTile, 1.003f, (Color){ 236, 239, 244, 60 }, NORD8);
+        draw_tile_outline(w, g->hoverTile, 1.0f + fminf(0.003f, world_tile_spacing(w) * 0.3f), (Color){ 236, 239, 244, 60 }, NORD8);
     if (g->selectedTile >= 0)
-        draw_tile_outline(w, g->selectedTile, 1.0035f, (Color){ 235, 203, 139, 90 }, NORD13);
+        draw_tile_outline(w, g->selectedTile, 1.0f + fminf(0.0035f, world_tile_spacing(w) * 0.35f), (Color){ 235, 203, 139, 90 }, NORD13);
     EndMode3D();
 }
 
@@ -316,7 +409,7 @@ void globe_draw_labels(Globe *g, const World *w, Font font, Font fontBold, float
 {
     Vector3 camDir = Vector3Normalize(g->camera.position);
     /* 0 when zoomed all the way in, 1 when all the way out. */
-    float zoomT = (g->distance / w->radius - MIN_DIST_K) / (MAX_DIST_K - MIN_DIST_K);
+    float zoomT = (g->distance / w->radius - g->minDistK) / (MAX_DIST_K - g->minDistK);
 
     for (int c = 0; c < w->cityCount; c++) {
         const City *city = &w->cities[c];

@@ -50,12 +50,29 @@ typedef struct Journey {
 
 typedef enum Screen { SCREEN_TITLE, SCREEN_GAME } Screen;
 
+/* Maps on the title screen. The first is the trading game; the others are
+ * explore-only terrain maps for testing how far the hex grid scales. */
+typedef struct MapDef {
+    const char *name;
+    const char *blurb;
+    int level;
+    WorldDetail detail;
+} MapDef;
+
+extern const MapDef MAPS[];
+extern const int MAP_COUNT;
+
 typedef struct App {
     Screen screen;
     bool quit;
     bool noSave;            /* screenshot runs never touch the real save */
     bool hasSave;           /* a saved game exists (enables Continue) */
     char saveSummary[96];   /* "Day 42 in Venice" */
+
+    int mapLoaded;          /* index into MAPS of the world in memory */
+    int mapSelected;        /* highlighted on the title screen */
+    bool viewOnly;          /* exploring a test map: no trading, no saves */
+    float buildSeconds, meshSeconds;  /* how long the loaded map took */
 
     World world;            /* the active world; more can be added later */
     Globe globe;
@@ -75,6 +92,8 @@ void app_log(App *app, const char *fmt, ...);
 void app_new_game(App *app);
 void app_continue_game(App *app);
 void app_to_title(App *app);
+void app_load_map(App *app, int index);     /* rebuild world + globe (slow for big maps) */
+void app_explore(App *app);                 /* enter the selected test map */
 void app_save(App *app);                    /* autosave; no-op outside a game */
 void app_refresh_save_summary(App *app);
 int  app_player_city(const App *app);       /* city index the caravan is in, or -1 */
