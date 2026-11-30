@@ -107,6 +107,7 @@ void app_explore(App *app);                 /* enter the selected test map */
 void app_open_options(App *app);
 void app_close_options(App *app);           /* applies and saves settings */
 void app_apply_settings(App *app);
+void app_set_trading_level(App *app, int level);   /* pick the trading map's detail (5..8) */
 void app_save(App *app);                    /* autosave; no-op outside a game */
 void app_refresh_save_summary(App *app);
 int  app_player_city(const App *app);       /* city index the caravan is in, or -1 */

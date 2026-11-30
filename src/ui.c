@@ -609,6 +609,16 @@ static void title_layout(App *app)
 
 /* ------------------------------------------------------------- maps */
 
+typedef struct { int level; const char *title; const char *note; } LevelInfo;
+static const LevelInfo LEVELS[] = {
+    { 5, "Level 5", "10,242 tiles, ~240 km across. The original: quick, with countries a few hexes wide." },
+    { 6, "Level 6", "40,962 tiles, ~120 km across. Twice the detail and still very light." },
+    { 7, "Level 7", "163,842 tiles, ~60 km across. Regional detail: coasts, seas and mountain ranges take shape." },
+    { 8, "Level 8", "655,362 tiles, ~30 km across. Very fine, with long routes. Finer than the Earth data, so expect blocky terrain." },
+};
+
+
+
 static void map_pick(App *app, int i, bool *chosen)
 {
     Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("MapPick"), (uint32_t)i);
@@ -642,9 +652,26 @@ static void maps_layout(App *app)
                .backgroundColor = cca(NORD0, 235), .cornerRadius = CLAY_CORNER_RADIUS(18),
                .border = { .color = cc(THEME_PANEL_EDGE), .width = CLAY_BORDER_OUTSIDE(1) } }) {
             CLAY_TEXT(CLAY_STRING("Choose a map"), ui_text(FONT_BOLD, 32, NORD6));
-            ui_section_title("TRADING GAME");
-            map_pick(app, 0, &chosen);
-            CLAY_TEXT(CLAY_STRING("Detail level for the trading map is set in Options."), ui_text(FONT_REGULAR, 14, dim(NORD4, 150)));
+            ui_section_title("TRADING GAME · EARTH, ANNO 1300");
+            CLAY_TEXT(CLAY_STRING("Same world, finer hexes. Journeys take the same number of days, and each level keeps its own save."),
+                      ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 170)));
+            for (int k = 0; k < (int)(sizeof(LEVELS) / sizeof(LEVELS[0])); k++) {
+                Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("TradePick"), (uint32_t)k);
+                bool sel = app->mapSelected == 0 && app->settings.earthLevel == LEVELS[k].level, hover = ui_hovered(id);
+                CLAY({ .id = id,
+                       .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 16, 16, 10, 10 }, .childGap = 3,
+                                   .layoutDirection = CLAY_TOP_TO_BOTTOM },
+                       .backgroundColor = cc(sel ? NORD2 : (hover ? NORD1 : dim(NORD1, 150))), .cornerRadius = CLAY_CORNER_RADIUS(10),
+                       .border = { .color = cca(NORD8, sel ? 255 : 0), .width = CLAY_BORDER_OUTSIDE(sel ? 1 : 0) } }) {
+                    CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                        CLAY_TEXT(ui_fmt("Trading map: %s", LEVELS[k].title), ui_text(FONT_BOLD, 18, NORD6));
+                        ui_spacer();
+                        if (app->mapLoaded == 0 && app->loadedLevel == LEVELS[k].level) CLAY_TEXT(CLAY_STRING("loaded"), ui_text(FONT_MEDIUM, 13, NORD14));
+                    }
+                    CLAY_TEXT(ui_str(LEVELS[k].note), ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 190)));
+                }
+                if (ui_clicked(id)) { app_set_trading_level(app, LEVELS[k].level); chosen = true; }
+            }
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
             ui_section_title("STRESS TESTS · EXPLORE ONLY");
             CLAY_TEXT(CLAY_STRING("The real Earth's terrain on ever finer grids. Tiles are computed rather than stored, so even 167 million load in about a second and stream in detail where you look."),
@@ -657,14 +684,6 @@ static void maps_layout(App *app)
 }
 
 /* ------------------------------------------------------------- options */
-
-typedef struct { int level; const char *title; const char *note; } LevelInfo;
-static const LevelInfo LEVELS[] = {
-    { 5, "Level 5", "10,242 tiles, ~240 km across. The original: quick, with countries a few hexes wide." },
-    { 6, "Level 6", "40,962 tiles, ~120 km across. Twice the detail and still very light." },
-    { 7, "Level 7", "163,842 tiles, ~60 km across. Regional detail: coasts, seas and mountain ranges take shape." },
-    { 8, "Level 8", "655,362 tiles, ~30 km across. Very fine, with long routes. Finer than the Earth data, so expect blocky terrain." },
-};
 
 static void options_layout(App *app)
 {

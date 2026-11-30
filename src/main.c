@@ -237,6 +237,16 @@ void app_open_options(App *app)
     app->screen = SCREEN_OPTIONS;
 }
 
+void app_set_trading_level(App *app, int level)
+{
+    app->settings.earthLevel = level;
+    if (!app->noSave) settings_save(&app->settings);
+    app_apply_settings(app);
+    app->mapSelected = 0;
+    if (app->mapLoaded != 0 || app->loadedLevel != MAPS[0].level) app_load_map(app, 0);
+    app_refresh_save_summary(app);
+}
+
 void app_close_options(App *app)
 {
     if (!app->noSave) settings_save(&app->settings);
