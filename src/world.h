@@ -8,6 +8,7 @@
 #include "raylib.h"
 #include "hexsphere.h"
 #include "npc.h"
+#include "geogrid.h"
 
 typedef enum Terrain {
     TERRAIN_DEEP_SEA,
@@ -38,7 +39,8 @@ typedef enum RealmId {
 
 typedef enum WorldDetail {
     WORLD_FULL,             /* terrain, realms, cities, traders, border lines */
-    WORLD_TERRAIN_ONLY      /* just the tiles and their terrain (stress maps) */
+    WORLD_TERRAIN_ONLY,     /* just the tiles and their terrain */
+    WORLD_IMPLICIT          /* no stored tiles: computed from a GeoGrid on demand */
 } WorldDetail;
 
 #define WORLD_MAX_REALMS 16
@@ -69,6 +71,8 @@ typedef struct World {
     int subdivisions;
     WorldDetail detail;
     float travelScale;      /* days per tile relative to level 5 (tiles halve in width per level) */
+    GeoGrid *grid;          /* WORLD_IMPLICIT only; tiles and per-tile arrays are NULL */
+    int64_t cellCount;      /* tiles on the sphere (can exceed tileCount's range) */
 
     int tileCount;
     Tile *tiles;            /* geometry: centre, corners, neighbours */
@@ -97,6 +101,12 @@ typedef struct World {
 /* Build the historical Earth (c. 1300) at the given subdivision level. */
 bool world_build_earth(World *w, int subdivisions, float radius, uint32_t seed);
 bool world_build_earth_ex(World *w, int subdivisions, float radius, uint32_t seed, WorldDetail detail);
+
+/* A huge map with no stored tiles: terrain is sampled where it's drawn. */
+bool world_build_implicit(World *w, int level, float radius, uint32_t seed);
+
+/* Terrain at a direction on the Earth (one sample), for implicit maps. */
+Terrain world_terrain_at(Vector3 dir, uint32_t hash, float *lat, float *lon, float *elevation, float *precip);
 
 /* Average distance between neighbouring tile centres (same units as radius). */
 float world_tile_spacing(const World *w);

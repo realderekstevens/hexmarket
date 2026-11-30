@@ -37,7 +37,8 @@ add_library(hexcore STATIC
   src/travel.c
   src/save.c
   src/haggle.c
-  src/law.c)
+  src/law.c
+  src/geogrid.c)
 target_include_directories(hexcore PUBLIC src)
 target_compile_definitions(hexcore PUBLIC RAYMATH_STATIC_INLINE)
 # Only raylib's headers are needed (Vector3, Color); no window code runs.
@@ -77,3 +78,6 @@ enable_testing()
 add_executable(test_economy tests/test_economy.c)
 target_link_libraries(test_economy PRIVATE hexcore)
 add_test(NAME economy COMMAND test_economy)
+add_executable(test_geogrid tests/test_geogrid.c)
+target_link_libraries(test_geogrid PRIVATE hexcore)
+add_test(NAME geogrid COMMAND test_geogrid)

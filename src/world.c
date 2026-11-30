@@ -170,6 +170,7 @@ int world_tile_nearest(const World *w, Vector3 p)
 
 float world_tile_spacing(const World *w)
 {
+    if (w->grid) return 1.1071487f / (float)w->grid->N * w->radius;
     const Tile *t = &w->tiles[w->tileCount / 2];
     return Vector3Distance(t->center, w->tiles[t->neighbors[0]].center);
 }
@@ -196,6 +197,7 @@ bool world_build_earth_ex(World *w, int subdivisions, float radius, uint32_t see
     w->subdivisions = subdivisions;
     w->seed = seed;
     w->travelScale = ldexpf(1.0f, 5 - subdivisions);
+    w->cellCount = 10LL * (1LL << (2 * subdivisions)) + 2;
 
     SphereMesh sm = BuildSphereMesh(subdivisions, radius);
     int pentagons = 0;
@@ -326,8 +328,39 @@ bool world_build_earth_ex(World *w, int subdivisions, float radius, uint32_t see
     return true;
 }
 
+Terrain world_terrain_at(Vector3 dir, uint32_t hash, float *latOut, float *lonOut, float *elevOut, float *precipOut)
+{
+    float lat, lon;
+    earth_unit_to_latlon(dir, &lat, &lon);
+    EarthSample s = earth_sample(lat, lon);
+    float elev = s.elevation;
+    if (s.land && elev < 0) elev = 0;
+    if (latOut) *latOut = lat;
+    if (lonOut) *lonOut = lon;
+    if (elevOut) *elevOut = elev;
+    if (precipOut) *precipOut = s.precip;
+    return s.land ? classify_land(lat, elev, s.precip, hash01(hash)) : classify_water(lat, elev);
+}
+
+bool world_build_implicit(World *w, int level, float radius, uint32_t seed)
+{
+    memset(w, 0, sizeof(*w));
+    w->name = "Hex stress test";
+    w->detail = WORLD_IMPLICIT;
+    w->radius = radius;
+    w->subdivisions = level;
+    w->seed = seed;
+    w->travelScale = ldexpf(1.0f, 5 - level);
+    w->grid = malloc(sizeof(GeoGrid));
+    geogrid_init(w->grid, level, EARTH_GRID_ROTATION);
+    w->cellCount = geogrid_cell_count(w->grid);
+    w->tileCount = w->cellCount > 2147483647LL ? 2147483647 : (int)w->cellCount;
+    return true;
+}
+
 void world_free(World *w)
 {
+    free(w->grid);
     free(w->tiles); free(w->terrain); free(w->lat); free(w->lon);
     free(w->elevation); free(w->precip); free(w->realm); free(w->city);
     free(w->coast); free(w->borders); free(w->npcs);

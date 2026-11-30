@@ -189,6 +189,314 @@ static void rebuild_chunks(Globe *g, const World *w)
     g->builtWith = g->opts;
 }
 
+/* ------------------------------------------------------------ streaming
+ *
+ * Huge maps (WORLD_IMPLICIT) store no tiles. Each icosahedron face is cut
+ * into blocks of STREAM_B x STREAM_B lattice points at every level; the
+ * blocks visible this frame are built on demand at the finest level where
+ * tiles are still ~2 px wide, kept in an LRU cache, and drawn over a coarse
+ * base globe that fills any gaps while blocks are being built. */
+
+#define STREAM_B          64
+#define STREAM_SLOTS      1400
+#define STREAM_BASE_LEVEL 7
+#define STREAM_BUILD_PER_FRAME 16
+#define STREAM_TARGET_PX  2.2f
+
+typedef struct { uint64_t key; GlobeChunk chunk; int lastFrame; bool used; } StreamSlot;
+
+typedef struct StreamState {
+    StreamSlot *slots;
+    GlobeChunk *base;
+    int baseCount, baseLevel;
+    GeoGrid grids[MAX_STREAM_LEVEL + 1];     /* one per level, same orientation */
+} StreamState;
+
+typedef struct { int level, f, bi, bj; float priority; } BlockRef;
+
+/* CPU-side mesh for one block, built on a worker thread. */
+typedef struct { BlockRef ref; float *vertices; unsigned char *colors; unsigned short *indices; int v, ix; Vector3 dir; float angle; } BlockJob;
+
+static uint64_t block_key(int level, int f, int bi, int bj)
+{
+    return ((uint64_t)level << 42) | ((uint64_t)f << 37) | ((uint64_t)bi << 18) | (uint64_t)bj;
+}
+
+static int blocks_per_side(int N) { return N >= STREAM_B ? N / STREAM_B : 1; }
+
+static void block_range(int N, int b, int nb, int *lo, int *hi)
+{
+    int size = N >= STREAM_B ? STREAM_B : N + 1;
+    *lo = b * size;
+    *hi = (b == nb - 1) ? N + 1 : (b + 1) * size;      /* last block takes the edge row */
+}
+
+static Color cell_color(const World *w, Vector3 center, uint32_t hash)
+{
+    Terrain t = world_terrain_at(center, hash, NULL, NULL, NULL, NULL);
+    Color c = terrain_color(t);
+    uint32_t h = hash * 2654435761u;
+    h ^= h >> 15;
+    float k = 0.965f + 0.07f * ((h & 1023) / 1023.0f);
+    (void)w;
+    return (Color){ (unsigned char)fminf(255, c.r * k), (unsigned char)fminf(255, c.g * k), (unsigned char)fminf(255, c.b * k), 255 };
+}
+
+static void build_block(const World *w, const GeoGrid *g, BlockJob *job)
+{
+    int N = g->N, nb = blocks_per_side(N), i0, i1, j0, j1;
+    block_range(N, job->ref.bi, nb, &i0, &i1);
+    block_range(N, job->ref.bj, nb, &j0, &j1);
+    int cap = (i1 - i0) * (j1 - j0);
+    job->vertices = malloc(sizeof(float) * 3 * cap * 7);
+    job->colors = malloc(4 * cap * 7);
+    job->indices = malloc(sizeof(unsigned short) * cap * 18);
+    job->v = job->ix = 0;
+    Vector3 sum = { 0 };
+    int f = job->ref.f;
+    for (int i = i0; i < i1; i++)
+        for (int j = j0; j < j1 && i + j <= N; j++) {
+            if (!geogrid_owns(g, f, i, j)) continue;
+            GeoCell cell = { f, i, j };
+            Vector3 corners[6];
+            int n = geogrid_corners(g, cell, corners);
+            Vector3 center = geogrid_pos(g, f, i, j);
+            Color c = cell_color(w, center, (uint32_t)(f * 73856093u) ^ (uint32_t)(i * 19349663u) ^ (uint32_t)(j * 83492791u));
+            int base = job->v;
+            Vector3 pts[7];
+            pts[0] = center;
+            for (int k = 0; k < n; k++) pts[k + 1] = corners[k];
+            for (int k = 0; k <= n; k++) {
+                int v = job->v++;
+                job->vertices[v * 3 + 0] = pts[k].x * w->radius;
+                job->vertices[v * 3 + 1] = pts[k].y * w->radius;
+                job->vertices[v * 3 + 2] = pts[k].z * w->radius;
+                job->colors[v * 4 + 0] = c.r; job->colors[v * 4 + 1] = c.g; job->colors[v * 4 + 2] = c.b;
+                job->colors[v * 4 + 3] = k == 0 ? 0 : 255;
+            }
+            Vector3 nrm = Vector3CrossProduct(Vector3Subtract(pts[1], pts[0]), Vector3Subtract(pts[2], pts[0]));
+            bool flip = Vector3DotProduct(nrm, pts[0]) < 0;
+            for (int k = 0; k < n; k++) {
+                int a = base + 1 + k, b = base + 1 + (k + 1) % n;
+                job->indices[job->ix++] = (unsigned short)base;
+                job->indices[job->ix++] = (unsigned short)(flip ? b : a);
+                job->indices[job->ix++] = (unsigned short)(flip ? a : b);
+            }
+            sum = Vector3Add(sum, center);
+        }
+    job->dir = (job->v > 0) ? Vector3Normalize(sum) : geogrid_pos(g, f, i0, j0);
+    float spacing = 1.1071487f / N;
+    job->angle = spacing * (float)(i1 - i0) * 0.95f + spacing;
+}
+
+static GlobeChunk upload_block(BlockJob *job)
+{
+    GlobeChunk ch = { 0 };
+    ch.dir = job->dir;
+    ch.angle = job->angle;
+    Mesh *m = &ch.mesh;
+    m->vertexCount = job->v;
+    m->triangleCount = job->ix / 3;
+    m->vertices = job->vertices;
+    m->colors = job->colors;
+    m->indices = job->indices;
+    if (job->v > 0) UploadMesh(m, false);
+    free(job->vertices); free(job->colors); free(job->indices);
+    m->vertices = NULL;
+    m->colors = NULL;
+    m->indices = g_gpuOnlyIndices;
+    return ch;
+}
+
+static void unload_chunk(GlobeChunk *ch)
+{
+    ch->mesh.indices = NULL;
+    if (ch->mesh.vertexCount > 0) UnloadMesh(ch->mesh);
+    memset(ch, 0, sizeof(*ch));
+}
+
+static void build_jobs(const World *w, StreamState *st, BlockJob *jobs, int count)
+{
+    #pragma omp parallel for schedule(dynamic, 1)
+    for (int k = 0; k < count; k++) build_block(w, &st->grids[jobs[k].ref.level], &jobs[k]);
+}
+
+static void stream_init(Globe *g, const World *w)
+{
+    StreamState *st = calloc(1, sizeof(StreamState));
+    g->stream = st;
+    int maxLevel = w->subdivisions;
+    for (int L = 0; L <= maxLevel && L <= MAX_STREAM_LEVEL; L++) {
+        geogrid_init(&st->grids[L], L, (Quaternion){ 0, 0, 0, 1 });
+        /* Same orientation as the world's grid (the corners don't depend on level). */
+        memcpy(st->grids[L].v, w->grid->v, sizeof(w->grid->v));
+        for (int f = 0; f < 20; f++) st->grids[L].center[f] = w->grid->center[f];
+    }
+    st->slots = calloc(STREAM_SLOTS, sizeof(StreamSlot));
+
+    /* Base globe: every block at a coarse level, built once. */
+    st->baseLevel = maxLevel < STREAM_BASE_LEVEL ? maxLevel : STREAM_BASE_LEVEL;
+    int nb = blocks_per_side(st->grids[st->baseLevel].N);
+    BlockJob *jobs = calloc(20 * nb * nb, sizeof(BlockJob));
+    int n = 0;
+    for (int f = 0; f < 20; f++)
+        for (int bi = 0; bi < nb; bi++)
+            for (int bj = 0; bj < nb; bj++) {
+                int lo, hi, lo2, hi2;
+                block_range(st->grids[st->baseLevel].N, bi, nb, &lo, &hi);
+                block_range(st->grids[st->baseLevel].N, bj, nb, &lo2, &hi2);
+                if (lo + lo2 > st->grids[st->baseLevel].N) continue;
+                jobs[n++].ref = (BlockRef){ st->baseLevel, f, bi, bj, 0 };
+            }
+    build_jobs(w, st, jobs, n);
+    st->base = calloc(n, sizeof(GlobeChunk));
+    for (int k = 0; k < n; k++) st->base[k] = upload_block(&jobs[k]);
+    st->baseCount = n;
+    free(jobs);
+}
+
+static void stream_free(Globe *g)
+{
+    StreamState *st = g->stream;
+    if (!st) return;
+    for (int k = 0; k < st->baseCount; k++) unload_chunk(&st->base[k]);
+    for (int k = 0; k < STREAM_SLOTS; k++) if (st->slots[k].used) unload_chunk(&st->slots[k].chunk);
+    free(st->base);
+    free(st->slots);
+    free(st);
+    g->stream = NULL;
+}
+
+static int stream_find(StreamState *st, uint64_t key)
+{
+    for (int k = 0; k < STREAM_SLOTS; k++) if (st->slots[k].used && st->slots[k].key == key) return k;
+    return -1;
+}
+
+static int stream_free_slot(StreamState *st, int frame)
+{
+    int oldest = -1;
+    for (int k = 0; k < STREAM_SLOTS; k++) {
+        if (!st->slots[k].used) return k;
+        if (st->slots[k].lastFrame != frame && (oldest < 0 || st->slots[k].lastFrame < st->slots[oldest].lastFrame)) oldest = k;
+    }
+    if (oldest >= 0) { unload_chunk(&st->slots[oldest].chunk); st->slots[oldest].used = false; }
+    return oldest;
+}
+
+static int cmp_priority(const void *a, const void *b)
+{
+    float pa = ((const BlockRef *)a)->priority, pb = ((const BlockRef *)b)->priority;
+    return pa < pb ? -1 : pa > pb;
+}
+
+static void stream_draw(Globe *g, const World *w)
+{
+    StreamState *st = g->stream;
+    static int frame = 0;
+    frame++;
+    float alt = g->distance - w->radius;
+    float pxPerRad = (float)GetScreenHeight() / (2.0f * tanf(g->camera.fovy * 0.5f * DEG2RAD)) / fmaxf(alt, 1e-6f);
+    int level = (int)floorf(log2f(1.1071487f * w->radius * pxPerRad / STREAM_TARGET_PX));
+    if (level > w->subdivisions) level = w->subdivisions;
+    if (level < st->baseLevel) level = st->baseLevel;
+    g->streamLevel = level;
+
+    Vector3 camDir = Vector3Normalize(g->camera.position);
+    float d = g->distance, r = w->radius;
+    float horizon = acosf(Clamp(r / d, -1.0f, 1.0f));
+    float aspect = (float)GetScreenWidth() / (float)GetScreenHeight();
+    float fovDiag = atanf(tanf(g->camera.fovy * 0.5f * DEG2RAD) * sqrtf(1.0f + aspect * aspect)) * 1.05f;
+
+    g->chunksDrawn = 0;
+    g->trianglesDrawn = 0;
+    /* Base globe (pushed slightly inward when finer blocks draw over it). */
+    Matrix baseM = level > st->baseLevel ? MatrixScale(0.9985f, 0.9985f, 0.9985f) : MatrixIdentity();
+    for (int k = 0; k < st->baseCount; k++) {
+        GlobeChunk *ch = &st->base[k];
+        float a = acosf(Clamp(Vector3DotProduct(ch->dir, camDir), -1.0f, 1.0f));
+        if (a - ch->angle > horizon || ch->mesh.vertexCount == 0) continue;
+        DrawMesh(ch->mesh, g->material, baseM);
+        g->chunksDrawn++;
+        g->trianglesDrawn += ch->mesh.triangleCount;
+    }
+    if (level == st->baseLevel) { g->streamPending = 0; return; }
+
+    /* Visible blocks at this level: inside the horizon and the view cone. */
+    const GeoGrid *grid = &st->grids[level];
+    int N = grid->N, nb = blocks_per_side(N);
+    float spacing = 1.1071487f / N;
+    static BlockRef *missing = NULL;
+    static int missingCap = 0;
+    int missingCount = 0;
+    for (int f = 0; f < 20; f++) {
+        if (acosf(Clamp(Vector3DotProduct(grid->center[f], camDir), -1.0f, 1.0f)) - 0.66f > horizon) continue;
+        for (int bi = 0; bi < nb; bi++)
+            for (int bj = 0; bj < nb; bj++) {
+                int i0, i1, j0, j1;
+                block_range(N, bi, nb, &i0, &i1);
+                block_range(N, bj, nb, &j0, &j1);
+                if (i0 + j0 > N) continue;
+                int ic = (i0 + i1) / 2, jc = (j0 + j1) / 2;
+                if (ic + jc > N) { ic = i0 + (N - i0 - j0) / 2; jc = j0 + (N - i0 - j0) / 2; }
+                Vector3 c = geogrid_pos(grid, f, ic, jc);
+                float phi = acosf(Clamp(Vector3DotProduct(c, camDir), -1.0f, 1.0f));
+                float phiMin = fmaxf(0.0f, phi - (spacing * (float)(i1 - i0) * 0.95f + spacing));
+                if (phiMin > horizon) continue;
+                float view = atan2f(r * sinf(phiMin), d - r * cosf(phiMin));
+                if (view > fovDiag) continue;
+
+                uint64_t key = block_key(level, f, bi, bj);
+                int slot = stream_find(st, key);
+                if (slot >= 0) {
+                    StreamSlot *s = &st->slots[slot];
+                    s->lastFrame = frame;
+                    if (s->chunk.mesh.vertexCount == 0) continue;
+                    DrawMesh(s->chunk.mesh, g->material, MatrixIdentity());
+                    g->chunksDrawn++;
+                    g->trianglesDrawn += s->chunk.mesh.triangleCount;
+                } else {
+                    if (missingCount == missingCap) { missingCap = missingCap ? missingCap * 2 : 256; missing = realloc(missing, sizeof(BlockRef) * missingCap); }
+                    missing[missingCount++] = (BlockRef){ level, f, bi, bj, phiMin };
+                }
+            }
+    }
+    g->streamPending = missingCount;
+
+    /* Build the nearest missing blocks in parallel; they draw next frame. */
+    if (missingCount) {
+        qsort(missing, missingCount, sizeof(BlockRef), cmp_priority);
+        int count = missingCount < STREAM_BUILD_PER_FRAME ? missingCount : STREAM_BUILD_PER_FRAME;
+        BlockJob jobs[STREAM_BUILD_PER_FRAME];
+        memset(jobs, 0, sizeof(jobs));
+        for (int k = 0; k < count; k++) jobs[k].ref = missing[k];
+        build_jobs(w, st, jobs, count);
+        for (int k = 0; k < count; k++) {
+            int slot = stream_free_slot(st, frame);
+            GlobeChunk ch = upload_block(&jobs[k]);
+            if (slot < 0) { unload_chunk(&ch); continue; }
+            st->slots[slot] = (StreamSlot){ block_key(jobs[k].ref.level, jobs[k].ref.f, jobs[k].ref.bi, jobs[k].ref.bj), ch, frame, true };
+        }
+    }
+    int cached = 0;
+    for (int k = 0; k < STREAM_SLOTS; k++) cached += st->slots[k].used;
+    g->streamCached = cached;
+}
+
+static void draw_cell_outline(const World *w, GeoCell cell, float lift, Color fill, Color line)
+{
+    Vector3 corners[6];
+    int n = geogrid_corners(w->grid, cell, corners);
+    Vector3 c = Vector3Scale(geogrid_pos(w->grid, cell.f, cell.i, cell.j), w->radius * lift);
+    for (int k = 0; k < n; k++) {
+        Vector3 a = Vector3Scale(corners[k], w->radius * lift), b = Vector3Scale(corners[(k + 1) % n], w->radius * lift);
+        Vector3 nrm = Vector3CrossProduct(Vector3Subtract(a, c), Vector3Subtract(b, c));
+        if (Vector3DotProduct(nrm, c) < 0) { Vector3 t = a; a = b; b = t; }
+        DrawTriangle3D(c, a, b, fill);
+        DrawLine3D(a, b, line);
+    }
+}
+
 /* ------------------------------------------------------------- lifecycle */
 
 void globe_init(Globe *g, const World *w)
@@ -203,7 +511,8 @@ void globe_init(Globe *g, const World *w)
     g->material.shader = g->shader;
     /* Close enough to see individual tiles, whatever the level. */
     g->minDistK = fminf(1.22f, 1.0f + 40.0f * world_tile_spacing(w) / w->radius);
-    rebuild_chunks(g, w);
+    if (w->grid) stream_init(g, w);
+    else rebuild_chunks(g, w);
 
     g->camera.up = (Vector3){ 0, 1, 0 };
     g->camera.fovy = 35.0f;
@@ -226,6 +535,7 @@ void globe_init(Globe *g, const World *w)
 void globe_unload(Globe *g)
 {
     free_chunks(g);
+    stream_free(g);
     UnloadMaterial(g->material);   /* also unloads the shader */
     free(g->stars);
     free(g->starSize);
@@ -255,7 +565,7 @@ static void place_camera(Globe *g, const World *w)
 
 void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
 {
-    if (g->opts.showRealmTint != g->builtWith.showRealmTint) rebuild_chunks(g, w);
+    if (!w->grid && g->opts.showRealmTint != g->builtWith.showRealmTint) rebuild_chunks(g, w);
 
     Vector2 mouse = GetMousePosition();
     g->selectionChanged = false;
@@ -285,6 +595,7 @@ void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
             if (g->dragTravel < 6.0f) {               /* it was a click */
                 g->yawVel = g->pitchVel = 0;
                 g->selectedTile = g->hoverTile;
+                g->selectedCell = g->hoverCell;
                 g->selectionChanged = true;
             }
         }
@@ -323,7 +634,8 @@ void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
     if ((!pointerBlocked || g->dragging) && IsCursorOnScreen()) {
         Ray ray = GetScreenToWorldRay(mouse, g->camera);
         RayCollision hit = GetRayCollisionSphere(ray, (Vector3){ 0, 0, 0 }, w->radius);
-        if (hit.hit) g->hoverTile = g->lastPick = world_tile_nearest_from(w, hit.point, g->lastPick);
+        if (hit.hit && w->grid) { g->hoverCell = geogrid_locate(w->grid, hit.point); g->hoverTile = 0; }
+        else if (hit.hit) g->hoverTile = g->lastPick = world_tile_nearest_from(w, hit.point, g->lastPick);
     }
 }
 
@@ -398,6 +710,7 @@ void globe_draw(Globe *g, const World *w)
     float horizon = acosf(Clamp(w->radius / g->distance, -1.0f, 1.0f));
     g->chunksDrawn = 0;
     g->trianglesDrawn = 0;
+    if (g->stream) stream_draw(g, w);
     for (int i = 0; i < g->chunkCount; i++) {
         GlobeChunk *ch = &g->chunks[i];
         float a = acosf(Clamp(Vector3DotProduct(ch->dir, camDir), -1.0f, 1.0f));
@@ -412,9 +725,14 @@ void globe_draw(Globe *g, const World *w)
     draw_segments(w->coast, w->coastCount, lift, (Color){ 46, 52, 64, 210 }, camDir, cosH);
     if (g->opts.showBorders) draw_segments(w->borders, w->borderCount, lift + 0.0005f, (Color){ 236, 239, 244, 190 }, camDir, cosH);
 
-    if (g->hoverTile >= 0 && g->hoverTile != g->selectedTile)
+    if (w->grid) {
+        float lift = 1.0f + fminf(0.003f, world_tile_spacing(w) * 0.3f);
+        if (g->hoverTile >= 0 && !(g->selectedTile >= 0 && geogrid_same(g->hoverCell, g->selectedCell)))
+            draw_cell_outline(w, g->hoverCell, lift, (Color){ 236, 239, 244, 60 }, NORD8);
+        if (g->selectedTile >= 0) draw_cell_outline(w, g->selectedCell, lift * 1.0002f, (Color){ 235, 203, 139, 90 }, NORD13);
+    } else if (g->hoverTile >= 0 && g->hoverTile != g->selectedTile)
         draw_tile_outline(w, g->hoverTile, 1.0f + fminf(0.003f, world_tile_spacing(w) * 0.3f), (Color){ 236, 239, 244, 60 }, NORD8);
-    if (g->selectedTile >= 0)
+    if (!w->grid && g->selectedTile >= 0)
         draw_tile_outline(w, g->selectedTile, 1.0f + fminf(0.0035f, world_tile_spacing(w) * 0.35f), (Color){ 235, 203, 139, 90 }, NORD13);
     EndMode3D();
 }

@@ -183,7 +183,9 @@ static void update_journey(App *app, float dt)
 
 MapDef MAPS[] = {
     { "Earth, Anno 1300", "The trading game.", 5, WORLD_FULL },
-    { "Hex stress test", "Explore only. Level 10, 10,485,762 tiles of terrain.", 10, WORLD_TERRAIN_ONLY },
+    { "Hex stress test: level 10", "10,485,762 tiles, ~7.8 km each. Streamed.", 10, WORLD_IMPLICIT },
+    { "Hex stress test: level 11", "41,943,042 tiles, ~3.9 km each. Streamed.", 11, WORLD_IMPLICIT },
+    { "Hex stress test: level 12", "167,772,162 tiles, ~1.9 km each. Streamed.", 12, WORLD_IMPLICIT },
 };
 
 static const float TEXT_SCALES[3] = { 1.0f, 1.18f, 1.3f };
@@ -217,7 +219,8 @@ static void update_map_blurbs(App *app)
 {
     static char blurb[128];
     int lv = app->settings.earthLevel;
-    snprintf(blurb, sizeof blurb, "The trading game. Level %d, %s tiles.", lv, TextFormat("%d", 10 * (1 << (2 * lv)) + 2));
+    static const char *COUNTS[] = { "10,242", "40,962", "163,842", "655,362" };
+    snprintf(blurb, sizeof blurb, "The trading game. Level %d, %s tiles.", lv, COUNTS[lv - 5]);
     MAPS[0].level = lv;
     MAPS[0].blurb = blurb;
 }
@@ -265,7 +268,7 @@ void app_load_map(App *app, int index)
 {
     const MapDef *m = &MAPS[index];
     char msg[128];
-    snprintf(msg, sizeof msg, "Building %s hexagons...", TextFormat("%d", 10 * (1 << (2 * m->level)) + 2));
+    snprintf(msg, sizeof msg, "Building %s hexagons...", TextFormat("%lld", 10LL * (1LL << (2 * m->level)) + 2));
     draw_loading(app, msg);
     if (g_fontsReady) {
         route_free(&app->journey.plan);
@@ -276,7 +279,8 @@ void app_load_map(App *app, int index)
         world_free(&app->world);
     }
     double t0 = GetTime();
-    world_build_earth_ex(&app->world, m->level, 1.0f, 1300u, m->detail);
+    if (m->detail == WORLD_IMPLICIT) world_build_implicit(&app->world, m->level, 1.0f, 1300u);
+    else world_build_earth_ex(&app->world, m->level, 1.0f, 1300u, m->detail);
     app->world.name = m->name;
     double t1 = GetTime();
     float yaw = app->globe.yaw, pitch = app->globe.pitch;
@@ -301,8 +305,8 @@ void app_explore(App *app)
     app->globe.selectedTile = -1;
     app->sidePanelOpen = true;
     app->globe.targetDistance = app->world.radius * 2.2f;
-    app_log(app, "%s: %d tiles built in %.1f s, globe mesh in %.1f s (%d chunks).", MAPS[app->mapLoaded].name,
-            app->world.tileCount, app->buildSeconds, app->meshSeconds, app->globe.chunkCount);
+    app_log(app, "%s: %lld tiles. Ready in %.1f s; detail streams in as you look around.", MAPS[app->mapLoaded].name,
+            (long long)app->world.cellCount, app->buildSeconds + app->meshSeconds);
     app_log(app, "Scroll in close: tiles here are about %.1f km across.", world_tile_spacing(&app->world) * 6371.0f);
 }
 
@@ -451,6 +455,7 @@ int main(void)
         if (sscanf(getenv("HEXMARKET_GIVE"), "%d:%d", &g, &cnt) == 2 && g >= 0 && g < GOOD_COUNT) app.player.inv.count[g] += cnt;
     }
     if (getenv("HEXMARKET_OPTIONS")) app_open_options(&app);
+    if (getenv("HEXMARKET_MAPS")) app.screen = SCREEN_MAPS;
     /* HEXMARKET_MAP=<index> explores that map straight away (testing). */
     if (getenv("HEXMARKET_MAP")) {
         app.mapSelected = atoi(getenv("HEXMARKET_MAP"));
@@ -530,7 +535,7 @@ int main(void)
         app.uiScale = fmaxf(0.72f, fminf(GetScreenHeight() / UI_REF_HEIGHT, GetScreenWidth() / 1440.0f));
 
         bool pointerOnUi = ui_begin_frame(&app);
-        if (app.screen == SCREEN_TITLE || app.screen == SCREEN_OPTIONS) {
+        if (app.screen == SCREEN_TITLE || app.screen == SCREEN_OPTIONS || app.screen == SCREEN_MAPS) {
             app.globe.yaw += 0.07f * dt;          /* slow drift on the title screen */
             globe_update(&app.globe, &app.world, true, dt);
         } else {

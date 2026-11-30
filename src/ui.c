@@ -282,10 +282,13 @@ static void top_bar(App *app)
         ui_spacer();
 
         if (app->viewOnly) {
-            stat_chip("Tiles", ui_thousands(w->tileCount, ""), NORD8);
-            stat_chip("Level", ui_fmt("%d", w->subdivisions), NORD6);
+            stat_chip("Tiles", ui_thousands((int)w->cellCount, ""), NORD8);
+            if (w->grid) stat_chip("Detail", ui_fmt("L%d of %d%s", app->globe.streamLevel, w->subdivisions,
+                                                    app->globe.streamPending ? " · loading" : ""), app->globe.streamPending ? NORD13 : NORD6);
+            else stat_chip("Level", ui_fmt("%d", w->subdivisions), NORD6);
             stat_chip("FPS", ui_fmt("%d", GetFPS()), GetFPS() >= 50 ? NORD14 : (GetFPS() >= 25 ? NORD13 : NORD11));
-            stat_chip("Drawn", ui_fmt("%d/%d chunks · %.1fM tris", app->globe.chunksDrawn, app->globe.chunkCount,
+            if (w->grid) stat_chip("Drawn", ui_fmt("%d blocks · %.1fM tris", app->globe.chunksDrawn, app->globe.trianglesDrawn / 1e6f), NORD4);
+            else stat_chip("Drawn", ui_fmt("%d/%d chunks · %.1fM tris", app->globe.chunksDrawn, app->globe.chunkCount,
                                       app->globe.trianglesDrawn / 1e6f), NORD4);
             ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, 116, 40, false);
         } else {
@@ -296,6 +299,41 @@ static void top_bar(App *app)
         stat_chip("Day", ui_fmt("%d · %.3s", app->player.day, weekday_name(world_weekday(app->player.day))), NORD6);
         stat_chip("Load", ui_fmt("%.0f / %d", inv_weight(inv), inv_capacity(inv)), NORD14);
         ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, 116, 40, false);
+        }
+    }
+}
+
+/* Side panel for streamed maps: tiles are computed, not stored. */
+static void side_panel_grid(App *app)
+{
+    const World *w = &app->world;
+    CLAY({ .id = CLAY_ID("SidePanel"),
+           .layout = { .sizing = { CLAY_SIZING_FIXED(420), CLAY_SIZING_FIT(0) }, .padding = CLAY_PADDING_ALL(22), .childGap = 14,
+                       .layoutDirection = CLAY_TOP_TO_BOTTOM },
+           PANEL_STYLE }) {
+        if (app->globe.selectedTile < 0) {
+            ui_section_title("NOTHING SELECTED");
+            CLAY_TEXT(CLAY_STRING("Click any tile to inspect it. Detail streams in as you zoom: the top bar shows the level being drawn."),
+                      ui_text_wrap(FONT_REGULAR, 16, NORD4));
+        } else {
+            GeoCell c = app->globe.selectedCell;
+            float lat, lon, elev, precip;
+            Terrain t = world_terrain_at(geogrid_pos(w->grid, c.f, c.i, c.j), 0, &lat, &lon, &elev, &precip);
+            Vector3 corners[6];
+            int n = geogrid_corners(w->grid, c, corners);
+            ui_section_title("TILE");
+            CLAY_TEXT(ui_str(terrain_name(t)), ui_text(FONT_BOLD, 30, NORD6));
+            ui_divider();
+            info_row("Terrain", ui_str(terrain_name(t)), terrain_color(t), true);
+            info_row("Latitude", fmt_lat(lat), BLANK, false);
+            info_row("Longitude", fmt_lon(lon), BLANK, false);
+            if (terrain_is_water(t)) info_row("Depth", ui_thousands((int)roundf(-elev), " m"), BLANK, false);
+            else info_row("Elevation", ui_thousands((int)roundf(elev), " m"), BLANK, false);
+            info_row("Rainfall", precip >= 0 ? ui_thousands((int)roundf(precip), " mm/yr") : CLAY_STRING("—"), BLANK, false);
+            ui_divider();
+            info_row("Grid address", ui_fmt("face %d, %d / %d", c.f, c.i, c.j), BLANK, false);
+            info_row("Shape", ui_str(n == 5 ? "pentagon (one of 12)" : "hexagon"), BLANK, false);
+            info_row("Tile width", ui_fmt("~%.1f km", world_tile_spacing(w) * 6371.0f), BLANK, false);
         }
     }
 }
@@ -458,6 +496,21 @@ static void tooltip(App *app)
     if (t < 0 || app->globe.dragging || app->market.open) return;
     Vector2 m = GetMousePosition();
     float s = app->uiScale;
+    if (w->grid) {
+        GeoCell c = app->globe.hoverCell;
+        Terrain tt = world_terrain_at(geogrid_pos(w->grid, c.f, c.i, c.j), 0, NULL, NULL, NULL, NULL);
+        CLAY({ .id = CLAY_ID("Tooltip"),
+               .floating = { .attachTo = CLAY_ATTACH_TO_ROOT, .offset = { m.x / s + 18, m.y / s + 20 }, .zIndex = 10,
+                             .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH },
+               .layout = { .padding = { 12, 12, 8, 8 }, .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
+               .backgroundColor = cc(THEME_PANEL_RAISED), .cornerRadius = CLAY_CORNER_RADIUS(8),
+               .border = { .color = cc(NORD3), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10) } },
+                   .backgroundColor = cc(terrain_color(tt)), .cornerRadius = CLAY_CORNER_RADIUS(2) }) {}
+            CLAY_TEXT(ui_str(terrain_name(tt)), ui_text(FONT_REGULAR, 15, NORD6));
+        }
+        return;
+    }
     int ci = w->city[t];
     CLAY({ .id = CLAY_ID("Tooltip"),
            .floating = { .attachTo = CLAY_ATTACH_TO_ROOT, .offset = { m.x / s + 18, m.y / s + 20 }, .zIndex = 10,
@@ -500,7 +553,8 @@ void ui_shutdown(void)
 
 static void title_layout(App *app)
 {
-    static bool doContinue, doNew, doQuit, doExplore, doOptions;
+    static bool doContinue, doNew, doQuit, doExplore, doOptions, doMaps;
+    if (doMaps) { doMaps = false; app->screen = SCREEN_MAPS; return; }
     if (doOptions) { doOptions = false; app_open_options(app); return; }
     if (doContinue) { doContinue = false; app_continue_game(app); return; }
     if (doNew) { doNew = false; app_new_game(app); return; }
@@ -525,22 +579,14 @@ static void title_layout(App *app)
                                                                                          .textColor = cc(NORD9), .wrapMode = CLAY_TEXT_WRAP_NONE }));
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
             ui_section_title("MAP");
-            for (int i = 0; i < MAP_COUNT; i++) {
-                Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("MapPick"), (uint32_t)i);
-                bool sel = app->mapSelected == i, hover = ui_hovered(id);
-                CLAY({ .id = id,
-                       .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 16, 16, 12, 12 }, .childGap = 4,
-                                   .layoutDirection = CLAY_TOP_TO_BOTTOM },
-                       .backgroundColor = cc(sel ? NORD2 : (hover ? NORD1 : dim(NORD1, 150))), .cornerRadius = CLAY_CORNER_RADIUS(10),
-                       .border = { .color = cca(NORD8, sel ? 255 : 0), .width = CLAY_BORDER_OUTSIDE(sel ? 1 : 0) } }) {
-                    CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
-                        CLAY_TEXT(ui_str(MAPS[i].name), ui_text(FONT_BOLD, 18, NORD6));
-                        ui_spacer();
-                        if (app->mapLoaded == i) CLAY_TEXT(CLAY_STRING("loaded"), ui_text(FONT_MEDIUM, 13, NORD14));
-                    }
-                    CLAY_TEXT(ui_str(MAPS[i].blurb), ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 180)));
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 16, 12, 10, 10 }, .childGap = 12,
+                               .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
+                   .backgroundColor = cc(NORD1), .cornerRadius = CLAY_CORNER_RADIUS(10) }) {
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 3, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                    CLAY_TEXT(ui_str(MAPS[app->mapSelected].name), ui_text(FONT_BOLD, 18, NORD6));
+                    CLAY_TEXT(ui_str(MAPS[app->mapSelected].blurb), ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 180)));
                 }
-                if (ui_clicked(id)) app->mapSelected = i;
+                ui_control("TitleMaps", 0, CTRL_BUTTON, "Change", &doMaps, 110, 44, false);
             }
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
             if (MAPS[app->mapSelected].detail == WORLD_FULL) {
@@ -558,6 +604,55 @@ static void title_layout(App *app)
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(16) } } }) {}
         CLAY_TEXT(CLAY_STRING("Terrain: ETOPO1 and CHIRPS (public domain) · Built with raylib, Clay and raygui"),
                   ui_text(FONT_REGULAR, 13, dim(NORD4, 110)));
+    }
+}
+
+/* ------------------------------------------------------------- maps */
+
+static void map_pick(App *app, int i, bool *chosen)
+{
+    Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("MapPick"), (uint32_t)i);
+    bool sel = app->mapSelected == i, hover = ui_hovered(id);
+    CLAY({ .id = id,
+           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 16, 16, 12, 12 }, .childGap = 4,
+                       .layoutDirection = CLAY_TOP_TO_BOTTOM },
+           .backgroundColor = cc(sel ? NORD2 : (hover ? NORD1 : dim(NORD1, 150))), .cornerRadius = CLAY_CORNER_RADIUS(10),
+           .border = { .color = cca(NORD8, sel ? 255 : 0), .width = CLAY_BORDER_OUTSIDE(sel ? 1 : 0) } }) {
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+            CLAY_TEXT(ui_str(MAPS[i].name), ui_text(FONT_BOLD, 18, NORD6));
+            ui_spacer();
+            if (app->mapLoaded == i) CLAY_TEXT(CLAY_STRING("loaded"), ui_text(FONT_MEDIUM, 13, NORD14));
+        }
+        CLAY_TEXT(ui_str(MAPS[i].blurb), ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 180)));
+    }
+    if (ui_clicked(id)) { app->mapSelected = i; *chosen = true; }
+}
+
+static void maps_layout(App *app)
+{
+    static bool doBack, chosen;
+    if (doBack || chosen) { doBack = chosen = false; app->screen = SCREEN_TITLE; return; }
+    float sw = GetScreenWidth() / app->uiScale;
+    CLAY({ .id = CLAY_ID("MapsRoot"),
+           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .padding = CLAY_PADDING_ALL(30),
+                       .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } } }) {
+        CLAY({ .id = CLAY_ID("MapsCard"),
+               .layout = { .sizing = { CLAY_SIZING_FIXED(fminf(760, sw - 60)), CLAY_SIZING_FIT(0) }, .padding = { 40, 40, 34, 34 }, .childGap = 12,
+                           .layoutDirection = CLAY_TOP_TO_BOTTOM },
+               .backgroundColor = cca(NORD0, 235), .cornerRadius = CLAY_CORNER_RADIUS(18),
+               .border = { .color = cc(THEME_PANEL_EDGE), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+            CLAY_TEXT(CLAY_STRING("Choose a map"), ui_text(FONT_BOLD, 32, NORD6));
+            ui_section_title("TRADING GAME");
+            map_pick(app, 0, &chosen);
+            CLAY_TEXT(CLAY_STRING("Detail level for the trading map is set in Options."), ui_text(FONT_REGULAR, 14, dim(NORD4, 150)));
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
+            ui_section_title("STRESS TESTS · EXPLORE ONLY");
+            CLAY_TEXT(CLAY_STRING("The real Earth's terrain on ever finer grids. Tiles are computed rather than stored, so even 167 million load in about a second and stream in detail where you look."),
+                      ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 170)));
+            for (int i = 1; i < MAP_COUNT; i++) map_pick(app, i, &chosen);
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
+            ui_control("MapsBack", 0, CTRL_BUTTON, "Back", &doBack, 0, 50, false);
+        }
     }
 }
 
@@ -660,8 +755,9 @@ void ui_draw(App *app)
     apply_raygui_style(s);
 
     Clay_BeginLayout();
-    if (app->screen == SCREEN_TITLE || app->screen == SCREEN_OPTIONS) {
+    if (app->screen == SCREEN_TITLE || app->screen == SCREEN_OPTIONS || app->screen == SCREEN_MAPS) {
         if (app->screen == SCREEN_TITLE) title_layout(app);
+        else if (app->screen == SCREEN_MAPS) maps_layout(app);
         else options_layout(app);
         Clay_RenderCommandArray tcmds = Clay_EndLayout();
         render_commands(tcmds, s);
@@ -674,7 +770,7 @@ void ui_draw(App *app)
         top_bar(app);
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) } } }) {
             ui_spacer();
-            if (app->sidePanelOpen) side_panel(app);
+            if (app->sidePanelOpen) { if (app->world.grid) side_panel_grid(app); else side_panel(app); }
         }
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 14,
                            .childAlignment = { .y = CLAY_ALIGN_Y_BOTTOM } } }) {

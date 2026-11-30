@@ -50,12 +50,13 @@ Milestone 1 in progress. Working now:
 - **Options:** play the trading map at level 5, 6, 7 or 8. Travel days stay the
   same, and each level has its own save. Also: text size, an FPS readout and
   fullscreen, saved in `settings.ini`.
-- **Maps:** pick a map on the title screen. Besides the trading game there's a
-  level 10 stress test: 10,485,762 hexes. On a GTX 1050 Ti it builds in about 9 s,
-  uses about 3 GB of RAM and 1.6 GB of video memory, and runs at 41 fps for the
-  whole globe and 60 fps up close. The renderer draws the hex outlines in the
-  shader, splits the globe into chunks of about 8,000 tiles each, and skips
-  chunks beyond the horizon.
+- **Maps** (title → Change): the trading game, plus stress-test maps at
+  levels 10, 11 and 12 (10.5M, 42M and 168M hexes). Their tiles are computed,
+  not stored (`src/geogrid.c`): each tile is a lattice point on one of the 20
+  faces of an icosahedron. Detail streams in where you look, at the finest
+  level where hexes are still about 2 px wide, with blocks built on all
+  cores and kept in a cache. All three load in about 0.05 s and run at
+  57–60 fps on a GTX 1050 Ti, from orbit down to single 1.7 km hexes.
 
 Coming next: milestone 3 (open: NPC political grid, inflation, complementary
 goods and utility, roads and ships, more worlds).
@@ -84,7 +85,7 @@ lat,lon. Add `HEXMARKET_MARKET=1` to open the local market (and
 `HEXMARKET_HAGGLE=1` to open a haggle), `HEXMARKET_TRAVEL=1` to set out for the
 selected tile, `HEXMARKET_START=<city>` to begin elsewhere, or
 `HEXMARKET_GIVE=<good index>:<count>` to add goods, or `HEXMARKET_LEVEL=7` for the trading map's level, `HEXMARKET_OPTIONS=1` for the
-Options screen, `HEXMARKET_MAP=1` to explore
+Options screen, `HEXMARKET_MAPS=1` for the map menu, `HEXMARKET_MAP=1..3` to explore
 the level 10 map (`HEXMARKET_FRAMES=n` sets the screenshot frame and logs FPS). Screenshot runs only write a
 save if `HEXMARKET_SAVE` points somewhere.
 
@@ -102,10 +103,12 @@ save if `HEXMARKET_SAVE` points somewhere.
 | `src/save.c` | Versioned save files |
 | `src/haggle.c` | Offers and counter-offers |
 | `src/law.c` | Contraband, fines, inspections |
-| `src/globe.c` | Globe mesh, lighting shader, camera, picking, overlays |
+| `src/globe.c` | Globe mesh (chunked), shader-drawn hex grid, streaming LOD for huge maps, camera, picking |
+| `src/geogrid.c` | Implicit icosahedral hex grid: tile positions, outlines and lookup without storage |
 | `src/ui.c` | Clay layout and renderer, raygui controls, Nord styling, HUD |
 | `src/ui_market.c` | Market screen |
 | `tests/test_economy.c` | Headless checks for world, NPCs, deals and routes |
+| `tests/test_geogrid.c` | The implicit grid covers the sphere exactly once (levels 1–12) |
 | `src/theme.h` | Nord palette |
 | `tools/bake_earth.py` | Regenerates `src/earth_data.h` from NOAA ERDDAP |
 | `tools/find_rotation.py` | Searches for the grid rotation that keeps pentagons at sea |

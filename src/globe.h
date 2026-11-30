@@ -6,6 +6,8 @@
 #include "raylib.h"
 #include "world.h"
 
+#define MAX_STREAM_LEVEL 16
+
 typedef struct GlobeOptions {
     bool showBorders;
     bool showLabels;
@@ -28,6 +30,11 @@ typedef struct Globe {
     float minDistK;         /* closest zoom, in globe radii (depends on tile size) */
     int chunksDrawn, trianglesDrawn;   /* last frame, for the stats readout */
     int lastPick;           /* picking walks from here */
+
+    /* Huge (implicit) maps: streamed blocks, and tiles named by GeoCell. */
+    struct StreamState *stream;
+    int streamLevel, streamPending, streamCached;
+    GeoCell hoverCell, selectedCell;    /* valid when hoverTile / selectedTile >= 0 */
     Camera3D camera;
 
     /* Orbit state: the camera circles the origin. */

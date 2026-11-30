@@ -48,7 +48,7 @@ typedef struct Journey {
     int paid;               /* provisions paid so far */
 } Journey;
 
-typedef enum Screen { SCREEN_TITLE, SCREEN_GAME, SCREEN_OPTIONS } Screen;
+typedef enum Screen { SCREEN_TITLE, SCREEN_GAME, SCREEN_OPTIONS, SCREEN_MAPS } Screen;
 
 /* Saved in settings.ini next to the saves. */
 typedef struct Settings {
