@@ -192,6 +192,8 @@ MapDef MAPS[] = {
       11, WORLD_IMPLICIT, &REGION_HRE },
     { "Hanseatic League: level 9", "The Baltic and North Sea, c. 1400, on ~14 km hexes. Lübeck, Hamburg, Danzig, Riga and the Kontore from London to Novgorod.",
       9, WORLD_IMPLICIT, &REGION_HANSE },
+    { "Hanseatic League: level 8", "The same seas on ~28 km hexes: bolder, more board-like tiles.",
+      8, WORLD_IMPLICIT, &REGION_HANSE },
 };
 
 static const float TEXT_SCALES[3] = { 1.0f, 1.18f, 1.3f };

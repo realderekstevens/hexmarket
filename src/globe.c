@@ -935,8 +935,11 @@ void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float
     EndMode3D();
 
     /* Places: majors always, the rest once zoomed in a little. */
+    /* Towns show in the closer half of this map's zoom range (coarse maps
+     * can't zoom in as far, so a fixed height would hide them for good). */
     float alt = (g->distance - w->radius) / w->radius;
-    float minorFade = Clamp((0.17f - alt) / 0.05f, 0.0f, 1.0f);
+    float zoomT = (alt - (g->minDistK - 1.0f)) / (REGION_MAX_DIST_K - g->minDistK);
+    float minorFade = Clamp((0.55f - zoomT) / 0.15f, 0.0f, 1.0f);
     for (int i = 0; i < r->placeCount; i++) {
         const Place *pl = &r->places[i];
         bool big = pl->kind != PLACE_TOWN;
