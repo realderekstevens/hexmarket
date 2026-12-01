@@ -118,7 +118,7 @@ static Font load_font(const char *file)
     /* ASCII plus a few typographic extras used in the HUD. */
     int count = 0;
     int *cps = LoadCodepoints(" !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`"
-                              "abcdefghijklmnopqrstuvwxyz{|}~°·—–×", &count);
+                              "abcdefghijklmnopqrstuvwxyz{|}~°·—–×äöüÄÖÜßéèàâêôç", &count);
     Font f = LoadFontEx(path, 64, cps, count);
     UnloadCodepoints(cps);
     GenTextureMipmaps(&f.texture);
@@ -674,10 +674,15 @@ static void maps_layout(App *app)
                 if (ui_clicked(id)) { app_set_trading_level(app, LEVELS[k].level); chosen = true; }
             }
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
+            ui_section_title("REGIONS · EXPLORE ONLY");
+            CLAY_TEXT(CLAY_STRING("Fine hexes over one part of the world, seen from a low, tilted camera."),
+                      ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 170)));
+            for (int i = 1; i < MAP_COUNT; i++) if (MAPS[i].region) map_pick(app, i, &chosen);
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
             ui_section_title("STRESS TESTS · EXPLORE ONLY");
             CLAY_TEXT(CLAY_STRING("The real Earth's terrain on ever finer grids. Tiles are computed rather than stored, so even 167 million load in about a second and stream in detail where you look."),
                       ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 170)));
-            for (int i = 1; i < MAP_COUNT; i++) map_pick(app, i, &chosen);
+            for (int i = 1; i < MAP_COUNT; i++) if (!MAPS[i].region) map_pick(app, i, &chosen);
             if (earth_has_hd())
                 CLAY_TEXT(CLAY_STRING("Terrain: full-resolution pack installed (1 arc-minute elevation, 0.05 degree rainfall)."),
                           ui_text_wrap(FONT_MEDIUM, 14, NORD14));

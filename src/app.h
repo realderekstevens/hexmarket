@@ -65,10 +65,12 @@ typedef struct MapDef {
     const char *blurb;
     int level;
     WorldDetail detail;
+    const MapRegion *region;    /* regional map: camera stays over this area */
 } MapDef;
 
 extern MapDef MAPS[];
 extern const int MAP_COUNT;
+extern const MapRegion REGION_HRE;   /* regions.c */
 
 typedef struct App {
     Screen screen;

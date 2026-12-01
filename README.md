@@ -58,6 +58,12 @@ Milestone 1 in progress. Working now:
   cores and kept in a cache. All three load in about 0.05 s and run at
   57–60 fps on a GTX 1050 Ti, from orbit down to single 1.7 km hexes.
 
+- **Regions** (title → Change → Regions): the Holy Roman Empire c. 1300 at
+  levels 10 and 11 (~7 km and ~3.4 km hexes). The camera stays over
+  44–56° N, 2–20° E (dashed box) and tilts 24° so the Earth's curve shows.
+  56 real cities, the 17 largest always labelled (`src/regions.c`).
+  `HEXMARKET_MAP=4` or `5` opens them directly.
+
 Coming next: milestone 3 (open: NPC political grid, inflation, complementary
 goods and utility, roads and ships, more worlds).
 

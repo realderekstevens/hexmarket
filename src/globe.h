@@ -15,6 +15,18 @@ typedef struct GlobeOptions {
     bool showGrid;
 } GlobeOptions;
 
+/* A named place drawn as a labelled dot (regional maps). */
+typedef struct Place { const char *name; float lat, lon; bool major; } Place;
+
+/* A regional map: the camera stays over a lat/lon box and tilts a little. */
+typedef struct MapRegion {
+    const char *name;
+    float lat0, lat1, lon0, lon1;   /* focus box, degrees */
+    float centerLat, centerLon;     /* where the camera starts */
+    const Place *places;
+    int placeCount;
+} MapRegion;
+
 typedef struct GlobeChunk {
     Mesh mesh;              /* a compact patch of tiles, GPU only */
     Vector3 dir;            /* centre of the patch on the unit sphere */
@@ -51,6 +63,11 @@ typedef struct Globe {
     GlobeOptions opts;
     GlobeOptions builtWith; /* options the mesh colours were built with */
 
+    /* Regional view: the look-at point stays inside the region's box, zoom is
+     * capped, and the camera leans back by tilt (radians) to show the curve. */
+    const MapRegion *region;
+    float tilt;
+
     Vector2 *stars; float *starSize; int starCount;
 } Globe;
 
@@ -74,5 +91,10 @@ void globe_follow(Globe *g, Vector3 dir, float dt);
 
 /* Point the camera at a lat/lon (degrees). */
 void globe_look_at(Globe *g, float lat, float lon);
+
+/* Enter a regional view (NULL returns to the free orbiting globe). */
+void globe_set_region(Globe *g, const World *w, const MapRegion *r);
+/* Region outline and place labels (2D/3D overlay). */
+void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float uiScale);
 
 #endif

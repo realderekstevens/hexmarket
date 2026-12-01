@@ -1,5 +1,6 @@
 /* globe.c - hex globe mesh, lighting shader, orbit camera, picking, overlays. */
 #include "globe.h"
+#include "earth.h"
 #include "theme.h"
 #include "raymath.h"
 #include "rlgl.h"
@@ -10,6 +11,10 @@
 
 #define TINT_AMOUNT  0.38f
 #define MAX_DIST_K   4.20f   /* furthest camera distance, in globe radii */
+/* Regional maps: altitude is capped so the horizon stays out of view. */
+#define REGION_MAX_DIST_K   1.42f
+#define REGION_START_DIST_K 1.36f
+#define REGION_TILT_DEG     24.0f
 
 /* Vertex colour alpha carries "distance to the tile's edge": 0 at the tile
  * centre, 1 on its outline. The fragment shader darkens a thin band near 1
@@ -402,8 +407,11 @@ static void stream_draw(Globe *g, const World *w)
     if (level < st->baseLevel) level = st->baseLevel;
     g->streamLevel = level;
 
-    Vector3 camDir = Vector3Normalize(g->camera.position);
-    float d = g->distance, r = w->radius;
+    /* The camera may be tilted, so cull against its real position and gaze. */
+    Vector3 cam = g->camera.position;
+    float d = Vector3Length(cam), r = w->radius;
+    Vector3 camDir = Vector3Scale(cam, 1.0f / d);
+    Vector3 fwd = Vector3Normalize(Vector3Subtract(g->camera.target, cam));
     float horizon = acosf(Clamp(r / d, -1.0f, 1.0f));
     float aspect = (float)GetScreenWidth() / (float)GetScreenHeight();
     float fovDiag = atanf(tanf(g->camera.fovy * 0.5f * DEG2RAD) * sqrtf(1.0f + aspect * aspect)) * 1.05f;
@@ -441,10 +449,13 @@ static void stream_draw(Globe *g, const World *w)
                 if (ic + jc > N) { ic = i0 + (N - i0 - j0) / 2; jc = j0 + (N - i0 - j0) / 2; }
                 Vector3 c = geogrid_pos(grid, f, ic, jc);
                 float phi = acosf(Clamp(Vector3DotProduct(c, camDir), -1.0f, 1.0f));
-                float phiMin = fmaxf(0.0f, phi - (spacing * (float)(i1 - i0) * 0.95f + spacing));
+                float blockAngle = spacing * (float)(i1 - i0) * 0.95f + spacing;
+                float phiMin = fmaxf(0.0f, phi - blockAngle);
                 if (phiMin > horizon) continue;
-                float view = atan2f(r * sinf(phiMin), d - r * cosf(phiMin));
-                if (view > fovDiag) continue;
+                Vector3 toBlock = Vector3Subtract(Vector3Scale(c, r), cam);
+                float dist = Vector3Length(toBlock);
+                float off = acosf(Clamp(Vector3DotProduct(toBlock, fwd) / fmaxf(dist, 1e-9f), -1.0f, 1.0f));
+                if (off - atanf(r * blockAngle / fmaxf(dist, 1e-9f)) > fovDiag) continue;
 
                 uint64_t key = block_key(level, f, bi, bj);
                 int slot = stream_find(st, key);
@@ -552,15 +563,42 @@ void globe_look_at(Globe *g, float lat, float lon)
 
 static void place_camera(Globe *g, const World *w)
 {
-    float cp = cosf(g->pitch);
-    g->camera.position = (Vector3){ cp * sinf(g->yaw) * g->distance, sinf(g->pitch) * g->distance, cp * cosf(g->yaw) * g->distance };
-    g->camera.target = (Vector3){ 0, 0, 0 };
+    /* Look at the surface point under (yaw, pitch) from altitude distance - r,
+     * leaning back towards the south by tilt. With no tilt this is the same
+     * as orbiting the centre. */
+    float cp = cosf(g->pitch), sp = sinf(g->pitch);
+    Vector3 p = { cp * sinf(g->yaw), sp, cp * cosf(g->yaw) };
+    Vector3 north = { -sp * sinf(g->yaw), cp, -sp * cosf(g->yaw) };
+    float ct = cosf(g->tilt), st = sinf(g->tilt);
+    Vector3 off = Vector3Subtract(Vector3Scale(p, ct), Vector3Scale(north, st));
+    g->camera.target = Vector3Scale(p, w->radius);
+    g->camera.position = Vector3Add(g->camera.target, Vector3Scale(off, g->distance - w->radius));
+    g->camera.up = Vector3Add(Vector3Scale(north, ct), Vector3Scale(p, st));
     /* Clip planes follow the altitude: raylib's default near plane (0.05)
      * is further than the surface when zoomed right in on a fine map, which
      * clipped the whole planet away. The far side of the globe is the limit. */
     double alt = g->distance - w->radius;
     double nearPlane = alt * 0.25 > 0.0002 ? alt * 0.25 : 0.0002;
     rlSetClipPlanes(nearPlane, g->distance + w->radius * 1.5);
+}
+
+static void clamp_to_region(Globe *g)
+{
+    const MapRegion *r = g->region;
+    if (!r) return;
+    float y = Clamp(g->yaw, r->lon0 * DEG2RAD, r->lon1 * DEG2RAD), p = Clamp(g->pitch, r->lat0 * DEG2RAD, r->lat1 * DEG2RAD);
+    if (y != g->yaw) { g->yaw = y; g->yawVel = 0; }
+    if (p != g->pitch) { g->pitch = p; g->pitchVel = 0; }
+}
+
+void globe_set_region(Globe *g, const World *w, const MapRegion *r)
+{
+    g->region = r;
+    g->tilt = r ? REGION_TILT_DEG * DEG2RAD : 0.0f;
+    if (r) {
+        globe_look_at(g, r->centerLat, r->centerLon);
+        g->targetDistance = w->radius * REGION_START_DIST_K;
+    }
 }
 
 void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
@@ -607,6 +645,7 @@ void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
         g->pitchVel *= decay;
     }
     g->pitch = Clamp(g->pitch, -80.0f * DEG2RAD, 80.0f * DEG2RAD);
+    clamp_to_region(g);
 
     float wheel = pointerBlocked ? 0.0f : GetMouseWheelMove();
     /* Zoom scales the height above the surface, so it stays smooth from orbit
@@ -625,7 +664,8 @@ void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
     if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP))    g->pitch = fminf(g->pitch + key, 80.0f * DEG2RAD);
     if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN))  g->pitch = fmaxf(g->pitch - key, -80.0f * DEG2RAD);
 
-    g->targetDistance = Clamp(g->targetDistance, w->radius * g->minDistK, w->radius * MAX_DIST_K);
+    clamp_to_region(g);
+    g->targetDistance = Clamp(g->targetDistance, w->radius * g->minDistK, w->radius * (g->region ? REGION_MAX_DIST_K : MAX_DIST_K));
     g->distance = Lerp(g->distance, g->targetDistance, 1.0f - expf(-12.0f * dt));
     place_camera(g, w);
 
@@ -651,8 +691,9 @@ void globe_draw_background(Globe *g, const World *w)
         DrawCircleV((Vector2){ g->stars[i].x * sw, g->stars[i].y * sh }, 0.6f + 1.2f * s * s, c);
     }
 
-    /* Atmosphere halo behind the limb. */
-    Vector2 c = GetWorldToScreen((Vector3){ 0, 0, 0 }, g->camera);
+    /* Atmosphere halo behind the limb (the regional view never shows it). */
+    if (g->tilt > 0) return;
+    Vector2 c =GetWorldToScreen((Vector3){ 0, 0, 0 }, g->camera);
     Vector3 fwd = Vector3Normalize(Vector3Negate(g->camera.position));
     Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, g->camera.up));
     /* The visible limb is a bit smaller than the radius for a perspective camera. */
@@ -707,7 +748,8 @@ void globe_draw(Globe *g, const World *w)
     SetShaderValue(g->shader, g->locGrid, &grid, SHADER_UNIFORM_FLOAT);
     /* Skip chunks entirely beyond the horizon. */
     Vector3 camDir = Vector3Normalize(g->camera.position);
-    float horizon = acosf(Clamp(w->radius / g->distance, -1.0f, 1.0f));
+    float camDist = Vector3Length(g->camera.position);
+    float horizon = acosf(Clamp(w->radius / camDist, -1.0f, 1.0f));
     g->chunksDrawn = 0;
     g->trianglesDrawn = 0;
     if (g->stream) stream_draw(g, w);
@@ -720,7 +762,7 @@ void globe_draw(Globe *g, const World *w)
         g->trianglesDrawn += ch->mesh.triangleCount;
     }
 
-    float cosH = w->radius / g->distance;
+    float cosH = w->radius / camDist;
     float lift = 1.0f + fminf(0.0015f, world_tile_spacing(w) * 0.15f);
     draw_segments(w->coast, w->coastCount, lift, (Color){ 46, 52, 64, 210 }, camDir, cosH);
     if (g->opts.showBorders) draw_segments(w->borders, w->borderCount, lift + 0.0005f, (Color){ 236, 239, 244, 190 }, camDir, cosH);
@@ -836,4 +878,67 @@ void globe_follow(Globe *g, Vector3 dir, float dt)
     g->yaw += dy * k;
     g->pitch += (targetPitch - g->pitch) * k;
     g->yawVel = g->pitchVel = 0;
+}
+
+/* ------------------------------------------------------------ regions */
+
+/* Is a surface point on the camera's side of the globe? (tilted cameras) */
+static bool surface_visible(const Globe *g, Vector3 p, float *alpha)
+{
+    Vector3 toCam = Vector3Subtract(g->camera.position, p);
+    float facing = Vector3DotProduct(Vector3Normalize(p), Vector3Normalize(toCam));
+    *alpha = Clamp((facing - 0.03f) / 0.12f, 0.0f, 1.0f);
+    return facing > 0.03f;
+}
+
+void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float s)
+{
+    const MapRegion *r = g->region;
+    if (!r) return;
+    float lift = w->radius * 1.0006f;
+
+    /* Focus box: parallels and meridians, dashed. */
+    BeginMode3D(g->camera);
+    Color edge = (Color){ 235, 203, 139, 200 };
+    const int steps = 96;
+    for (int side = 0; side < 4; side++) {
+        for (int k = 0; k < steps; k += 2) {
+            float t0 = (float)k / steps, t1 = (float)(k + 1) / steps;
+            float la0, lo0, la1, lo1;
+            switch (side) {
+            case 0: la0 = la1 = r->lat0; lo0 = Lerp(r->lon0, r->lon1, t0); lo1 = Lerp(r->lon0, r->lon1, t1); break;
+            case 1: la0 = la1 = r->lat1; lo0 = Lerp(r->lon0, r->lon1, t0); lo1 = Lerp(r->lon0, r->lon1, t1); break;
+            case 2: lo0 = lo1 = r->lon0; la0 = Lerp(r->lat0, r->lat1, t0); la1 = Lerp(r->lat0, r->lat1, t1); break;
+            default: lo0 = lo1 = r->lon1; la0 = Lerp(r->lat0, r->lat1, t0); la1 = Lerp(r->lat0, r->lat1, t1); break;
+            }
+            DrawLine3D(Vector3Scale(earth_latlon_to_unit(la0, lo0), lift), Vector3Scale(earth_latlon_to_unit(la1, lo1), lift), edge);
+        }
+    }
+    EndMode3D();
+
+    /* Places: majors always, the rest once zoomed in a little. */
+    float alt = (g->distance - w->radius) / w->radius;
+    float minorFade = Clamp((0.17f - alt) / 0.05f, 0.0f, 1.0f);
+    for (int i = 0; i < r->placeCount; i++) {
+        const Place *pl = &r->places[i];
+        float vis = pl->major ? 1.0f : minorFade;
+        if (vis <= 0.01f) continue;
+        Vector3 p = Vector3Scale(earth_latlon_to_unit(pl->lat, pl->lon), w->radius);
+        float a;
+        if (!surface_visible(g, p, &a)) continue;
+        a *= vis;
+        Vector2 sp = GetWorldToScreen(p, g->camera);
+        unsigned char al = (unsigned char)(255 * a);
+        float dot = pl->major ? 6.0f : 4.0f;
+        DrawCircleV(sp, (dot + 2) * s, (Color){ 46, 52, 64, al });
+        DrawCircleV(sp, dot * s, pl->major ? (Color){ 235, 203, 139, al } : (Color){ 236, 239, 244, al });
+        if (!g->opts.showLabels) continue;
+        Font f = pl->major ? fontBold : font;
+        float fs = (pl->major ? 23.0f : 19.0f) * s;
+        Vector2 ts = MeasureTextEx(f, pl->name, fs, 0.5f);
+        Vector2 tp = { sp.x + 10.0f * s, sp.y - ts.y * 0.5f };
+        DrawRectangleRounded((Rectangle){ tp.x - 5 * s, tp.y - 1 * s, ts.x + 10 * s, ts.y + 2 * s }, 0.45f, 6,
+                             (Color){ 46, 52, 64, (unsigned char)(165 * a) });
+        DrawTextEx(f, pl->name, tp, fs, 0.5f, (Color){ 236, 239, 244, al });
+    }
 }

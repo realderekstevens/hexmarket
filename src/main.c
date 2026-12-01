@@ -186,6 +186,10 @@ MapDef MAPS[] = {
     { "Hex stress test: level 10", "10,485,762 tiles, ~7.8 km each. Streamed.", 10, WORLD_IMPLICIT },
     { "Hex stress test: level 11", "41,943,042 tiles, ~3.9 km each. Streamed.", 11, WORLD_IMPLICIT },
     { "Hex stress test: level 12", "167,772,162 tiles, ~1.9 km each. Streamed.", 12, WORLD_IMPLICIT },
+    { "Holy Roman Empire: level 10", "Central Europe, Anno 1300, on ~7 km hexes. Flanders to Silesia, the Po to the Baltic.",
+      10, WORLD_IMPLICIT, &REGION_HRE },
+    { "Holy Roman Empire: level 11", "The same region on ~3.4 km hexes: 4x the detail, valleys and coasts in finer steps.",
+      11, WORLD_IMPLICIT, &REGION_HRE },
 };
 
 static const float TEXT_SCALES[3] = { 1.0f, 1.18f, 1.3f };
@@ -315,8 +319,12 @@ void app_explore(App *app)
     app->globe.selectedTile = -1;
     app->sidePanelOpen = true;
     app->globe.targetDistance = app->world.radius * 2.2f;
+    globe_set_region(&app->globe, &app->world, MAPS[app->mapLoaded].region);
     app_log(app, "%s: %lld tiles. Ready in %.1f s; detail streams in as you look around.", MAPS[app->mapLoaded].name,
             (long long)app->world.cellCount, app->buildSeconds + app->meshSeconds);
+    if (app->globe.region)
+        app_log(app, "The camera stays over the dashed box (%.0f-%.0f N, %.0f-%.0f E). Major cities are gold.",
+                app->globe.region->lat0, app->globe.region->lat1, app->globe.region->lon0, app->globe.region->lon1);
     app_log(app, "Scroll in close: tiles here are about %.1f km across.", world_tile_spacing(&app->world) * 6371.0f);
 }
 
@@ -418,6 +426,7 @@ void app_to_title(App *app)
     app_save(app);
     app_close_market(app);
     app->screen = SCREEN_TITLE;
+    globe_set_region(&app->globe, &app->world, NULL);
     app->globe.targetDistance = app->world.radius * 4.0f;
     app_refresh_save_summary(app);
 }
@@ -579,6 +588,8 @@ int main(void)
         globe_draw_labels(&app.globe, &app.world, app.fontMedium, app.fontBold, app.uiScale);
         globe_draw_caravan(&app.globe, &app.world, app_caravan_position(&app), app.uiScale);
         }
+        if (app.screen == SCREEN_GAME && app.globe.region)
+            globe_draw_region(&app.globe, &app.world, app.fontMedium, app.fontBold, app.uiScale);
         ui_draw(&app);
         EndDrawing();
     }
