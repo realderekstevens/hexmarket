@@ -38,7 +38,8 @@ add_library(hexcore STATIC
   src/save.c
   src/haggle.c
   src/law.c
-  src/geogrid.c)
+  src/geogrid.c
+  src/hydro.c)
 target_include_directories(hexcore PUBLIC src)
 target_compile_definitions(hexcore PUBLIC RAYMATH_STATIC_INLINE ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets")
 # Only raylib's headers are needed (Vector3, Color); no window code runs.

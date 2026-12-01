@@ -24,6 +24,9 @@ typedef enum Terrain {
     TERRAIN_HILLS,
     TERRAIN_MOUNTAINS,
     TERRAIN_SNOW,
+    TERRAIN_LAKE,           /* fresh water (from the hydro data) */
+    TERRAIN_MARSH,          /* fens, bogs and coastal marsh */
+    TERRAIN_HEATH,          /* sandy heath of the North European plain */
     TERRAIN_COUNT
 } Terrain;
 

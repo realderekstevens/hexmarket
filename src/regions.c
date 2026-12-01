@@ -145,7 +145,7 @@ const MapRegion REGION_HANSE = {
     "Hanseatic League",
     "The Baltic and North Sea c. 1400. Herring from Scania, furs and wax from Novgorod, cloth from Flanders and England, salt from Lüneburg, stockfish from Bergen.",
     "Leading Hanseatic towns", "Kontore: the League's foreign trading posts",
-    50.5f, 61.5f, -2.0f, 32.0f,     /* London to Novgorod, Cologne to Bergen */
+    50.5f, 61.5f, -2.0f, 34.0f,     /* London to Novgorod and Ladoga, Cologne to Bergen */
     56.0f, 14.0f,
     HANSE_PLACES, (int)(sizeof(HANSE_PLACES) / sizeof(HANSE_PLACES[0])),
 };

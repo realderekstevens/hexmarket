@@ -1,6 +1,7 @@
 /* globe.c - hex globe mesh, lighting shader, orbit camera, picking, overlays. */
 #include "globe.h"
 #include "earth.h"
+#include "hydro.h"
 #include "theme.h"
 #include "raymath.h"
 #include "rlgl.h"
@@ -236,15 +237,31 @@ static void block_range(int N, int b, int nb, int *lo, int *hi)
     *hi = (b == nb - 1) ? N + 1 : (b + 1) * size;      /* last block takes the edge row */
 }
 
-static Color cell_color(const World *w, Vector3 center, float cellDeg, uint32_t hash)
+static Color shade(Color c, uint32_t hash)
 {
-    Terrain t = world_terrain_at(center, cellDeg, hash, NULL, NULL, NULL, NULL);
-    Color c = terrain_color(t);
     uint32_t h = hash * 2654435761u;
     h ^= h >> 15;
     float k = 0.965f + 0.07f * ((h & 1023) / 1023.0f);
-    (void)w;
     return (Color){ (unsigned char)fminf(255, c.r * k), (unsigned char)fminf(255, c.g * k), (unsigned char)fminf(255, c.b * k), 255 };
+}
+
+/* Terrain colour, greened along river valleys: the hex is sampled at its
+ * centre and part-way to its corners so a river crossing it is caught. */
+static Color cell_color(Vector3 center, const Vector3 *corners, int n, float cellDeg, uint32_t hash)
+{
+    float lat, lon;
+    Terrain t = world_terrain_at(center, cellDeg, hash, &lat, &lon, NULL, NULL);
+    Color c = terrain_color(t);
+    if (hydro_loaded() && !terrain_is_water(t) && t != TERRAIN_SNOW && t != TERRAIN_MOUNTAINS) {
+        float fp = hydro_floodplain(lat, lon);
+        for (int k = 0; k < n; k += 2) {
+            float la, lo;
+            earth_unit_to_latlon(Vector3Lerp(center, corners[k], 0.6f), &la, &lo);
+            fp = fmaxf(fp, 0.8f * hydro_floodplain(la, lo));
+        }
+        if (fp > 0.02f) c = mix_color(c, (Color){ 150, 200, 118, 255 }, 0.65f * fp);   /* water meadows */
+    }
+    return shade(c, hash);
 }
 
 static void build_block(const World *w, const GeoGrid *g, BlockJob *job)
@@ -266,7 +283,7 @@ static void build_block(const World *w, const GeoGrid *g, BlockJob *job)
             Vector3 corners[6];
             int n = geogrid_corners(g, cell, corners);
             Vector3 center = geogrid_pos(g, f, i, j);
-            Color c = cell_color(w, center, 63.43f / N, (uint32_t)(f * 73856093u) ^ (uint32_t)(i * 19349663u) ^ (uint32_t)(j * 83492791u));
+            Color c = cell_color(center, corners, n, 63.43f / N, (uint32_t)(f * 73856093u) ^ (uint32_t)(i * 19349663u) ^ (uint32_t)(j * 83492791u));
             int base = job->v;
             Vector3 pts[7];
             pts[0] = center;
@@ -973,3 +990,132 @@ void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float
     }
 }
 
+
+/* ------------------------------------------------------------ rivers */
+
+typedef struct { Vector3 *p; Vector3 dir; float angle; } RiverCache;
+static RiverCache *g_rivers;
+static int g_riverCount;
+
+static void river_cache_build(void)
+{
+    g_riverCount = hydro_river_count();
+    g_rivers = calloc(g_riverCount ? g_riverCount : 1, sizeof(RiverCache));
+    for (int i = 0; i < g_riverCount; i++) {
+        const HydroRiver *r = hydro_river(i);
+        RiverCache *c = &g_rivers[i];
+        c->p = malloc(sizeof(Vector3) * (r->count ? r->count : 1));
+        Vector3 sum = { 0 };
+        for (int k = 0; k < r->count; k++) {
+            c->p[k] = earth_latlon_to_unit(r->ll[k].y, r->ll[k].x);
+            sum = Vector3Add(sum, c->p[k]);
+        }
+        c->dir = Vector3Normalize(sum);
+        float minDot = 1;
+        for (int k = 0; k < r->count; k++) minDot = fminf(minDot, Vector3DotProduct(c->dir, c->p[k]));
+        c->angle = acosf(Clamp(minDot, -1, 1));
+    }
+}
+
+/* Catmull-Rom point between b and c (a and d are the neighbours). */
+static Vector2 catmull(Vector2 a, Vector2 b, Vector2 c, Vector2 d, float t)
+{
+    float t2 = t * t, t3 = t2 * t;
+    return (Vector2){
+        0.5f * (2 * b.x + (-a.x + c.x) * t + (2 * a.x - 5 * b.x + 4 * c.x - d.x) * t2 + (-a.x + 3 * b.x - 3 * c.x + d.x) * t3),
+        0.5f * (2 * b.y + (-a.y + c.y) * t + (2 * a.y - 5 * b.y + 4 * c.y - d.y) * t2 + (-a.y + 3 * b.y - 3 * c.y + d.y) * t3) };
+}
+
+/* One visible run of a river, already in screen space. */
+static void draw_river_run(const Vector2 *pts, const float *wid, int n, float alpha)
+{
+    if (n < 2) return;
+    /* Smooth it: subdivide long segments along a Catmull-Rom curve. */
+    static Vector2 *sp; static float *sw; static int cap;
+    int need = n * 13 + 1;
+    if (need > cap) { cap = need * 2; sp = realloc(sp, sizeof(Vector2) * cap); sw = realloc(sw, sizeof(float) * cap); }
+    int m = 0;
+    for (int k = 0; k + 1 < n; k++) {
+        float len = Vector2Distance(pts[k], pts[k + 1]);
+        int sub = (int)Clamp(len / 4.0f, 1, 12);
+        Vector2 a = pts[k > 0 ? k - 1 : k], d = pts[k + 2 < n ? k + 2 : k + 1];
+        for (int q = 0; q < sub; q++) {
+            float t = (float)q / sub;
+            sp[m] = sub > 1 ? catmull(a, pts[k], pts[k + 1], d, t) : pts[k];
+            sw[m] = Lerp(wid[k], wid[k + 1], t);
+            m++;
+        }
+    }
+    sp[m] = pts[n - 1]; sw[m] = wid[n - 1]; m++;
+
+    unsigned char A = (unsigned char)(255 * alpha);
+    /* Bank, water, then a soft shine down the middle. */
+    for (int pass = 0; pass < 3; pass++) {
+        Color c = pass == 0 ? (Color){ 46, 52, 64, (unsigned char)(A * 0.55f) }
+                : pass == 1 ? (Color){ 104, 160, 196, A }
+                            : (Color){ 200, 228, 238, (unsigned char)(A * 0.5f) };
+        for (int k = 0; k + 1 < m; k++) {
+            float wv = pass == 0 ? sw[k] + 2.0f : (pass == 1 ? sw[k] : sw[k] * 0.32f);
+            if (pass == 2 && sw[k] < 2.6f) continue;
+            DrawLineEx(sp[k], sp[k + 1], wv, c);
+            if (wv >= 2.5f) DrawPoly(sp[k + 1], 8, wv * 0.5f, 0, c);   /* round-ish joints */
+        }
+    }
+}
+
+void globe_draw_rivers(Globe *g, const World *w, float s)
+{
+    if (!hydro_loaded()) return;
+    if (!g_rivers) river_cache_build();
+    Vector3 cam = g->camera.position;
+    float d = Vector3Length(cam), r = w->radius;
+    Vector3 camDir = Vector3Scale(cam, 1.0f / d);
+    Vector3 fwd = Vector3Normalize(Vector3Subtract(g->camera.target, cam));
+    float horizon = acosf(Clamp(r / d, -1.0f, 1.0f));
+    float pxPerUnit = (float)GetScreenHeight() / (2.0f * tanf(g->camera.fovy * 0.5f * DEG2RAD));
+    float kmPerUnit = 6371.0f / r;
+    /* Streams fade in as you zoom; the great rivers always show. */
+    float alt = (g->distance - r) / r;
+    float zoomT = (alt - (g->minDistK - 1.0f)) / ((g->region ? REGION_MAX_DIST_K : MAX_DIST_K) - g->minDistK);
+
+    float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
+    static Vector2 *pts; static float *wid; static int cap;
+    for (int i = 0; i < g_riverCount; i++) {
+        const HydroRiver *hr = hydro_river(i);
+        const RiverCache *c = &g_rivers[i];
+        float a = acosf(Clamp(Vector3DotProduct(c->dir, camDir), -1, 1));
+        if (a - c->angle > horizon) continue;
+        float alpha = hr->weight >= 0.5f ? 1.0f : Clamp((0.75f - zoomT) / 0.25f + (hr->weight - 0.2f) * 2.0f, 0.0f, 1.0f);
+        if (alpha <= 0.02f) continue;
+        float widthKm = 0.9f + 3.4f * hr->weight;        /* drawn wider than life so they read */
+        if (hr->count + 2 > cap) { cap = hr->count * 2 + 4; pts = realloc(pts, sizeof(Vector2) * cap); wid = realloc(wid, sizeof(float) * cap); }
+        int n = 0;
+        Vector2 prevOff = { 0 };
+        bool havePrevOff = false;
+        for (int k = 0; k < hr->count; k++) {
+            Vector3 p = Vector3Scale(c->p[k], r);
+            Vector3 toP = Vector3Subtract(p, cam);
+            float dist = Vector3Length(toP);
+            bool vis = Vector3DotProduct(toP, fwd) > 0 && Vector3DotProduct(c->p[k], Vector3Scale(toP, -1.0f / dist)) > 0.01f;
+            if (!vis) { draw_river_run(pts, wid, n, alpha); n = 0; continue; }
+            Vector2 sp = GetWorldToScreen(p, g->camera);
+            bool on = sp.x > -60 && sp.y > -60 && sp.x < sw + 60 && sp.y < sh + 60;
+            if (!on) {
+                /* Off screen: end the run here (keeping this point so the line reaches the edge). */
+                if (n > 0) { pts[n] = sp; wid[n] = wid[n - 1]; n++; draw_river_run(pts, wid, n, alpha); }
+                n = 0;
+                prevOff = sp; havePrevOff = true;
+                continue;
+            }
+            if (n == 0 && havePrevOff) { pts[0] = prevOff; wid[0] = 1; n = 1; }   /* enter from the edge */
+            havePrevOff = false;
+            float wv = Clamp(widthKm / kmPerUnit * pxPerUnit / dist, 0.8f, 9.0f * s);
+            if (n > 0 && k + 1 < hr->count && Vector2Distance(sp, pts[n - 1]) < fmaxf(4.0f, 2.4f * wv)) continue;   /* wide lines: fewer, smoother bends */
+            if (n == 1 && wid[0] == 1) wid[0] = wv;
+            pts[n] = sp;
+            wid[n] = wv;
+            n++;
+        }
+        draw_river_run(pts, wid, n, alpha);
+    }
+}

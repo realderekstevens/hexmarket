@@ -17,7 +17,10 @@ float travel_tile_days(Terrain t)
     case TERRAIN_HILLS:     return 5.0f;
     case TERRAIN_JUNGLE:    return 6.0f;
     case TERRAIN_MOUNTAINS: return 8.0f;
+    case TERRAIN_HEATH:     return 3.0f;
+    case TERRAIN_MARSH:     return 6.0f;
     case TERRAIN_SHALLOWS:  return 4.0f;   /* coastal boats */
+    case TERRAIN_LAKE:      return 4.0f;   /* river and lake boats */
     default:                return -1.0f;  /* snow, sea ice, open sea */
     }
 }

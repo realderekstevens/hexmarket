@@ -100,6 +100,8 @@ void globe_look_at(Globe *g, float lat, float lon);
 
 /* Enter a regional view (NULL returns to the free orbiting globe). */
 void globe_set_region(Globe *g, const World *w, const MapRegion *r);
+/* Rivers as smooth screen-space ribbons (needs hydro data). */
+void globe_draw_rivers(Globe *g, const World *w, float uiScale);
 /* Region outline and place labels (2D/3D overlay). */
 void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float uiScale);
 

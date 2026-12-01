@@ -1,6 +1,7 @@
 /* world.c - builds the historical Earth (c. 1300) on the hex sphere. */
 #include "world.h"
 #include "earth.h"
+#include "hydro.h"
 #include "theme.h"
 #include "raymath.h"
 
@@ -31,6 +32,9 @@ static const struct { const char *name; Color color; bool water; } TERRAIN_INFO[
     [TERRAIN_HILLS]     = { "Hills",      { 176, 166, 128, 255 }, false },
     [TERRAIN_MOUNTAINS] = { "Mountains",  { 132, 126, 138, 255 }, false },
     [TERRAIN_SNOW]      = { "Snow",       { 236, 239, 244, 255 }, false },
+    [TERRAIN_LAKE]      = { "Lake",       {  92, 134, 160, 255 }, true  },
+    [TERRAIN_MARSH]     = { "Marsh",      { 128, 152, 128, 255 }, false },
+    [TERRAIN_HEATH]     = { "Heath",      { 168, 164, 122, 255 }, false },
 };
 
 const char *terrain_name(Terrain t) { return TERRAIN_INFO[t].name; }
@@ -108,7 +112,46 @@ static float estimate_temperature(float lat, float elevation)
     return t;
 }
 
-static Terrain classify_land(float lat, float elev, float precip, float noise)
+/* Smooth value noise on the sphere, so forests, heaths and clearings form
+ * patches tens of km across instead of a per-tile speckle. */
+static float lattice(int x, int y, int z)
+{
+    uint32_t h = (uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)z * 83492791u;
+    return hash01(h);
+}
+
+static float value_noise(Vector3 p)
+{
+    int xi = (int)floorf(p.x), yi = (int)floorf(p.y), zi = (int)floorf(p.z);
+    float fx = p.x - xi, fy = p.y - yi, fz = p.z - zi;
+    fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
+    float c[2][2][2];
+    for (int dz = 0; dz < 2; dz++)
+        for (int dy = 0; dy < 2; dy++)
+            for (int dx = 0; dx < 2; dx++) c[dz][dy][dx] = lattice(xi + dx, yi + dy, zi + dz);
+    float x00 = Lerp(c[0][0][0], c[0][0][1], fx), x10 = Lerp(c[0][1][0], c[0][1][1], fx);
+    float x01 = Lerp(c[1][0][0], c[1][0][1], fx), x11 = Lerp(c[1][1][0], c[1][1][1], fx);
+    return Lerp(Lerp(x00, x10, fy), Lerp(x01, x11, fy), fz);
+}
+
+/* Fractal noise with features about featureKm across, roughly 0..1. */
+static float fbm(Vector3 dir, float featureKm, int octaves)
+{
+    float f = 6371.0f / featureKm, amp = 0.5f, sum = 0, norm = 0;
+    for (int o = 0; o < octaves; o++) {
+        sum += amp * value_noise(Vector3Scale(dir, f));
+        norm += amp;
+        f *= 2.03f; amp *= 0.5f;
+    }
+    return sum / norm;
+}
+
+/* Land cover c. 1300. South of the Alps and outside Europe, rainfall decides
+ * (as before). Across temperate and northern Europe, where the rainfall data
+ * stops at 50 N, cover follows what the medieval landscape was like: forested
+ * uplands, cleared lowland farmland with woods, heath on the sandy northern
+ * plain, marsh on the low coasts and fens, and bog-dotted boreal forest. */
+static Terrain classify_land(Vector3 dir, float lat, float lon, float elev, float precip)
 {
     float t = estimate_temperature(lat, elev);
     if (elev > 3800.0f) return (t < -4.0f) ? TERRAIN_SNOW : TERRAIN_MOUNTAINS;
@@ -116,12 +159,29 @@ static Terrain classify_land(float lat, float elev, float precip, float noise)
     if (elev > 2000.0f) return TERRAIN_MOUNTAINS;
     if (t < -1.0f) return TERRAIN_TUNDRA;
 
-    if (precip < 0.0f) {                 /* outside CHIRPS coverage (>50 deg) */
-        if (t < 3.0f) return TERRAIN_FOREST;   /* boreal forest */
-        precip = 650.0f;                 /* temperate default, varied below */
-    }
-    precip *= 0.75f + 0.6f * noise;      /* break up uniform bands */
+    float woods = fbm(dir, 70.0f, 4);              /* large forest patches */
+    float fine = fbm(Vector3Add(dir, (Vector3){ 3.1f, 1.7f, 2.3f }), 18.0f, 3);
+    float n = woods * 0.8f + fine * 0.2f;
 
+    /* Europe north of the Mediterranean, with a ragged southern edge. */
+    float edge = 45.5f + 3.0f * (fbm(dir, 150.0f, 2) - 0.5f);
+    bool europe = lon > -12.0f && lon < 45.0f && lat > edge;
+    if (europe || precip < 0.0f) {
+        if (elev > 1200.0f) return n > 0.55f ? TERRAIN_FOREST : TERRAIN_HILLS;
+        if (t < 4.5f) {                            /* boreal: forest and bog */
+            if (elev < 200.0f && fine < 0.36f) return TERRAIN_MARSH;
+            return n > 0.30f ? TERRAIN_FOREST : TERRAIN_PLAINS;
+        }
+        if (elev > 650.0f) return n > 0.36f ? TERRAIN_FOREST : TERRAIN_HILLS;
+        if (elev > 280.0f) return n > 0.42f ? TERRAIN_FOREST : TERRAIN_PLAINS;
+        if (elev < 4.0f && fine > 0.30f) return TERRAIN_MARSH;          /* fens and coastal marsh */
+        bool sandy = lat > 51.8f && lat < 56.5f && lon > 4.5f && lon < 17.0f && elev < 110.0f;
+        if (sandy && woods < 0.45f && fine > 0.46f) return TERRAIN_HEATH;
+        if (n > 0.56f) return TERRAIN_FOREST;
+        return TERRAIN_PLAINS;
+    }
+
+    precip *= 0.75f + 0.6f * n;                    /* break up uniform bands */
     if (elev > 1200.0f && precip >= 200.0f) return TERRAIN_HILLS;
     if (precip < 200.0f) return TERRAIN_DESERT;
     if (precip < 450.0f) return TERRAIN_STEPPE;
@@ -231,7 +291,7 @@ bool world_build_earth_ex(World *w, int subdivisions, float radius, uint32_t see
         Tile *t = &w->tiles[i];
         earth_unit_to_latlon(t->center, &w->lat[i], &w->lon[i]);
 
-        int landVotes = 0, samples = 0, precipN = 0;
+        int landVotes = 0, samples = 0, precipN = 0, lakeVotes = 0;
         float elevLand = 0, elevAll = 0, precipSum = 0;
         for (int k = -1; k < t->cornerCount; k++) {
             /* corners pulled halfway in so we sample this tile, not its neighbours */
@@ -239,6 +299,7 @@ bool world_build_earth_ex(World *w, int subdivisions, float radius, uint32_t see
             float la, lo;
             earth_unit_to_latlon(p, &la, &lo);
             EarthSample s = earth_sample(la, lo);
+            if (s.land && hydro_is_lake(la, lo)) { s.land = false; lakeVotes++; }
             samples++;
             elevAll += s.elevation;
             if (s.land) { landVotes++; elevLand += s.elevation; }
@@ -248,8 +309,8 @@ bool world_build_earth_ex(World *w, int subdivisions, float radius, uint32_t see
         w->elevation[i] = land ? elevLand / landVotes : elevAll / samples;
         if (land && w->elevation[i] < 0) w->elevation[i] = 0; /* below-sea-level land (Caspian depression) */
         w->precip[i] = precipN ? precipSum / precipN : -1.0f;
-        w->terrain[i] = land ? classify_land(w->lat[i], w->elevation[i], w->precip[i], hash01((uint32_t)i * 2654435761u))
-                             : classify_water(w->lat[i], w->elevation[i]);
+        w->terrain[i] = land ? classify_land(Vector3Normalize(t->center), w->lat[i], w->lon[i], w->elevation[i], w->precip[i])
+                             : (lakeVotes * 2 > samples ? TERRAIN_LAKE : classify_water(w->lat[i], w->elevation[i]));
     }
     /* Any open water touching land reads as shallows. (Only land/water is
      * read, which this pass never changes, so it parallelises safely.) */
@@ -333,13 +394,21 @@ Terrain world_terrain_at(Vector3 dir, float cellDeg, uint32_t hash, float *latOu
     float lat, lon;
     earth_unit_to_latlon(dir, &lat, &lon);
     EarthSample s = earth_sample_for(lat, lon, cellDeg);
+    if (s.land && hydro_is_lake(lat, lon)) {
+        if (latOut) *latOut = lat;
+        if (lonOut) *lonOut = lon;
+        if (elevOut) *elevOut = s.elevation;
+        if (precipOut) *precipOut = s.precip;
+        return TERRAIN_LAKE;
+    }
     float elev = s.elevation;
     if (s.land && elev < 0) elev = 0;
     if (latOut) *latOut = lat;
     if (lonOut) *lonOut = lon;
     if (elevOut) *elevOut = elev;
     if (precipOut) *precipOut = s.precip;
-    return s.land ? classify_land(lat, elev, s.precip, hash01(hash)) : classify_water(lat, elev);
+    (void)hash;
+    return s.land ? classify_land(Vector3Normalize(dir), lat, lon, elev, s.precip) : classify_water(lat, elev);
 }
 
 bool world_build_implicit(World *w, int level, float radius, uint32_t seed)

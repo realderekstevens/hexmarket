@@ -3,6 +3,7 @@
 #include "ui.h"
 #include "theme.h"
 #include "earth.h"
+#include "hydro.h"
 #include "raymath.h"
 #include "save.h"
 #include "law.h"
@@ -192,8 +193,6 @@ MapDef MAPS[] = {
       11, WORLD_IMPLICIT, &REGION_HRE },
     { "Hanseatic League: level 9", "The Baltic and North Sea, c. 1400, on ~14 km hexes. Lübeck, Hamburg, Danzig, Riga and the Kontore from London to Novgorod.",
       9, WORLD_IMPLICIT, &REGION_HANSE },
-    { "Hanseatic League: level 8", "The same seas on ~28 km hexes: bolder, more board-like tiles.",
-      8, WORLD_IMPLICIT, &REGION_HANSE },
 };
 
 static const float TEXT_SCALES[3] = { 1.0f, 1.18f, 1.3f };
@@ -464,6 +463,10 @@ int main(void)
     snprintf(tier1, sizeof tier1, "%sassets/earth/earth_0125.bin", GetApplicationDirectory());
     if (!FileExists(tier1)) snprintf(tier1, sizeof tier1, "%s/earth/earth_0125.bin", ASSETS_DIR);
     earth_init(tier1, earth_hd_dir());
+    char hydro[1100];
+    snprintf(hydro, sizeof hydro, "%sassets/earth/hydro.bin", GetApplicationDirectory());
+    if (!FileExists(hydro)) snprintf(hydro, sizeof hydro, "%s/earth/hydro.bin", ASSETS_DIR);
+    TraceLog(LOG_INFO, "HYDRO: %s (%d rivers)", hydro_load(hydro) ? "loaded" : "missing", hydro_river_count());
     TraceLog(LOG_INFO, "EARTH: tier 1 %s, HD tiles %s (%s)", earth_has_tier1() ? "loaded" : "missing (built-in 0.5 deg)",
              earth_has_hd() ? "found" : "not installed", earth_hd_dir());
     settings_load(&app.settings);
@@ -617,6 +620,7 @@ int main(void)
         globe_draw_labels(&app.globe, &app.world, app.fontMedium, app.fontBold, app.uiScale);
         globe_draw_caravan(&app.globe, &app.world, app_caravan_position(&app), app.uiScale);
         }
+        if (app.screen == SCREEN_GAME && app.world.grid) globe_draw_rivers(&app.globe, &app.world, app.uiScale);
         if (app.screen == SCREEN_GAME && app.globe.region)
             globe_draw_region(&app.globe, &app.world, app.fontMedium, app.fontBold, app.uiScale);
         ui_draw(&app);

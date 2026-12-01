@@ -69,9 +69,18 @@ Milestone 1 in progress. Working now:
   56 real cities, the 17 largest always labelled (`src/regions.c`).
   `HEXMARKET_MAP=4` or `5` opens them directly.
 - **Hanseatic League** (Regions, level 9, ~14 km hexes): the Baltic and North
-  Sea c. 1400, 50.5–61.5° N, 2° W–32° E. Leading Hanse towns in gold, the four
+  Sea c. 1400, 50.5–61.5° N, 2° W–34° E. Leading Hanse towns in gold, the four
   Kontore (London, Bruges, Bergen, Novgorod) as blue squares, 47 places in
   all. `HEXMARKET_MAP=6`.
+
+- **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
+  Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth
+  ribbons over the regional and streamed maps, with greener water meadows on
+  the hexes along them, and 800 lakes as fresh water (modern reservoirs left
+  out). Across temperate and northern Europe, where the rainfall data stops
+  at 50° N, land cover follows the 1300 landscape: forested uplands, farmland
+  and woods, heath on the sandy northern plain, coastal marsh and fens, and
+  boreal forest with bogs, in patches from smooth noise.
 
 Coming next: milestone 3 (open: NPC political grid, inflation, complementary
 goods and utility, roads and ships, more worlds).
@@ -154,10 +163,20 @@ fine data over large hexes would add noise rather than accuracy. At tier-2
 resolution, coastlines come from the elevation, and the coarse land mask
 decides land below sea level (Qattara, the Dead Sea).
 
+Rivers and lakes come from Natural Earth (`assets/earth/hydro.bin`, 1 MB):
+
+```sh
+mkdir -p build/hydro_raw   # ne_10m_rivers_lake_centerlines, ne_10m_rivers_europe,
+                           # ne_10m_lakes, ne_10m_lakes_europe (.geojson) from
+                           # github.com/nvkelso/natural-earth-vector/geojson
+python3 tools/bake_hydro.py build/hydro_raw assets/earth/hydro.bin
+```
+
 ## Data and licences
 
 - Elevation: ETOPO1 1 arc-minute (NOAA), public domain. Rainfall: CHIRPS v2.0
   0.05° annual, 2016–2020 mean (UCSB Climate Hazards Center), public domain.
-  Land mask: `global-land-mask` derived grid.
+  Land mask: `global-land-mask` derived grid. Rivers and lakes: Natural Earth
+  1:10m, public domain.
 - Fonts: Noto Sans, SIL Open Font License (`assets/fonts/OFL.txt`).
 - Clay (zlib) and raygui (zlib) are vendored in `vendor/` with their licences.
