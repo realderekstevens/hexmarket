@@ -15,12 +15,17 @@ typedef struct GlobeOptions {
     bool showGrid;
 } GlobeOptions;
 
-/* A named place drawn as a labelled dot (regional maps). */
-typedef struct Place { const char *name; float lat, lon; bool major; } Place;
+/* A named place drawn as a labelled dot (regional maps). Major places are
+ * always labelled; towns appear as you zoom in. */
+typedef enum PlaceKind { PLACE_TOWN, PLACE_MAJOR, PLACE_KONTOR } PlaceKind;
+typedef struct Place { const char *name; float lat, lon; PlaceKind kind; } Place;
 
 /* A regional map: the camera stays over a lat/lon box and tilts a little. */
 typedef struct MapRegion {
     const char *name;
+    const char *about;              /* shown when nothing is selected */
+    const char *majorLabel;         /* legend: gold dots */
+    const char *kontorLabel;        /* legend: blue dots, NULL if none */
     float lat0, lat1, lon0, lon1;   /* focus box, degrees */
     float centerLat, centerLon;     /* where the camera starts */
     const Place *places;

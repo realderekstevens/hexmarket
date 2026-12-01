@@ -63,6 +63,10 @@ Milestone 1 in progress. Working now:
   44–56° N, 2–20° E (dashed box) and tilts 24° so the Earth's curve shows.
   56 real cities, the 17 largest always labelled (`src/regions.c`).
   `HEXMARKET_MAP=4` or `5` opens them directly.
+- **Hanseatic League** (Regions, level 9, ~14 km hexes): the Baltic and North
+  Sea c. 1400, 50.5–61.5° N, 2° W–32° E. Leading Hanse towns in gold, the four
+  Kontore (London, Bruges, Bergen, Novgorod) as blue squares, 47 places in
+  all. `HEXMARKET_MAP=6`.
 
 Coming next: milestone 3 (open: NPC political grid, inflation, complementary
 goods and utility, roads and ships, more worlds).

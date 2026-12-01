@@ -921,7 +921,8 @@ void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float
     float minorFade = Clamp((0.17f - alt) / 0.05f, 0.0f, 1.0f);
     for (int i = 0; i < r->placeCount; i++) {
         const Place *pl = &r->places[i];
-        float vis = pl->major ? 1.0f : minorFade;
+        bool big = pl->kind != PLACE_TOWN;
+        float vis = big ? 1.0f : minorFade;
         if (vis <= 0.01f) continue;
         Vector3 p = Vector3Scale(earth_latlon_to_unit(pl->lat, pl->lon), w->radius);
         float a;
@@ -929,12 +930,20 @@ void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float
         a *= vis;
         Vector2 sp = GetWorldToScreen(p, g->camera);
         unsigned char al = (unsigned char)(255 * a);
-        float dot = pl->major ? 6.0f : 4.0f;
-        DrawCircleV(sp, (dot + 2) * s, (Color){ 46, 52, 64, al });
-        DrawCircleV(sp, dot * s, pl->major ? (Color){ 235, 203, 139, al } : (Color){ 236, 239, 244, al });
+        Color fill = pl->kind == PLACE_MAJOR ? NORD13 : (pl->kind == PLACE_KONTOR ? NORD8 : NORD6);
+        fill.a = al;
+        float dot = big ? 6.0f : 4.0f;
+        if (pl->kind == PLACE_KONTOR) {   /* trading posts: a square */
+            float h = (dot + 2) * s;
+            DrawRectangleRec((Rectangle){ sp.x - h, sp.y - h, 2 * h, 2 * h }, (Color){ 46, 52, 64, al });
+            DrawRectangleRec((Rectangle){ sp.x - dot * s, sp.y - dot * s, 2 * dot * s, 2 * dot * s }, fill);
+        } else {
+            DrawCircleV(sp, (dot + 2) * s, (Color){ 46, 52, 64, al });
+            DrawCircleV(sp, dot * s, fill);
+        }
         if (!g->opts.showLabels) continue;
-        Font f = pl->major ? fontBold : font;
-        float fs = (pl->major ? 23.0f : 19.0f) * s;
+        Font f = big ? fontBold : font;
+        float fs = (big ? 23.0f : 19.0f) * s;
         Vector2 ts = MeasureTextEx(f, pl->name, fs, 0.5f);
         Vector2 tp = { sp.x + 10.0f * s, sp.y - ts.y * 0.5f };
         DrawRectangleRounded((Rectangle){ tp.x - 5 * s, tp.y - 1 * s, ts.x + 10 * s, ts.y + 2 * s }, 0.45f, 6,
@@ -942,3 +951,4 @@ void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float
         DrawTextEx(f, pl->name, tp, fs, 0.5f, (Color){ 236, 239, 244, al });
     }
 }
+

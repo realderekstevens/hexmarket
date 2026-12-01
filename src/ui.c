@@ -118,7 +118,7 @@ static Font load_font(const char *file)
     /* ASCII plus a few typographic extras used in the HUD. */
     int count = 0;
     int *cps = LoadCodepoints(" !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`"
-                              "abcdefghijklmnopqrstuvwxyz{|}~°·—–×äöüÄÖÜßéèàâêôç", &count);
+                              "abcdefghijklmnopqrstuvwxyz{|}~°·—–×äöüÄÖÜßéèàâêôçåÅøØæ", &count);
     Font f = LoadFontEx(path, 64, cps, count);
     UnloadCodepoints(cps);
     GenTextureMipmaps(&f.texture);
@@ -304,6 +304,16 @@ static void top_bar(App *app)
     }
 }
 
+static void legend_row(Color c, bool square, const char *label)
+{
+    CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 12, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(14), CLAY_SIZING_FIXED(14) } },
+               .backgroundColor = cc(c), .cornerRadius = CLAY_CORNER_RADIUS(square ? 2 : 7),
+               .border = { .color = cc(NORD0), .width = CLAY_BORDER_OUTSIDE(2) } }) {}
+        CLAY_TEXT(ui_str(label), ui_text_wrap(FONT_MEDIUM, 16, NORD6));
+    }
+}
+
 /* Side panel for streamed maps: tiles are computed, not stored. */
 static void side_panel_grid(App *app)
 {
@@ -312,7 +322,17 @@ static void side_panel_grid(App *app)
            .layout = { .sizing = { CLAY_SIZING_FIXED(420), CLAY_SIZING_FIT(0) }, .padding = CLAY_PADDING_ALL(22), .childGap = 14,
                        .layoutDirection = CLAY_TOP_TO_BOTTOM },
            PANEL_STYLE }) {
-        if (app->globe.selectedTile < 0) {
+        const MapRegion *rg = app->globe.region;
+        if (app->globe.selectedTile < 0 && rg) {
+            ui_section_title("REGION");
+            CLAY_TEXT(ui_str(rg->name), ui_text(FONT_BOLD, 30, NORD6));
+            CLAY_TEXT(ui_str(rg->about), ui_text_wrap(FONT_REGULAR, 16, NORD4));
+            ui_divider();
+            legend_row(NORD13, false, rg->majorLabel);
+            if (rg->kontorLabel) legend_row(NORD8, true, rg->kontorLabel);
+            legend_row(NORD6, false, "Other towns (zoom in)");
+            CLAY_TEXT(CLAY_STRING("Click any tile to inspect it."), ui_text_wrap(FONT_REGULAR, 15, dim(NORD4, 160)));
+        } else if (app->globe.selectedTile < 0) {
             ui_section_title("NOTHING SELECTED");
             CLAY_TEXT(CLAY_STRING("Click any tile to inspect it. Detail streams in as you zoom: the top bar shows the level being drawn."),
                       ui_text_wrap(FONT_REGULAR, 16, NORD4));

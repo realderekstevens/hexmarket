@@ -190,6 +190,8 @@ MapDef MAPS[] = {
       10, WORLD_IMPLICIT, &REGION_HRE },
     { "Holy Roman Empire: level 11", "The same region on ~3.4 km hexes: 4x the detail, valleys and coasts in finer steps.",
       11, WORLD_IMPLICIT, &REGION_HRE },
+    { "Hanseatic League: level 9", "The Baltic and North Sea, c. 1400, on ~14 km hexes. Lübeck, Hamburg, Danzig, Riga and the Kontore from London to Novgorod.",
+      9, WORLD_IMPLICIT, &REGION_HANSE },
 };
 
 static const float TEXT_SCALES[3] = { 1.0f, 1.18f, 1.3f };

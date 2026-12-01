@@ -70,7 +70,7 @@ typedef struct MapDef {
 
 extern MapDef MAPS[];
 extern const int MAP_COUNT;
-extern const MapRegion REGION_HRE;   /* regions.c */
+extern const MapRegion REGION_HRE, REGION_HANSE;   /* regions.c */
 
 typedef struct App {
     Screen screen;
