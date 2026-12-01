@@ -72,6 +72,7 @@ typedef struct Globe {
      * capped, and the camera leans back by tilt (radians) to show the curve. */
     const MapRegion *region;
     float tilt;
+    float shiftX;           /* slide the view sideways (fraction of the distance); >0 moves the globe right */
 
     Vector2 *stars; float *starSize; int starCount;
 } Globe;

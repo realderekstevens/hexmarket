@@ -3,6 +3,7 @@
 #include "ui_internal.h"
 
 #include "raygui.h"
+#include "raymath.h"
 #include "law.h"
 #include "earth.h"
 
@@ -118,7 +119,7 @@ static Font load_font(const char *file)
     /* ASCII plus a few typographic extras used in the HUD. */
     int count = 0;
     int *cps = LoadCodepoints(" !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`"
-                              "abcdefghijklmnopqrstuvwxyz{|}~°·—–×äöüÄÖÜßéèàâêôçåÅøØæ", &count);
+                              "abcdefghijklmnopqrstuvwxyz{|}~°·—–×äöüÄÖÜßéèàâêôçåÅøØæ›", &count);
     Font f = LoadFontEx(path, 64, cps, count);
     UnloadCodepoints(cps);
     GenTextureMipmaps(&f.texture);
@@ -130,7 +131,7 @@ static Font load_font(const char *file)
 
 static int hexc(Color c) { return ColorToInt(c); }
 
-static void apply_raygui_style(float s)
+void ui_apply_raygui_style(float s)
 {
     GuiSetFont(ui_fonts[FONT_MEDIUM]);
     GuiSetStyle(DEFAULT, TEXT_SIZE, (int)roundf(20 * s));
@@ -198,7 +199,7 @@ static Color to_color(Clay_Color c)
     return (Color){ (unsigned char)c.r, (unsigned char)c.g, (unsigned char)c.b, (unsigned char)c.a };
 }
 
-static void render_commands(Clay_RenderCommandArray cmds, float s)
+void ui_render_commands(Clay_RenderCommandArray cmds, float s)
 {
     char tmp[1024];
     for (int i = 0; i < cmds.length; i++) {
@@ -574,57 +575,107 @@ void ui_shutdown(void)
 
 static void title_layout(App *app)
 {
-    static bool doContinue, doNew, doQuit, doExplore, doOptions, doMaps;
-    if (doMaps) { doMaps = false; app->screen = SCREEN_MAPS; return; }
-    if (doOptions) { doOptions = false; app_open_options(app); return; }
-    if (doContinue) { doContinue = false; app_continue_game(app); return; }
-    if (doNew) { doNew = false; app_new_game(app); return; }
-    if (doExplore) { doExplore = false; app_explore(app); return; }
-    if (doQuit) { doQuit = false; app->quit = true; }
+    typedef enum { MA_CONTINUE, MA_NEW, MA_EXPLORE, MA_MAPS, MA_OPTIONS, MA_QUIT } MenuAction;
+    typedef struct { const char *label; Clay_String sub; MenuAction act; } MenuItem;
+    static int pending = -1, sel = 0;
+    static Vector2 lastMouse;
 
-    CLAY({ .id = CLAY_ID("TitleRoot"),
-           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .padding = CLAY_PADDING_ALL(40),
-                       .childAlignment = { .x = CLAY_ALIGN_X_LEFT, .y = CLAY_ALIGN_Y_CENTER }, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-        CLAY({ .id = CLAY_ID("TitleCard"),
-               .layout = { .sizing = { CLAY_SIZING_FIXED(560), CLAY_SIZING_FIT(0) }, .padding = { 48, 48, 44, 44 }, .childGap = 14,
-                           .layoutDirection = CLAY_TOP_TO_BOTTOM },
-               .backgroundColor = cca(NORD0, 215), .cornerRadius = CLAY_CORNER_RADIUS(18),
-               .border = { .color = cc(THEME_PANEL_EDGE), .width = CLAY_BORDER_OUTSIDE(1) } }) {
-            CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(56), CLAY_SIZING_FIXED(6) } },
-                   .backgroundColor = cc(NORD8), .cornerRadius = CLAY_CORNER_RADIUS(3) }) {}
-            CLAY_TEXT(CLAY_STRING("HEXMARKET"), CLAY_TEXT_CONFIG({ .fontId = FONT_BOLD, .fontSize = 54, .letterSpacing = 8,
-                                                                   .textColor = cc(NORD6), .wrapMode = CLAY_TEXT_WRAP_NONE }));
-            CLAY_TEXT(CLAY_STRING("A merchant's road across the medieval world. Buy where goods are cheap, cross deserts and steppe, and sell to traders who each want something different."),
-                      CLAY_TEXT_CONFIG({ .fontId = FONT_REGULAR, .fontSize = 17, .lineHeight = 30, .textColor = cca(NORD4, 200) }));
-            CLAY_TEXT(CLAY_STRING("ANNO 1300 · 30 CITIES · 10 REALMS"), CLAY_TEXT_CONFIG({ .fontId = FONT_BOLD, .fontSize = 13, .letterSpacing = 2,
-                                                                                         .textColor = cc(NORD9), .wrapMode = CLAY_TEXT_WRAP_NONE }));
-            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
-            ui_section_title("MAP");
-            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 16, 12, 10, 10 }, .childGap = 12,
-                               .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
-                   .backgroundColor = cc(NORD1), .cornerRadius = CLAY_CORNER_RADIUS(10) }) {
-                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 3, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-                    CLAY_TEXT(ui_str(MAPS[app->mapSelected].name), ui_text(FONT_BOLD, 18, NORD6));
-                    CLAY_TEXT(ui_str(MAPS[app->mapSelected].blurb), ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 180)));
-                }
-                ui_control("TitleMaps", 0, CTRL_BUTTON, "Change", &doMaps, 110, 44, false);
-            }
-            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
-            if (MAPS[app->mapSelected].detail == WORLD_FULL) {
-                if (app->hasSave) {
-                    ui_control("TitleContinue", 0, CTRL_BUTTON, "Continue", &doContinue, 0, 54, false);
-                    CLAY_TEXT(ui_str(app->saveSummary), ui_text(FONT_REGULAR, 15, dim(NORD4, 160)));
-                }
-                ui_control("TitleNew", 0, CTRL_BUTTON, app->hasSave ? "New game (replaces your save)" : "New game", &doNew, 0, 54, false);
-            } else {
-                ui_control("TitleExplore", 0, CTRL_BUTTON, app->mapLoaded == app->mapSelected ? "Explore" : "Build and explore", &doExplore, 0, 54, false);
-            }
-            ui_control("TitleOptions", 0, CTRL_BUTTON, "Options", &doOptions, 0, 54, false);
-            ui_control("TitleQuit", 0, CTRL_BUTTON, "Quit", &doQuit, 0, 54, false);
+    /* Act at the start of the next frame, never in the middle of a layout. */
+    if (pending >= 0) {
+        MenuAction a = (MenuAction)pending;
+        pending = -1;
+        switch (a) {
+        case MA_CONTINUE: app_continue_game(app); return;
+        case MA_NEW:      app_new_game(app); return;
+        case MA_EXPLORE:  app_explore(app); return;
+        case MA_MAPS:     app->screen = SCREEN_MAPS; return;
+        case MA_OPTIONS:  app_open_options(app); return;
+        case MA_QUIT:     app->quit = true; return;
         }
-        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(16) } } }) {}
-        CLAY_TEXT(CLAY_STRING("Terrain: ETOPO1 and CHIRPS (public domain) · Built with raylib, Clay and raygui"),
-                  ui_text(FONT_REGULAR, 13, dim(NORD4, 110)));
+    }
+
+    const MapDef *m = &MAPS[app->mapSelected];
+    MenuItem items[6];
+    int n = 0;
+    if (m->detail == WORLD_FULL) {
+        if (app->hasSave) items[n++] = (MenuItem){ "Continue", ui_str(app->saveSummary), MA_CONTINUE };
+        items[n++] = (MenuItem){ "New game", app->hasSave ? CLAY_STRING("Starts over and replaces your save") : CLAY_STRING("Begin in Constantinople with 600 d and a packhorse"), MA_NEW };
+    } else {
+        items[n++] = (MenuItem){ "Explore", app->mapLoaded == app->mapSelected ? CLAY_STRING("Fly over the map") : CLAY_STRING("Build the map and fly over it"), MA_EXPLORE };
+    }
+    items[n++] = (MenuItem){ "Choose map", CLAY_STRING("The trading game, regions and stress tests"), MA_MAPS };
+    items[n++] = (MenuItem){ "Options", CLAY_STRING("Detail, text size, fullscreen"), MA_OPTIONS };
+    items[n++] = (MenuItem){ "Quit", CLAY_STRING("Your game is saved"), MA_QUIT };
+
+    /* Keyboard: up/down to choose, Enter to go. The mouse takes over when it moves. */
+    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) sel = (sel + 1) % n;
+    if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W)) sel = (sel + n - 1) % n;
+    if (sel >= n) sel = 0;
+    Vector2 mouse = GetMousePosition();
+    bool mouseMoved = Vector2Distance(mouse, lastMouse) > 0.5f;
+    lastMouse = mouse;
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE)) pending = items[sel].act;
+
+    float sh = GetScreenHeight() / app->uiScale;
+    CLAY({ .id = CLAY_ID("TitleRoot"), .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) } } }) {
+        CLAY({ .id = CLAY_ID("TitleColumn"),
+               .layout = { .sizing = { CLAY_SIZING_FIXED(620), CLAY_SIZING_FIXED(sh) }, .padding = { 72, 40, 48, 40 }, .childGap = 10,
+                           .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+            CLAY({ .layout = { .childGap = 12, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(36), CLAY_SIZING_FIXED(4) } }, .backgroundColor = cc(NORD8), .cornerRadius = CLAY_CORNER_RADIUS(2) }) {}
+                CLAY_TEXT(CLAY_STRING("ANNO 1300"), CLAY_TEXT_CONFIG({ .fontId = FONT_BOLD, .fontSize = 14, .letterSpacing = 4, .textColor = cc(NORD8), .wrapMode = CLAY_TEXT_WRAP_NONE }));
+            }
+            CLAY_TEXT(CLAY_STRING("HEXMARKET"), CLAY_TEXT_CONFIG({ .fontId = FONT_BOLD, .fontSize = 68, .letterSpacing = 10,
+                                                                   .textColor = cc(NORD6), .wrapMode = CLAY_TEXT_WRAP_NONE }));
+            CLAY_TEXT(CLAY_STRING("A merchant's road across the medieval world. Buy where goods are cheap, cross steppe and sea, and sell to traders who each want something different."),
+                      CLAY_TEXT_CONFIG({ .fontId = FONT_REGULAR, .fontSize = 17, .lineHeight = 30, .textColor = cca(NORD4, 205) }));
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(14) } } }) {}
+
+            /* The map in play: click to change it. */
+            Clay_ElementId mapId = CLAY_ID("TitleMap");
+            bool mapHover = ui_hovered(mapId);
+            CLAY({ .id = mapId,
+                   .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 18, 16, 14, 14 }, .childGap = 14,
+                               .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
+                   .backgroundColor = cca(mapHover ? NORD2 : NORD1, 225), .cornerRadius = CLAY_CORNER_RADIUS(12),
+                   .border = { .color = cca(NORD8, mapHover ? 200 : 60), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 4, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                    ui_section_title(m->region ? "REGION" : (m->detail == WORLD_FULL ? "TRADING MAP" : "STRESS TEST"));
+                    CLAY_TEXT(ui_str(m->name), ui_text(FONT_BOLD, 19, NORD6));
+                    CLAY_TEXT(ui_str(m->blurb), ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 180)));
+                }
+                CLAY_TEXT(CLAY_STRING("Change ›"), ui_text(FONT_MEDIUM, 15, mapHover ? NORD8 : dim(NORD4, 170)));
+            }
+            if (ui_clicked(mapId)) pending = MA_MAPS;
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(10) } } }) {}
+
+            for (int i = 0; i < n; i++) {
+                Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("TitleItem"), (uint32_t)i);
+                if (mouseMoved && ui_hovered(id)) sel = i;
+                bool on = sel == i;
+                CLAY({ .id = id,
+                       .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 0, 16, 10, 10 }, .childGap = 16,
+                                   .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
+                       .backgroundColor = cca(NORD1, on ? 215 : 0), .cornerRadius = CLAY_CORNER_RADIUS(10) }) {
+                    CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(4), CLAY_SIZING_FIXED(34) } },
+                           .backgroundColor = cca(NORD8, on ? 255 : 0), .cornerRadius = CLAY_CORNER_RADIUS(2) }) {}
+                    CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 2, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                        CLAY_TEXT(ui_str(items[i].label), ui_text(on ? FONT_BOLD : FONT_MEDIUM, 24, on ? NORD6 : dim(NORD4, 200)));
+                        CLAY_TEXT(items[i].sub, ui_text(FONT_REGULAR, 14, on ? dim(NORD4, 200) : dim(NORD4, 120)));
+                    }
+                    if (on) CLAY_TEXT(CLAY_STRING("›"), ui_text(FONT_BOLD, 28, NORD8));
+                }
+                if (ui_clicked(id)) pending = items[i].act;
+            }
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(10) } } }) {}
+            CLAY_TEXT(CLAY_STRING("Up / Down to choose · Enter to select · F11 fullscreen"), ui_text(FONT_REGULAR, 13, dim(NORD4, 110)));
+        }
+        ui_spacer();
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_FIT(0), CLAY_SIZING_GROW(0) }, .padding = { 0, 32, 0, 26 }, .childGap = 4,
+                           .childAlignment = { .x = CLAY_ALIGN_X_RIGHT, .y = CLAY_ALIGN_Y_BOTTOM }, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+            CLAY_TEXT(CLAY_STRING("Built with raylib · Clay · raygui"), ui_text(FONT_MEDIUM, 13, dim(NORD4, 140)));
+            CLAY_TEXT(CLAY_STRING("Terrain: ETOPO1 and CHIRPS (public domain)"), ui_text(FONT_REGULAR, 12, dim(NORD4, 100)));
+        }
     }
 }
 
@@ -663,15 +714,19 @@ static void maps_layout(App *app)
 {
     static bool doBack, chosen;
     if (doBack || chosen) { doBack = chosen = false; app->screen = SCREEN_TITLE; return; }
-    float sw = GetScreenWidth() / app->uiScale;
+    float sw = GetScreenWidth() / app->uiScale, sh = GetScreenHeight() / app->uiScale;
     CLAY({ .id = CLAY_ID("MapsRoot"),
            .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .padding = CLAY_PADDING_ALL(30),
                        .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } } }) {
         CLAY({ .id = CLAY_ID("MapsCard"),
-               .layout = { .sizing = { CLAY_SIZING_FIXED(fminf(760, sw - 60)), CLAY_SIZING_FIT(0) }, .padding = { 40, 40, 34, 34 }, .childGap = 12,
+               .layout = { .sizing = { CLAY_SIZING_FIXED(fminf(760, sw - 60)), CLAY_SIZING_FIT(0, sh - 60) }, .padding = { 40, 40, 34, 34 }, .childGap = 12,
                            .layoutDirection = CLAY_TOP_TO_BOTTOM },
                .backgroundColor = cca(NORD0, 235), .cornerRadius = CLAY_CORNER_RADIUS(18),
                .border = { .color = cc(THEME_PANEL_EDGE), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+            /* The list scrolls when the window is short; Back stays put below it. */
+            CLAY({ .id = CLAY_ID("MapsScroll"),
+                   .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 12, .layoutDirection = CLAY_TOP_TO_BOTTOM },
+                   .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() } }) {
             CLAY_TEXT(CLAY_STRING("Choose a map"), ui_text(FONT_BOLD, 32, NORD6));
             ui_section_title("TRADING GAME · EARTH, ANNO 1300");
             CLAY_TEXT(CLAY_STRING("Same world, finer hexes. Journeys take the same number of days, and each level keeps its own save."),
@@ -697,7 +752,8 @@ static void maps_layout(App *app)
             ui_section_title("REGIONS · EXPLORE ONLY");
             CLAY_TEXT(CLAY_STRING("Fine hexes over one part of the world, seen from a low, tilted camera."),
                       ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 170)));
-            for (int i = 1; i < MAP_COUNT; i++) if (MAPS[i].region) map_pick(app, i, &chosen);
+            for (int i = 1; i < MAP_COUNT; i++) if (MAPS[i].region == &REGION_HANSE) map_pick(app, i, &chosen);
+            for (int i = 1; i < MAP_COUNT; i++) if (MAPS[i].region && MAPS[i].region != &REGION_HANSE) map_pick(app, i, &chosen);
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
             ui_section_title("STRESS TESTS · EXPLORE ONLY");
             CLAY_TEXT(CLAY_STRING("The real Earth's terrain on ever finer grids. Tiles are computed rather than stored, so even 167 million load in about a second and stream in detail where you look."),
@@ -709,6 +765,7 @@ static void maps_layout(App *app)
             else
                 CLAY_TEXT(CLAY_STRING("Terrain: 0.125 degree data, so these maps look blocky up close. Build the full-resolution pack with tools/fetch_earth.py, then bake_earth tier2 (see README)."),
                           ui_text_wrap(FONT_REGULAR, 14, NORD13));
+            }
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
             ui_control("MapsBack", 0, CTRL_BUTTON, "Back", &doBack, 0, 50, false);
         }
@@ -720,15 +777,16 @@ static void maps_layout(App *app)
 static void options_layout(App *app)
 {
     Settings *st = &app->settings;
-    static bool doBack, textSel[3], showFps, fullscreen;
+    static bool doBack, textSel[3], showFps, fullscreen, intro;
     static bool synced;
-    if (!synced) { showFps = st->showFps; fullscreen = st->fullscreen; synced = true; }
+    if (!synced) { showFps = st->showFps; fullscreen = st->fullscreen; intro = st->intro; synced = true; }
     if (doBack) { doBack = false; synced = false; app_close_options(app); return; }
     /* Radio behaviour for the text size toggles. */
     for (int i = 0; i < 3; i++) if (textSel[i] && i != st->textSize) { st->textSize = i; ui_textScale = (float[]){ 1.0f, 1.18f, 1.3f }[i]; }
     for (int i = 0; i < 3; i++) textSel[i] = i == st->textSize;
     st->showFps = showFps;
     st->fullscreen = fullscreen;
+    st->intro = intro;
 
     float sw = GetScreenWidth() / app->uiScale;
     CLAY({ .id = CLAY_ID("OptionsRoot"),
@@ -778,6 +836,7 @@ static void options_layout(App *app)
             }
             ui_control("OptFps", 0, CTRL_CHECKBOX, "Show frames per second in the top bar", &showFps, 0, 34, false);
             ui_control("OptFull", 0, CTRL_CHECKBOX, "Borderless fullscreen (F11)", &fullscreen, 0, 34, false);
+            ui_control("OptIntro", 0, CTRL_CHECKBOX, "Play the raylib / Clay / raygui intro at startup", &intro, 0, 34, false);
 
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(8) } } }) {}
             ui_control("OptBack", 0, CTRL_BUTTON, "Save and go back", &doBack, 0, 52, false);
@@ -807,7 +866,7 @@ void ui_draw(App *app)
     float s = app->uiScale;
     g_strUsed = 0;
     g_controlCount = 0;
-    apply_raygui_style(s);
+    ui_apply_raygui_style(s);
 
     Clay_BeginLayout();
     if (app->screen == SCREEN_TITLE || app->screen == SCREEN_OPTIONS || app->screen == SCREEN_MAPS) {
@@ -815,7 +874,12 @@ void ui_draw(App *app)
         else if (app->screen == SCREEN_MAPS) maps_layout(app);
         else options_layout(app);
         Clay_RenderCommandArray tcmds = Clay_EndLayout();
-        render_commands(tcmds, s);
+        if (app->screen == SCREEN_TITLE) {   /* shade the left side so the menu reads over the globe */
+            int w = (int)(760 * s), h = GetScreenHeight();
+            DrawRectangle(0, 0, w / 2, h, (Color){ 29, 33, 41, 225 });
+            DrawRectangleGradientH(w / 2, 0, w - w / 2, h, (Color){ 29, 33, 41, 225 }, (Color){ 29, 33, 41, 0 });
+        }
+        ui_render_commands(tcmds, s);
         draw_controls(s, 0);
         return;
     }
@@ -841,6 +905,6 @@ void ui_draw(App *app)
     }
     Clay_RenderCommandArray cmds = Clay_EndLayout();
 
-    render_commands(cmds, s);
+    ui_render_commands(cmds, s);
     draw_controls(s, app->market.open ? 1 : 0);
 }

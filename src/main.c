@@ -198,7 +198,7 @@ static const float TEXT_SCALES[3] = { 1.0f, 1.18f, 1.3f };
 
 static void settings_load(Settings *s)
 {
-    *s = (Settings){ .earthLevel = 5, .textSize = 1, .showFps = false, .fullscreen = false };
+    *s = (Settings){ .earthLevel = 5, .textSize = 1, .showFps = false, .fullscreen = false, .intro = true };
     FILE *f = fopen(settings_path(), "r");
     if (!f) return;
     char line[128];
@@ -208,6 +208,7 @@ static void settings_load(Settings *s)
         else if (sscanf(line, "text_size=%d", &v) == 1 && v >= 0 && v <= 2) s->textSize = v;
         else if (sscanf(line, "show_fps=%d", &v) == 1) s->showFps = v != 0;
         else if (sscanf(line, "fullscreen=%d", &v) == 1) s->fullscreen = v != 0;
+        else if (sscanf(line, "intro=%d", &v) == 1) s->intro = v != 0;
     }
     fclose(f);
 }
@@ -217,7 +218,8 @@ static void settings_save(const Settings *s)
     save_make_dirs(settings_path());
     FILE *f = fopen(settings_path(), "w");
     if (!f) return;
-    fprintf(f, "earth_level=%d\ntext_size=%d\nshow_fps=%d\nfullscreen=%d\n", s->earthLevel, s->textSize, s->showFps, s->fullscreen);
+    fprintf(f, "earth_level=%d\ntext_size=%d\nshow_fps=%d\nfullscreen=%d\nintro=%d\n", s->earthLevel, s->textSize, s->showFps,
+            s->fullscreen, s->intro);
     fclose(f);
 }
 
@@ -472,6 +474,7 @@ int main(void)
 
     app.journey.planTarget = -1;
     app.noSave = getenv("HEXMARKET_SCREENSHOT") && !getenv("HEXMARKET_SAVE");
+    bool shotRun = getenv("HEXMARKET_SCREENSHOT") != NULL;
     app_to_title(&app);
     app.globe.distance = app.globe.targetDistance;
     app.globe.selectedTile = -1;
@@ -481,6 +484,11 @@ int main(void)
     if (getenv("HEXMARKET_GIVE") && app.screen == SCREEN_GAME) {
         int g = -1, cnt = 0;
         if (sscanf(getenv("HEXMARKET_GIVE"), "%d:%d", &g, &cnt) == 2 && g >= 0 && g < GOOD_COUNT) app.player.inv.count[g] += cnt;
+    }
+    /* The intro plays on a normal start (HEXMARKET_SPLASH=<seconds> shows one frame of it). */
+    if (app.screen == SCREEN_TITLE && ((app.settings.intro && !shotRun) || getenv("HEXMARKET_SPLASH"))) {
+        app.screen = SCREEN_SPLASH;
+        app.splashTime = getenv("HEXMARKET_SPLASH") ? (float)atof(getenv("HEXMARKET_SPLASH")) : 0.0f;
     }
     if (getenv("HEXMARKET_OPTIONS")) app_open_options(&app);
     if (getenv("HEXMARKET_MAPS")) app.screen = SCREEN_MAPS;
@@ -562,11 +570,28 @@ int main(void)
          * narrow (tiled) windows, and never below a readable floor. */
         app.uiScale = fmaxf(0.72f, fminf(GetScreenHeight() / UI_REF_HEIGHT, GetScreenWidth() / 1440.0f));
 
+        if (app.screen == SCREEN_SPLASH) {
+            bool frozen = shotPath && getenv("HEXMARKET_SPLASH");
+            if (!frozen) app.splashTime += dt;
+            if (IsKeyPressed(KEY_ESCAPE)) app.splashTime = 1e9f;
+            else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER))
+                app.splashTime = ui_splash_skip(app.splashTime);
+            BeginDrawing();
+            ClearBackground(THEME_SPACE);
+            bool done = ui_splash(&app, app.splashTime);
+            EndDrawing();
+            if (done) { app.screen = SCREEN_TITLE; app.fade = 1.0f; }
+            continue;
+        }
+
         bool pointerOnUi = ui_begin_frame(&app);
         if (app.screen == SCREEN_TITLE || app.screen == SCREEN_OPTIONS || app.screen == SCREEN_MAPS) {
             app.globe.yaw += 0.07f * dt;          /* slow drift on the title screen */
+            float shift = app.screen == SCREEN_TITLE ? 0.22f * fminf(1.0f, GetScreenWidth() / (float)GetScreenHeight() / 1.5f) : 0.0f;
+            app.globe.shiftX = Lerp(app.globe.shiftX, shift, 1.0f - expf(-5.0f * dt));
             globe_update(&app.globe, &app.world, true, dt);
         } else {
+            app.globe.shiftX = Lerp(app.globe.shiftX, 0.0f, 1.0f - expf(-8.0f * dt));
             if (IsKeyPressed(KEY_ESCAPE) && !app.market.open) app_to_title(&app);
             globe_update(&app.globe, &app.world, pointerOnUi, dt);
             if (!app.viewOnly) {
@@ -593,6 +618,10 @@ int main(void)
         if (app.screen == SCREEN_GAME && app.globe.region)
             globe_draw_region(&app.globe, &app.world, app.fontMedium, app.fontBold, app.uiScale);
         ui_draw(&app);
+        if (app.fade > 0) {   /* ease in from the intro */
+            DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(THEME_SPACE, app.fade));
+            app.fade = fmaxf(0.0f, app.fade - dt * 1.4f);
+        }
         EndDrawing();
     }
 

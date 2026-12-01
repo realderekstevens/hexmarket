@@ -16,6 +16,11 @@ void ui_shutdown(void);
  * panel (based on the previous frame's layout), so the globe should ignore it. */
 bool ui_begin_frame(App *app);
 
+/* Startup intro at time t (seconds). Returns true once it has finished.
+ * ui_splash_skip gives the start time of the scene after the one at t. */
+bool ui_splash(App *app, float t);
+float ui_splash_skip(float t);
+
 /* Build this frame's layout and draw it (panels, text, then raygui controls). */
 void ui_draw(App *app);
 

@@ -48,7 +48,7 @@ typedef struct Journey {
     int paid;               /* provisions paid so far */
 } Journey;
 
-typedef enum Screen { SCREEN_TITLE, SCREEN_GAME, SCREEN_OPTIONS, SCREEN_MAPS } Screen;
+typedef enum Screen { SCREEN_SPLASH, SCREEN_TITLE, SCREEN_GAME, SCREEN_OPTIONS, SCREEN_MAPS } Screen;
 
 /* Saved in settings.ini next to the saves. */
 typedef struct Settings {
@@ -56,6 +56,7 @@ typedef struct Settings {
     int textSize;           /* 0 normal, 1 large, 2 larger */
     bool showFps;
     bool fullscreen;
+    bool intro;             /* play the raylib / Clay / raygui intro at startup */
 } Settings;
 
 /* Maps on the title screen. The first is the trading game; the others are
@@ -95,6 +96,8 @@ typedef struct App {
 
     bool sidePanelOpen;
     bool logOpen;
+    float splashTime;       /* seconds into the intro */
+    float fade;             /* 1 = black, fading to 0 after the intro */
 
     Font fontRegular, fontMedium, fontBold;
     float uiScale;          /* window size relative to 1920x1080 */

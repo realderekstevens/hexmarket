@@ -46,6 +46,10 @@ bool ui_hovered(Clay_ElementId id);
     .backgroundColor = cc(THEME_PANEL), .cornerRadius = CLAY_CORNER_RADIUS(12),        \
     .border = { .color = cc(THEME_PANEL_EDGE), .width = CLAY_BORDER_OUTSIDE(1) }
 
+/* Draw Clay's render commands scaled to the window; set raygui's Nord style. */
+void ui_render_commands(Clay_RenderCommandArray cmds, float s);
+void ui_apply_raygui_style(float s);
+
 /* ui_market.c */
 void ui_market_layout(App *app);
 bool ui_market_blocks_pointer(App *app);

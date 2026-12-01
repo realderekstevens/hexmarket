@@ -574,6 +574,13 @@ static void place_camera(Globe *g, const World *w)
     g->camera.target = Vector3Scale(p, w->radius);
     g->camera.position = Vector3Add(g->camera.target, Vector3Scale(off, g->distance - w->radius));
     g->camera.up = Vector3Add(Vector3Scale(north, ct), Vector3Scale(p, st));
+    if (g->shiftX != 0.0f) {   /* title screen: globe off to one side, menu on the other */
+        Vector3 fwd = Vector3Normalize(Vector3Subtract(g->camera.target, g->camera.position));
+        Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, g->camera.up));
+        Vector3 slide = Vector3Scale(right, -g->shiftX * g->distance);
+        g->camera.position = Vector3Add(g->camera.position, slide);
+        g->camera.target = Vector3Add(g->camera.target, slide);
+    }
     /* Clip planes follow the altitude: raylib's default near plane (0.05)
      * is further than the surface when zoomed right in on a fine map, which
      * clipped the whole planet away. The far side of the globe is the limit. */
@@ -697,11 +704,22 @@ void globe_draw_background(Globe *g, const World *w)
     Vector3 fwd = Vector3Normalize(Vector3Negate(g->camera.position));
     Vector3 right = Vector3Normalize(Vector3CrossProduct(fwd, g->camera.up));
     /* The visible limb is a bit smaller than the radius for a perspective camera. */
-    float d = g->distance, r = w->radius;
+    float d = Vector3Length(g->camera.position), r = w->radius;
     float limb = r * sqrtf(fmaxf(d * d - r * r, 0.0001f)) / d;
-    /* The limb circle sits on the camera's side of the centre. */
-    Vector3 edge = Vector3Add(Vector3Scale(fwd, -r * r / d), Vector3Scale(right, limb));
-    float rs = Vector2Distance(c, GetWorldToScreen(edge, g->camera));
+    /* The limb circle sits on the camera's side of the centre. Off-centre views
+     * project it as a slight oval, so fit a circle to points around it. */
+    Vector3 upv = Vector3CrossProduct(right, fwd);
+    Vector3 lc = Vector3Scale(fwd, -r * r / d);
+    Vector2 pts[24], sum = { 0 };
+    for (int k = 0; k < 24; k++) {
+        float a = k * 2.0f * PI / 24;
+        Vector3 e = Vector3Add(lc, Vector3Add(Vector3Scale(right, limb * cosf(a)), Vector3Scale(upv, limb * sinf(a))));
+        pts[k] = GetWorldToScreen(e, g->camera);
+        sum = Vector2Add(sum, pts[k]);
+    }
+    c = Vector2Scale(sum, 1.0f / 24);
+    float rs = 0;
+    for (int k = 0; k < 24; k++) rs += Vector2Distance(c, pts[k]) / 24;
     for (int i = 0; i < 16; i++) {
         float t0 = i / 16.0f, t1 = (i + 1) / 16.0f;
         unsigned char a = (unsigned char)(70 * (1.0f - t0) * (1.0f - t0));

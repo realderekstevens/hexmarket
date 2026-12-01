@@ -31,7 +31,12 @@ Milestone 1 in progress. Working now:
   each point gives 1% better rates (up to 10%).
 - **Provisions:** you eat 1 d a day, a packhorse 2 d and a camel 1 d. Journeys show
   their cost up front, and you pay as the days pass.
-- **Title screen and saves:** Continue or start a new game. The game autosaves after
+- **Intro:** a short raylib / Clay / raygui splash at startup, each scene drawn
+  with the library it names (`src/ui_splash.c`). Click to skip a scene, Esc to
+  skip them all; turn it off in Options. `HEXMARKET_SPLASH=<seconds>` renders
+  one frame of it.
+- **Title screen and saves:** a menu you can drive with the mouse or Up/Down
+  and Enter, with the globe off to the right. Continue or start a new game. The game autosaves after
   deals, on arrival and on quit (`~/.local/share/hexmarket/save.dat`).
 
 - **Haggling:** each trader has a temperament (frugal, haggle, close-to-deal,
