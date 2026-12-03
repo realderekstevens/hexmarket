@@ -42,6 +42,8 @@ typedef struct Npc {
     uint8_t frugal, haggle, closeToDeal, reachingDeal, turnover;
     int haggleLockDay;      /* walked away from haggling on this day; -1 = none */
     int adviceDay;          /* gave you advice on this day; -1 = none (not saved) */
+    int8_t mood;            /* -100..100, see looks.h; fades by half each day */
+    int moodDay;            /* day the mood was last settled; -1 = never */
     uint8_t daysMask;       /* weekdays at their stall, bit 0 = Monday */
 
     /* Travelling traders tour a loop of cities: `stay` days in each, then

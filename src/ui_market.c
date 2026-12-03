@@ -6,6 +6,8 @@
 #include "trade.h"
 #include "law.h"
 #include "dialogue.h"
+#include "looks.h"
+#include "portrait.h"
 
 #include "raymath.h"
 
@@ -36,6 +38,19 @@ static void bias_badge(int bias, bool buying)
 }
 
 static int g_marketRealm;   /* realm whose laws apply in the open market */
+
+/* The trader's last reaction: its face shows for a few seconds, then their
+ * mood takes over again. */
+static struct { int npc; Expression e; double at; } g_react = { -1, EXPR_NEUTRAL, -100 };
+#define REACT_SECONDS 2.5
+
+static void react(Npc *n, int npcIndex, Expression e, int moodDelta)
+{
+    npc_mood_add(n, moodDelta);
+    g_react.npc = npcIndex;
+    g_react.e = e;
+    g_react.at = GetTime();
+}
 
 static void total_row(const char *label, Clay_String value, Color col, int size)
 {
@@ -117,26 +132,32 @@ void ui_market_offer(App *app)
     bool buying = q.net >= 0;
     switch (r) {
     case OFFER_ACCEPTED:
+        react(n, m->npc, EXPR_SMILING, MOOD_DEAL);
         snprintf(m->npcLine, sizeof m->npcLine, wasHaggling || m->haggle.last == HAGGLE_ACCEPT ? "\"Done. Shake on it.\"" : "\"A pleasure doing business.\"");
         deal_done(app, n, &before, purse - inv_purse(&app->player.inv), wasHaggling || m->haggle.last == HAGGLE_ACCEPT);
         memset(&m->haggle, 0, sizeof m->haggle);
         break;
     case OFFER_COUNTER:
+        react(n, m->npc, EXPR_THINKING, 0);
         if (buying) snprintf(m->npcLine, sizeof m->npcLine, "\"Hm. Add %s and it's yours.\"", coins);
         else snprintf(m->npcLine, sizeof m->npcLine, "\"Hm. Ask %s less and we have a deal.\"", coins);
         break;
     case OFFER_INSULTED:
+        react(n, m->npc, EXPR_ANGRY, MOOD_INSULTED);
         snprintf(m->npcLine, sizeof m->npcLine, "\"You insult me! %s more, and that's generous.\"", coins);
         if (m->npcLine[1] >= 'a' && m->npcLine[1] <= 'z') m->npcLine[1] -= 32;
         break;
     case OFFER_WALK_AWAY:
+        react(n, m->npc, EXPR_TURNED_AWAY, MOOD_WALK_AWAY);
         snprintf(m->npcLine, sizeof m->npcLine, "\"Enough! My price stands. Come back tomorrow if you want to haggle.\"");
         app_log(app, "%s is tired of haggling with you today.", n->name);
         break;
     case OFFER_FIXED:
+        react(n, m->npc, EXPR_STERN, 0);
         snprintf(m->npcLine, sizeof m->npcLine, "\"My prices are fixed, friend. You're %s short.\"", coins);
         break;
     case OFFER_TIRED:
+        react(n, m->npc, EXPR_STERN, 0);
         snprintf(m->npcLine, sizeof m->npcLine, "\"I've haggled enough with you today. You're %s short.\"", coins);
         break;
     default:
@@ -214,9 +235,29 @@ static const char *move_refusal(App *app, Npc *n, int g, TradeSpot from, TradeSp
 
 static void do_move(App *app, Npc *n, int g, TradeSpot from, TradeSpot to, int count)
 {
+    Market *m = &app->market;
     const char *no = move_refusal(app, n, g, from, to, count);
-    if (no) { snprintf(app->market.npcLine, sizeof app->market.npcLine, "%s", no); return; }
-    trade_move(&app->market.basket, app->market.concealed, &n->stock, &app->player.inv, g, from, to, count);
+    if (no) {
+        snprintf(m->npcLine, sizeof m->npcLine, "%s", no);
+        react(n, m->npc, EXPR_STERN, MOOD_REFUSED);
+        return;
+    }
+    if (!trade_move(&m->basket, m->concealed, &n->stock, &app->player.inv, g, from, to, count)) return;
+    /* Offering something they like or dislike shows on their face. */
+    if (to == SPOT_YOUR_OFFER && !good_is_coin(g)) {
+        int bias = npc_bias(&app->world, n, g);
+        char name[40];
+        snprintf(name, sizeof name, "%s", GOODS[g].name);
+        if (name[0] >= 'A' && name[0] <= 'Z' && strcmp(name, "Flemish cloth") && strcmp(name, "Venetian glass") && strcmp(name, "Baltic amber")
+            && strcmp(name, "Gulf pearls")) name[0] += 32;
+        if (bias >= 15) {
+            snprintf(m->npcLine, sizeof m->npcLine, "\"Fine %s, that.\"", name);
+            react(n, m->npc, EXPR_PLEASED, MOOD_LIKED_GOOD);
+        } else if (bias <= -15) {
+            snprintf(m->npcLine, sizeof m->npcLine, "\"I've little use for %s.\"", name);
+            react(n, m->npc, EXPR_DOUBTFUL, MOOD_DISLIKED_GOOD);
+        }
+    }
 }
 
 static void drag_reset(void) { memset(&g_drag, 0, sizeof g_drag); g_drag.target = -1; }
@@ -365,6 +406,15 @@ static void goods_box(App *app, Npc *n, const char *scrollId, const char *title,
     }
 }
 
+/* For screenshots: show a reaction on the current trader (HEXMARKET_REACT). */
+void ui_market_fake_react(App *app, int expression)
+{
+    if (app->market.npc < 0) return;
+    g_react.npc = app->market.npc;
+    g_react.e = (Expression)expression;
+    g_react.at = 1e9;   /* far in the future: holds, without the bounce */
+}
+
 /* For screenshots: hold a tile as if picked up (HEXMARKET_DRAG). */
 void ui_market_fake_drag(App *app, int spot, int good)
 {
@@ -511,24 +561,22 @@ static void your_column(App *app, Npc *n, const Deal *d)
 static void portrait(App *app, Npc *n)
 {
     const Realm *realm = &app->world.realms[n->realm];
-    char ini[3] = { n->name[0], 0, 0 };
-    const char *sp = strchr(n->name, ' ');
-    if (sp && sp[1]) ini[1] = sp[1];
+    int npcIndex = (int)(n - app->world.npcs);
+    double since = GetTime() - g_react.at;
+    bool reacting = g_react.npc == npcIndex && since < REACT_SECONDS;
+    Expression e = reacting ? g_react.e : expression_for_mood(n->mood);
+    const UiImage *img = portrait_frame(&app->world, npcIndex, e, reacting ? (float)since : -1.0f);
+    /* The picture keeps its shape and fills the slot (last frame's size). */
+    Clay_ElementData slot = Clay_GetElementData(CLAY_ID("Portrait"));
+    float h = slot.found ? slot.boundingBox.height : 300, w = slot.found ? slot.boundingBox.width : 280;
+    float ih = fminf(h, w * PORTRAIT_H / (float)PORTRAIT_W), iw = ih * PORTRAIT_W / (float)PORTRAIT_H;
     CLAY({ .id = CLAY_ID("Portrait"),
            .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(240) },
-                       .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_BOTTOM }, .layoutDirection = CLAY_TOP_TO_BOTTOM },
+                       .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_BOTTOM } },
            .backgroundColor = cca(realm->color, 45), .cornerRadius = CLAY_CORNER_RADIUS(12),
            .border = { .color = cca(realm->color, 120), .width = CLAY_BORDER_OUTSIDE(1) },
-           .clip = { .vertical = true } }) {
-        CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(124), CLAY_SIZING_FIXED(124) },
-                           .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } },
-               .backgroundColor = cc(NORD3), .cornerRadius = CLAY_CORNER_RADIUS(62),
-               .border = { .color = cc(NORD2), .width = CLAY_BORDER_OUTSIDE(3) } }) {
-            CLAY_TEXT(ui_fmt("%s", ini), ui_text(FONT_BOLD, 52, NORD6));
-        }
-        CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(1), CLAY_SIZING_FIXED(10) } } }) {}
-        CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(260), CLAY_SIZING_FIXED(96) } },
-               .backgroundColor = cc(NORD2), .cornerRadius = { 60, 60, 0, 0 } }) {}
+           .clip = { .horizontal = true, .vertical = true } }) {
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(iw), CLAY_SIZING_FIXED(ih) } }, .image = { .imageData = (void *)img } }) {}
     }
 }
 
@@ -590,9 +638,12 @@ static void middle_column(App *app, Npc *n, Deal *d)
             } else {
                 char likes[96], dislikes[96];
                 npc_likes_text(w, n, likes, sizeof likes, dislikes, sizeof dislikes);
-                if (likes[0]) CLAY_TEXT(ui_fmt("\"Welcome, friend. I'm always glad of %s.\"", likes), ui_text_wrap(FONT_MEDIUM, 17, NORD6));
+                char spoken[128];
+                dialogue_list(likes, spoken, sizeof spoken);
+                if (likes[0]) CLAY_TEXT(ui_fmt("\"Welcome, friend. I'm always glad of %s.\"", spoken), ui_text_wrap(FONT_MEDIUM, 17, NORD6));
                 else CLAY_TEXT(CLAY_STRING("\"Welcome, friend. Have a look.\""), ui_text_wrap(FONT_MEDIUM, 17, NORD6));
-                if (dislikes[0]) CLAY_TEXT(ui_fmt("No %s, mind.", dislikes), ui_text_wrap(FONT_REGULAR, 15, dim(NORD4, 170)));
+                dialogue_list(dislikes, spoken, sizeof spoken);
+                if (dislikes[0]) CLAY_TEXT(ui_fmt("No %s, mind.", spoken), ui_text_wrap(FONT_REGULAR, 15, dim(NORD4, 170)));
             }
             if (n->lawful) CLAY_TEXT(CLAY_STRING("Law-abiding: won't touch banned goods."), ui_text_wrap(FONT_REGULAR, 14, NORD9));
         }
@@ -661,17 +712,14 @@ static void stall(App *app, int npcIndex)
     bool selected = app->market.npc == npcIndex;
     bool hover = ui_hovered(id);
     const Realm *realm = &w->realms[n->realm];
-    char ini[2] = { n->name[0], 0 };
     CLAY({ .id = id,
            .layout = { .sizing = { CLAY_SIZING_FIT(0), CLAY_SIZING_FIXED(64) }, .padding = { 10, 16, 0, 0 }, .childGap = 10,
                        .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
            .backgroundColor = cc(selected ? NORD2 : (hover ? NORD1 : dim(NORD1, 120))), .cornerRadius = CLAY_CORNER_RADIUS(10),
            .border = { .color = cca(NORD8, selected ? 255 : 0), .width = CLAY_BORDER_OUTSIDE(selected ? 2 : 0) } }) {
-        CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(44), CLAY_SIZING_FIXED(44) },
-                           .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } },
-               .backgroundColor = cca(realm->color, 110), .cornerRadius = CLAY_CORNER_RADIUS(22) }) {
-            CLAY_TEXT(ui_fmt("%s", ini), ui_text(FONT_BOLD, 20, NORD6));
-        }
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(48), CLAY_SIZING_FIXED(48) } },
+               .image = { .imageData = (void *)portrait_thumb(w, npcIndex) },
+               .border = { .color = cca(realm->color, 200), .width = CLAY_BORDER_OUTSIDE(1) } }) {}
         CLAY({ .layout = { .childGap = 1, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
             CLAY_TEXT(ui_str(n->name), ui_text(FONT_BOLD, 17, NORD6));
             if (n->traveller) CLAY_TEXT(ui_fmt("%s · travelling", profession_name(n->profession)), ui_text(FONT_REGULAR, 13, NORD15));

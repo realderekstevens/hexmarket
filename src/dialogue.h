@@ -15,6 +15,9 @@ typedef enum TalkTopic { TALK_WHO, TALK_NEEDS, TALK_ADVICE, TALK_GOODBYE } TalkT
 #define ADVICE_REP_TOWN  1
 #define ADVICE_REP_PRICE 3
 
+/* "spices, luxury, religious" -> "spices, luxuries and religious goods". */
+void dialogue_list(const char *in, char *out, int len);
+
 /* Writes the trader's answer, in quotes, into out. `city` is the market you
  * are in. Advice is given once per trader per day (n->adviceDay): asking
  * again gets a brush-off and returns false. */

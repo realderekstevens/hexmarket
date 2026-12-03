@@ -2,6 +2,7 @@
 #include "ui.h"
 #include "ui_internal.h"
 #include "icons.h"
+#include "portrait.h"
 
 #include "raygui.h"
 #include "raymath.h"
@@ -590,11 +591,13 @@ void ui_init(App *app)
     Clay_Initialize(arena, (Clay_Dimensions){ UI_REF_WIDTH, UI_REF_HEIGHT }, (Clay_ErrorHandler){ clay_error, NULL });
     Clay_SetMeasureTextFunction(measure_text, NULL);
     icons_init();
+    portrait_init();
 }
 
 void ui_shutdown(void)
 {
     icons_shutdown();
+    portrait_shutdown();
     for (int i = 0; i < FONT_COUNT; i++) UnloadFont(ui_fonts[i]);
     free(g_clayMemory);
 }

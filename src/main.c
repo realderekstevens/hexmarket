@@ -1,6 +1,7 @@
 /* main.c - Hexmarket entry point: window, main loop, frame order. */
 #include "app.h"
 #include "dialogue.h"
+#include "looks.h"
 #include "ui.h"
 #include "theme.h"
 #include "earth.h"
@@ -42,6 +43,8 @@ void app_open_market(App *app, int city)
     app->market.open = true;
     app->market.city = city;
     app->market.npc = c->firstNpc;   /* start with the merchant, who is always there */
+    for (int i = 0; i < w->npcCount; i++)   /* yesterday's quarrels fade */
+        if (npc_trading_in(w, &w->npcs[i], city, app->player.day) || w->npcs[i].city == city) npc_mood_settle(&w->npcs[i], app->player.day);
     app_log(app, "You enter the market of %s.", c->name);
 }
 
@@ -546,6 +549,9 @@ int main(void)
             dialogue_say(&app.world, n, &app.player.inv, app.market.city, app.player.day, (TalkTopic)atoi(getenv("HEXMARKET_TALK")),
                          app.market.npcLine, sizeof app.market.npcLine);
         }
+        /* HEXMARKET_REACT=n shows expression n, HEXMARKET_TRADER=i picks the i-th trader in town. */
+        if (getenv("HEXMARKET_TRADER")) app.market.npc = app.world.cities[app.market.city].firstNpc + atoi(getenv("HEXMARKET_TRADER"));
+        if (getenv("HEXMARKET_REACT")) ui_market_fake_react(&app, atoi(getenv("HEXMARKET_REACT")));
         /* HEXMARKET_DRAG=spot,good holds a tile as if dragged (with HEXMARKET_MOUSE). */
         if (getenv("HEXMARKET_DRAG")) {
             int spot = 0, good = 0;

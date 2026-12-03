@@ -10,6 +10,7 @@
 #include "law.h"
 #include "earth.h"
 #include "dialogue.h"
+#include "looks.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -373,6 +374,38 @@ int main(int argc, char **argv)
         }
     }
 
+    /* Looks and mood. */
+    {
+        Npc a = w.npcs[3];
+        PortraitParts p1 = portrait_parts(&a), p2 = portrait_parts(&a);
+        CHECK(!memcmp(&p1, &p2, sizeof p1), "the same seed always gives the same portrait");
+        int differ = 0;
+        for (int i = 0; i < 40; i++) {
+            PortraitParts q = portrait_parts(&w.npcs[i]);
+            if (memcmp(&q, &p1, sizeof q)) differ++;
+            CHECK(q.head < LOOK_HEADS && q.skin < LOOK_SKINS && q.hair < LOOK_HAIRS && q.headwear < HW_COUNT, "parts in range");
+            CHECK(q.clothing == w.npcs[i].profession && q.backdrop == w.npcs[i].realm, "clothing by profession, backdrop by realm");
+            if (w.npcs[i].profession == PROF_PRIEST) CHECK(q.headwear == HW_HOOD, "priests wear a hood");
+            if (w.npcs[i].realm == R_MAMLUK && w.npcs[i].profession != PROF_PRIEST && w.npcs[i].profession != PROF_SOLDIER)
+                CHECK(q.headwear == HW_TURBAN, "Mamluk traders wear a turban");
+        }
+        CHECK(differ >= 35, "traders look different from each other (%d of 40)", differ);
+
+        Npc m = w.npcs[0];
+        m.mood = 0; m.moodDay = 10;
+        npc_mood_add(&m, MOOD_WALK_AWAY);
+        npc_mood_add(&m, MOOD_INSULTED);
+        CHECK(m.mood == -45 && expression_for_mood(m.mood) == EXPR_STERN, "a quarrel makes them stern (%d)", m.mood);
+        for (int i = 0; i < 20; i++) npc_mood_add(&m, -15);
+        CHECK(m.mood == -100 && expression_for_mood(m.mood) == EXPR_ANGRY, "mood is capped");
+        npc_mood_settle(&m, 13);
+        CHECK(m.mood == -12 && m.moodDay == 13, "mood halves each day (%d)", m.mood);
+        npc_mood_settle(&m, 20);
+        CHECK(m.mood == 0, "and is forgotten within a week");
+        npc_mood_add(&m, 70);
+        CHECK(expression_for_mood(m.mood) == EXPR_SMILING, "a happy trader smiles");
+    }
+
     /* Every city can reach every other city from Constantinople over land or coast. */
     {
         int from = -1;
@@ -538,6 +571,8 @@ int main(int argc, char **argv)
         npc_restock(&w, n, 42);
         n->reputation = 7;
         Inventory npcStock = n->stock;
+        n->mood = -40;
+        n->moodDay = 41;
         CHECK(save_write(path, &w, &p), "save writes");
 
         n->reputation = 0;
@@ -547,6 +582,14 @@ int main(int argc, char **argv)
         CHECK(save_read(path, &w, &back), "save reads");
         CHECK(back.day == 42 && back.tile == p.tile && memcmp(&back.inv, &p.inv, sizeof p.inv) == 0, "player restored");
         CHECK(n->reputation == 7 && memcmp(&n->stock, &npcStock, sizeof npcStock) == 0, "trader restored");
+        CHECK(n->mood == -40 && n->moodDay == 41, "mood restored");
+
+        /* An old (version 2) save still loads, with every mood at 0. */
+        CHECK(save_write_version(path, &w, &p, 2), "old save writes");
+        n->mood = 55;
+        n->reputation = 0;
+        CHECK(save_read(path, &w, &back) && n->mood == 0 && n->moodDay == -1 && n->reputation == 7, "old save loads with mood 0");
+        CHECK(save_peek(path, &w, &peek) && peek.day == 42, "old save peeks");
 
         /* A save from a different world is refused and changes nothing. */
         World other = w;

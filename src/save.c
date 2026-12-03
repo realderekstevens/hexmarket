@@ -22,7 +22,8 @@ typedef struct SaveHeader {
 } SaveHeader;
 
 typedef struct SavedPlayer { int32_t day, tile; int32_t count[GOOD_COUNT]; } SavedPlayer;
-typedef struct SavedNpc { int32_t reputation, stockDay; int32_t count[GOOD_COUNT]; } SavedNpc;
+typedef struct SavedNpcV2 { int32_t reputation, stockDay; int32_t count[GOOD_COUNT]; } SavedNpcV2;
+typedef struct SavedNpc { int32_t reputation, stockDay, mood, moodDay; int32_t count[GOOD_COUNT]; } SavedNpc;   /* v3 */
 
 const char *save_default_path(void)
 {
@@ -87,13 +88,18 @@ void save_make_dirs(const char *path)
     }
 }
 
-static SaveHeader header_for(const World *w)
+static SaveHeader header_for(const World *w, int version)
 {
-    SaveHeader h = { { 'H', 'X', 'M', 'S' }, SAVE_VERSION, w->seed, w->tileCount, w->npcCount, GOOD_COUNT };
+    SaveHeader h = { { 'H', 'X', 'M', 'S' }, (uint32_t)version, w->seed, w->tileCount, w->npcCount, GOOD_COUNT };
     return h;
 }
 
 bool save_write(const char *path, const World *w, const Player *p)
+{
+    return save_write_version(path, w, p, SAVE_VERSION);
+}
+
+bool save_write_version(const char *path, const World *w, const Player *p, int version)
 {
     save_make_dirs(path);
     /* Write to a temp file and rename, so a crash never leaves half a save. */
@@ -102,15 +108,21 @@ bool save_write(const char *path, const World *w, const Player *p)
     FILE *f = fopen(tmp, "wb");
     if (!f) return false;
 
-    SaveHeader h = header_for(w);
+    SaveHeader h = header_for(w, version);
     SavedPlayer sp = { p->day, p->tile, { 0 } };
     for (int g = 0; g < GOOD_COUNT; g++) sp.count[g] = p->inv.count[g];
     bool ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(&sp, sizeof sp, 1, f) == 1;
     for (int i = 0; ok && i < w->npcCount; i++) {
         const Npc *n = &w->npcs[i];
-        SavedNpc sn = { n->reputation, n->stockDay, { 0 } };
-        for (int g = 0; g < GOOD_COUNT; g++) sn.count[g] = n->stock.count[g];
-        ok = fwrite(&sn, sizeof sn, 1, f) == 1;
+        if (version == 2) {
+            SavedNpcV2 sn = { n->reputation, n->stockDay, { 0 } };
+            for (int g = 0; g < GOOD_COUNT; g++) sn.count[g] = n->stock.count[g];
+            ok = fwrite(&sn, sizeof sn, 1, f) == 1;
+        } else {
+            SavedNpc sn = { n->reputation, n->stockDay, n->mood, n->moodDay, { 0 } };
+            for (int g = 0; g < GOOD_COUNT; g++) sn.count[g] = n->stock.count[g];
+            ok = fwrite(&sn, sizeof sn, 1, f) == 1;
+        }
     }
     ok = (fclose(f) == 0) && ok;
     if (!ok) { remove(tmp); return false; }
@@ -120,12 +132,16 @@ bool save_write(const char *path, const World *w, const Player *p)
     return rename(tmp, path) == 0;
 }
 
-static FILE *open_checked(const char *path, const World *w)
+/* Opens a save for this world in a version we can read (2 or 3). */
+static FILE *open_checked(const char *path, const World *w, int *version)
 {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
-    SaveHeader h, want = header_for(w);
-    if (fread(&h, sizeof h, 1, f) != 1 || memcmp(&h, &want, sizeof h) != 0) { fclose(f); return NULL; }
+    SaveHeader h, want = header_for(w, SAVE_VERSION);
+    if (fread(&h, sizeof h, 1, f) != 1 || (h.version != 2 && h.version != SAVE_VERSION)) { fclose(f); return NULL; }
+    want.version = h.version;
+    if (memcmp(&h, &want, sizeof h) != 0) { fclose(f); return NULL; }
+    if (version) *version = (int)h.version;
     return f;
 }
 
@@ -138,7 +154,7 @@ static bool valid_player(const World *w, const SavedPlayer *sp)
 
 bool save_peek(const char *path, const World *w, Player *p)
 {
-    FILE *f = open_checked(path, w);
+    FILE *f = open_checked(path, w, NULL);
     if (!f) return false;
     SavedPlayer sp;
     bool ok = fread(&sp, sizeof sp, 1, f) == 1 && valid_player(w, &sp);
@@ -152,12 +168,22 @@ bool save_peek(const char *path, const World *w, Player *p)
 
 bool save_read(const char *path, World *w, Player *p)
 {
-    FILE *f = open_checked(path, w);
+    int version = 0;
+    FILE *f = open_checked(path, w, &version);
     if (!f) return false;
     SavedPlayer sp;
-    SavedNpc *sn = malloc(sizeof(SavedNpc) * (w->npcCount ? w->npcCount : 1));
-    bool ok = fread(&sp, sizeof sp, 1, f) == 1 && valid_player(w, &sp)
-           && fread(sn, sizeof(SavedNpc), w->npcCount, f) == (size_t)w->npcCount;
+    SavedNpc *sn = calloc(w->npcCount ? w->npcCount : 1, sizeof(SavedNpc));
+    bool ok = fread(&sp, sizeof sp, 1, f) == 1 && valid_player(w, &sp);
+    for (int i = 0; ok && i < w->npcCount; i++) {
+        if (version == 2) {   /* no mood yet: everyone starts neutral */
+            SavedNpcV2 old;
+            ok = fread(&old, sizeof old, 1, f) == 1;
+            sn[i] = (SavedNpc){ old.reputation, old.stockDay, 0, -1, { 0 } };
+            memcpy(sn[i].count, old.count, sizeof old.count);
+        } else {
+            ok = fread(&sn[i], sizeof sn[i], 1, f) == 1;
+        }
+    }
     fclose(f);
     if (ok) {
         p->day = sp.day;
@@ -166,6 +192,8 @@ bool save_read(const char *path, World *w, Player *p)
         for (int i = 0; i < w->npcCount; i++) {
             w->npcs[i].reputation = sn[i].reputation;
             w->npcs[i].stockDay = sn[i].stockDay;
+            w->npcs[i].mood = (int8_t)(sn[i].mood > 100 ? 100 : (sn[i].mood < -100 ? -100 : sn[i].mood));
+            w->npcs[i].moodDay = sn[i].moodDay;
             for (int g = 0; g < GOOD_COUNT; g++) w->npcs[i].stock.count[g] = sn[i].count[g];
         }
     }

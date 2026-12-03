@@ -10,7 +10,7 @@
 #include "world.h"
 #include "player.h"
 
-#define SAVE_VERSION 2   /* 2: travelling traders */
+#define SAVE_VERSION 3   /* 2: travelling traders; 3: trader mood */
 
 /* Platform default, e.g. ~/.local/share/hexmarket/save.dat, or $HEXMARKET_SAVE
  * if set. Directories are created on first write. */
@@ -26,6 +26,9 @@ void save_make_dirs(const char *path);
 const char *settings_path(void);
 
 bool save_write(const char *path, const World *w, const Player *p);
+/* Writes an older format (2 or SAVE_VERSION), so tests can check that old
+ * saves still load. */
+bool save_write_version(const char *path, const World *w, const Player *p, int version);
 /* Loads into w and p only if the whole file is valid. */
 bool save_read(const char *path, World *w, Player *p);
 /* Reads just the player, for the title screen summary. */

@@ -45,6 +45,13 @@ Milestone 1 in progress. Working now:
   say what's missing ("Add 6 pennies and it's yours"); Balance meets their new
   price. Lowball them and they're insulted; run out their patience and they stop
   haggling with you for the day. Priests keep fixed prices.
+- **Portraits and mood:** every trader has a bust built from parts chosen by
+  their seed (head, skin tone weighted by realm, hair, headwear by realm or
+  profession, clothing and a prop by profession) over a skyline for their realm.
+  It's placeholder art in flat shapes for now. Their face reacts to what you do
+  (pleased by goods they like, stern at refusals, thinking at a counter-offer,
+  angry when insulted, smiling at a deal) and otherwise shows their mood, which
+  your dealings move and which halves each day.
 - **Talking:** ask a trader Who are you?, What do you need? (their tastes and
   what they're short of today) or Any advice?: once a day per trader, a market
   day or banned-goods warning for newcomers, and for regulars the nearby town
@@ -117,7 +124,7 @@ Tests: `ctest --test-dir build` (or `./build/test_economy --routes`).
 `HEXMARKET_SCREENSHOT=out.png HEXMARKET_LOOK=lat,lon,zoom[,tile]` renders a
 view, saves a screenshot and exits. Use tile `-2` to select the tile under
 lat,lon. Add `HEXMARKET_MARKET=1` to open the local market (and
-`HEXMARKET_HAGGLE=1` to offer 85% of the price in coins; `HEXMARKET_MOUSE=x,y` holds the mouse there for hover states; `HEXMARKET_BALANCE=1` or `short` puts coins in the sample deal; `HEXMARKET_DRAG=spot,good` holds a tile as if dragged; `HEXMARKET_TALK=0..3` asks who/needs/advice/goodbye, with `HEXMARKET_REP=n` for reputation), `HEXMARKET_TRAVEL=1` to set out for the
+`HEXMARKET_HAGGLE=1` to offer 85% of the price in coins; `HEXMARKET_MOUSE=x,y` holds the mouse there for hover states; `HEXMARKET_BALANCE=1` or `short` puts coins in the sample deal; `HEXMARKET_DRAG=spot,good` holds a tile as if dragged; `HEXMARKET_TALK=0..3` asks who/needs/advice/goodbye, with `HEXMARKET_REP=n` for reputation; `HEXMARKET_TRADER=i` picks a trader, `HEXMARKET_REACT=0..7` holds an expression), `HEXMARKET_TRAVEL=1` to set out for the
 selected tile, `HEXMARKET_START=<city>` to begin elsewhere, or
 `HEXMARKET_GIVE=<good index>:<count>` to add goods, or `HEXMARKET_LEVEL=7` for the trading map's level, `HEXMARKET_OPTIONS=1` for the
 Options screen, `HEXMARKET_MAPS=1` for the map menu, `HEXMARKET_MAP=1..3` to explore
@@ -138,6 +145,9 @@ save if `HEXMARKET_SAVE` points somewhere.
 | `src/save.c` | Versioned save files |
 | `src/haggle.c` | Offers and counter-offers |
 | `src/dialogue.c` | What traders say: who they are, their needs, advice |
+| `src/looks.c` | Portrait part choices and trader mood |
+| `src/portrait.c` | Placeholder portrait art, cached per trader |
+| `src/icons.c` | Goods icon atlas and the goods tile |
 | `src/law.c` | Contraband, fines, inspections |
 | `src/globe.c` | Globe mesh (chunked), shader-drawn hex grid, streaming LOD for huge maps, camera, picking |
 | `src/geogrid.c` | Implicit icosahedral hex grid: tile positions, outlines and lookup without storage |

@@ -21,7 +21,7 @@ static const char *good_in_text(int g, char *buf, int len)
 
 /* "spices, luxury, religious" -> "spices, luxuries and religious goods":
  * category names as nouns, with an "and" before the last. */
-static void spoken_list(const char *in, char *out, int len)
+void dialogue_list(const char *in, char *out, int len)
 {
     static const struct { const char *tag, *noun; } NOUNS[] = {
         { "luxury", "luxuries" }, { "religious", "religious goods" }, { "household", "household goods" },
@@ -104,12 +104,12 @@ static void needs(const struct World *w, const Npc *n, char *out, int len)
         else if (shortOf[1] < 0 || npc_bias(w, n, g) > npc_bias(w, n, shortOf[1])) shortOf[1] = g;
     }
     char a[40], b[40], part[3][160] = { "", "", "" }, list[128];
-    spoken_list(likes, list, sizeof list);
+    dialogue_list(likes, list, sizeof list);
     if (likes[0]) snprintf(part[0], sizeof part[0], "I'm always after %s.", list);
     else snprintf(part[0], sizeof part[0], "A bit of everything, really.");
     if (shortOf[1] >= 0) snprintf(part[1], sizeof part[1], " Today I'm short of %s and %s.", good_in_text(shortOf[0], a, sizeof a), good_in_text(shortOf[1], b, sizeof b));
     else if (shortOf[0] >= 0) snprintf(part[1], sizeof part[1], " Today I'm short of %s.", good_in_text(shortOf[0], a, sizeof a));
-    spoken_list(dislikes, list, sizeof list);
+    dialogue_list(dislikes, list, sizeof list);
     if (dislikes[0]) snprintf(part[2], sizeof part[2], " Spare me %s.", list);
     snprintf(out, len, "\"%s%s%s\"", part[0], part[1], part[2]);
 }

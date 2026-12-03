@@ -302,6 +302,8 @@ void npcs_generate(struct World *w, uint32_t seed)
             n->turnover = (uint8_t)Clampi(base->turnover + rng_range(&t, -15, 15), 10, 95);
             n->haggleLockDay = -1;
             n->adviceDay = -1;
+            n->mood = 0;
+            n->moodDay = -1;
             n->lawful = prof == PROF_PRIEST || prof == PROF_SOLDIER;
             n->snitch = !n->lawful && prof != PROF_MERCHANT && rng_range(&t, 1, 100) <= 25;
 
@@ -409,6 +411,8 @@ void travellers_generate(struct World *w, uint32_t seed)
         n->stockDay = -1;
         n->haggleLockDay = -1;
             n->adviceDay = -1;
+            n->mood = 0;
+            n->moodDay = -1;
         n->seed = mix(seed ^ 0x5151u, (uint32_t)w->npcCount);
         /* A name nobody at their home market already has. */
         for (int tries = 0; tries < 32; tries++) {

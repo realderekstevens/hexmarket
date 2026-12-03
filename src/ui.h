@@ -27,5 +27,7 @@ void ui_draw(App *app);
 void ui_market_fake_drag(App *app, int spot, int good);
 /* Presses Offer in the open market (the button, and screenshots). */
 void ui_market_offer(App *app);
+/* Screenshot helper: hold an expression (looks.h Expression) on the current trader. */
+void ui_market_fake_react(App *app, int expression);
 
 #endif

@@ -38,6 +38,7 @@ add_library(hexcore STATIC
   src/save.c
   src/haggle.c
   src/dialogue.c
+  src/looks.c
   src/law.c
   src/geogrid.c
   src/hydro.c)
@@ -58,6 +59,7 @@ add_executable(hexmarket
   src/ui.c
   src/ui_market.c
   src/icons.c
+  src/portrait.c
   src/ui_splash.c
   src/regions.c
   src/vendor_impl.c)
