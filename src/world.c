@@ -383,7 +383,13 @@ bool world_build_implicit(World *w, int level, float radius, uint32_t seed)
 
 int world_good_origin(const World *w, int good)
 {
-    return w->def && good >= 0 && good < GOOD_COUNT ? w->def->origin[good] : NO_REALM;
+    if (!w->def || good < 0 || good >= GOOD_COUNT || w->def->origin[good] == NOT_IN_WORLD) return NO_REALM;
+    return w->def->origin[good];
+}
+
+bool world_has_good(const World *w, int good)
+{
+    return !w->def || (good >= 0 && good < GOOD_COUNT && w->def->origin[good] != NOT_IN_WORLD);
 }
 
 /* ------------------------------------------------------------ regions */

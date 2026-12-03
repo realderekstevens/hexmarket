@@ -308,10 +308,130 @@ static void camel(void)
     paint(rgb(176, 56, 56), 0, 1);
 }
 
+
+/* ------------------------------------------------------------ Hanse goods */
+
+static void stockfish(void)
+{
+    Color fish = rgb(198, 182, 150);
+    for (int i = 0; i < 2; i++) {               /* split, dried cod hung by the tail */
+        float x = 11 + i * 12;
+        m_clear();
+        m_tri(x - 3.5f, 4, x + 3.5f, 4, x, 9);
+        m_ellipse(x, 19, 4.6f, 11);
+        paint(i ? ColorBrightness(fish, -0.08f) : fish, 1, 1);
+        for (int y = 12; y < 28; y += 2) dot((int)x, y, rgb(150, 130, 100));
+        dot((int)x - 2, 25, rgb(120, 104, 84));
+    }
+    m_clear();
+    m_rrect(3, 3, 28, 2.6f, 1);
+    paint(rgb(120, 82, 52), 0, 1);
+}
+
+static void wax(void)
+{
+    Color w = rgb(226, 182, 66);
+    m_clear();
+    m_rrect(5, 13, 24, 13, 4);
+    m_ellipse(17, 14, 12, 5);
+    paint(ColorBrightness(w, -0.12f), 1, 1);
+    m_clear();
+    m_ellipse(17, 14, 11, 4.4f);
+    paint(w, 1, 0);
+    m_clear();                                  /* the town's seal pressed in */
+    m_ellipse(17, 14, 4, 1.8f);
+    paint(rgb(176, 124, 40), 0, 0);
+    dot(17, 14, rgb(236, 206, 110));
+}
+
+static void pitch(void)
+{
+    Color wood = rgb(124, 82, 48);
+    m_clear();
+    m_rrect(7, 7, 20, 24, 7);
+    paint(wood, 2, 1);
+    for (int x = 11; x < 25; x += 4) for (int y = 9; y < 29; y++) dot(x, y, ColorBrightness(wood, -0.25f));
+    for (int k = 0; k < 2; k++) {               /* iron hoops */
+        m_clear();
+        m_rrect(6.5f, 12 + k * 10, 21, 2.2f, 1);
+        paint(rgb(70, 66, 70), 0, 1);
+    }
+    m_clear();                                  /* the open head, brimming with tar */
+    m_ellipse(17, 7, 9, 3);
+    m_rrect(11, 7, 2.4f, 6, 1);
+    m_rrect(21, 7, 2.4f, 4, 1);
+    paint(rgb(28, 24, 24), 0, 1);
+    dot(15, 6, rgb(90, 84, 80)); dot(16, 6, rgb(90, 84, 80));
+}
+
+static void beer(void)
+{
+    Color wood = rgb(176, 124, 66);
+    m_clear();
+    m_line(24, 14, 29, 16, 1.4f);
+    m_line(29, 16, 28, 25, 1.4f);
+    m_line(28, 25, 24, 26, 1.4f);
+    paint(ColorBrightness(wood, -0.2f), 0, 1);
+    m_clear();
+    m_rrect(8, 10, 17, 21, 2);
+    paint(wood, 2, 1);
+    for (int x = 12; x < 23; x += 4) for (int y = 12; y < 30; y++) dot(x, y, ColorBrightness(wood, -0.18f));
+    for (int k = 0; k < 2; k++) {
+        m_clear();
+        m_rrect(7.5f, 13 + k * 12, 18, 2, 1);
+        paint(rgb(86, 80, 84), 0, 1);
+    }
+    static const float FOAM[][3] = { { 11, 9, 3.4f }, { 16.5f, 7.5f, 4 }, { 22, 9, 3.4f } };
+    m_clear();
+    for (int i = 0; i < 3; i++) m_ellipse(FOAM[i][0], FOAM[i][1], FOAM[i][2], FOAM[i][2] * 0.85f);
+    paint(rgb(246, 238, 214), 1, 1);
+}
+
+static void flax(void)
+{
+    Color stalk = rgb(204, 186, 118);
+    m_clear();                                  /* a sheaf of stalks, tied, outlined as one */
+    for (int i = -3; i <= 3; i++) m_line(17 + i * 1.1f, 31, 17 + i * 2.6f, 8, 0.8f);
+    paint(stalk, 0, 1);
+    for (int i = -3; i <= 3; i += 2)            /* darker stalks between the light ones */
+        for (int y = 9; y < 31; y++) {
+            float f = (31.0f - y) / 23.0f;
+            dot((int)lroundf(17 + (i + 1) * (1.1f + 1.5f * f) - 0.5f), y, ColorBrightness(stalk, -0.22f));
+        }
+    for (int i = -3; i <= 3; i += 2) {          /* little blue flowers */
+        m_clear();
+        m_ellipse(17 + i * 2.8f, 6 - (i == -1 || i == 1) * 2, 2.2f, 2.2f);
+        paint(rgb(104, 140, 214), 0, 1);
+        dot((int)(17 + i * 2.8f), 6 - (i == -1 || i == 1) * 2, rgb(236, 230, 170));
+    }
+    m_clear();
+    m_rrect(12, 19, 10, 3, 1);
+    paint(rgb(120, 82, 52), 0, 1);
+}
+
+static void tin(void)
+{
+    Color metal = rgb(178, 188, 202);
+    static const float BARS[][2] = { { 10, 25 }, { 24, 25 }, { 17, 16 } };
+    for (int i = 0; i < 3; i++) {               /* cast ingots, stacked */
+        float x = BARS[i][0], y = BARS[i][1];
+        m_clear();
+        m_tri(x - 8, y + 4, x + 8, y + 4, x + 5.5f, y - 4);
+        m_tri(x - 8, y + 4, x + 5.5f, y - 4, x - 5.5f, y - 4);
+        paint(metal, 1, 1);
+        m_clear();
+        m_rrect(x - 5, y - 4, 10, 2, 0.5f);
+        paint(ColorBrightness(metal, 0.25f), 0, 0);
+        dot((int)x - 2, (int)y + 1, rgb(140, 150, 166));
+        dot((int)x + 1, (int)y + 1, rgb(140, 150, 166));
+    }
+}
+
 static const struct { const char *file; void (*draw)(void); } ICONS[] = {
     { "grain", grain }, { "cane_sugar", cane_sugar }, { "cinnamon", cinnamon }, { "saffron", saffron },
     { "frankincense", frankincense }, { "raw_wool", raw_wool }, { "cotton", cotton }, { "timber", timber },
     { "porcelain", porcelain }, { "beeswax_candles", candles }, { "packhorse", packhorse }, { "camel", camel },
+    { "stockfish", stockfish }, { "wax", wax }, { "pitch_and_tar", pitch }, { "beer", beer }, { "flax", flax }, { "tin", tin },
 };
 
 int main(int argc, char **argv)

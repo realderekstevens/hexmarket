@@ -30,6 +30,9 @@ typedef enum GoodId {
     GOOD_TIMBER, GOOD_GLASS, GOOD_PORCELAIN,
     GOOD_PAPER, GOOD_BOOKS, GOOD_CANDLES, GOOD_HERBS,
     GOOD_PACKHORSE, GOOD_CAMEL,
+    /* Added for the Hanse world. New goods go at the end so the numbers of
+     * older ones (and old saves) stay put; each world lists what it has. */
+    GOOD_STOCKFISH, GOOD_WAX, GOOD_PITCH, GOOD_BEER, GOOD_FLAX, GOOD_TIN,
     GOOD_COUNT
 } GoodId;
 

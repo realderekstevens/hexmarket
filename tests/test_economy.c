@@ -590,6 +590,31 @@ int main(int argc, char **argv)
         CHECK(save_read(path, &w, &back) && n->mood == 0 && n->moodDay == -1 && n->reputation == 7, "old save loads with mood 0");
         CHECK(save_peek(path, &w, &peek) && peek.day == 42, "old save peeks");
 
+        /* A save made before the Hanse goods existed (40 goods per record)
+         * still loads; the new goods come back as zero. Written by hand in
+         * the version 3 layout. */
+        {
+            FILE *f = fopen(path, "wb");
+            struct { char magic[4]; uint32_t version, seed; int32_t tiles, npcs, goods; } h =
+                { { 'H', 'X', 'M', 'S' }, 3, w.seed, w.tileCount, w.npcCount, 40 };
+            fwrite(&h, sizeof h, 1, f);
+            int32_t pl[2 + 40] = { 42, p.tile };
+            for (int g = 0; g < 40; g++) pl[2 + g] = p.inv.count[g];
+            fwrite(pl, sizeof pl, 1, f);
+            for (int i = 0; i < w.npcCount; i++) {
+                const Npc *m = &w.npcs[i];
+                int32_t rec[4 + 40] = { i == 5 ? 9 : m->reputation, m->stockDay, m->mood, m->moodDay };
+                for (int g = 0; g < 40; g++) rec[4 + g] = m->stock.count[g];
+                fwrite(rec, sizeof rec, 1, f);
+            }
+            fclose(f);
+            Inventory before = n->stock;
+            back.inv.count[GOOD_TIN] = 5;
+            CHECK(save_read(path, &w, &back) && back.inv.count[GOOD_SILK] == 3 && back.inv.count[GOOD_TIN] == 0 && n->reputation == 9 &&
+                  memcmp(&n->stock, &before, sizeof before) == 0, "40-good save loads, new goods zero");
+            n->reputation = 7;
+        }
+
         /* A save from a different world is refused and changes nothing. */
         World other = w;
         other.seed = w.seed + 1;
@@ -631,6 +656,28 @@ int main(int argc, char **argv)
             route_free(&r7);
         }
         world_free(&w7);
+    }
+
+    /* Goods per world: Earth has none of the Hanse goods, so its traders
+     * never stock, buy or ask for them. */
+    {
+        static const int HANSE_GOODS[] = { GOOD_STOCKFISH, GOOD_WAX, GOOD_PITCH, GOOD_BEER, GOOD_FLAX, GOOD_TIN };
+        CHECK(GOOD_COUNT == 46 && GOOD_CAMEL == 39, "Hanse goods appended after the old 40");
+        int seen = 0, buys = 0;
+        for (int k = 0; k < 6; k++) {
+            int g = HANSE_GOODS[k];
+            CHECK(!world_has_good(&w, g) && world_good_origin(&w, g) == NO_REALM, "%s not in Earth", GOODS[g].name);
+            CHECK(GOODS[g].value > 0 && GOODS[g].weight > 0 && GOODS[g].tags, "%s defined", GOODS[g].name);
+        }
+        for (int i = 0; i < w.npcCount; i++)
+            for (int day = 100; day < 400; day += 37) {
+                Npc *n = &w.npcs[i];
+                n->stockDay = -1;
+                npc_restock(&w, n, day);
+                for (int k = 0; k < 6; k++) { seen += n->stock.count[HANSE_GOODS[k]]; buys += npc_will_buy(&w, n, HANSE_GOODS[k]); }
+            }
+        CHECK(seen == 0 && buys == 0, "Earth traders never stock (%d) or buy (%d) Hanse goods", seen, buys);
+        CHECK(world_has_good(&w, GOOD_SALT_FISH) && world_good_origin(&w, GOOD_SALT_FISH) == R_HRE, "Earth goods unchanged");
     }
 
     /* Hanse map: an implicit level 9 grid with the region box stored as tiles. */

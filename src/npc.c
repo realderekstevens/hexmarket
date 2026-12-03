@@ -158,6 +158,7 @@ int npc_bias(const struct World *w, const Npc *n, int good)
 
 bool npc_will_buy(const struct World *w, const Npc *n, int good)
 {
+    if (!world_has_good(w, good)) return false;
     if (n->lawful && law_is_contraband(w, n->realm, good)) return false;
     return !good_is_coin(good) && npc_bias(w, n, good) > -50;
 }
@@ -299,7 +300,7 @@ static int pick_good_with_tag(const struct World *w, Rng *r, int tag, int realm)
     float weights[GOOD_COUNT], sum = 0;
     for (int g = COIN_COUNT; g < GOOD_COUNT; g++) {
         weights[g] = 0;
-        if (!good_has_tag(g, (Tag)tag)) continue;
+        if (!good_has_tag(g, (Tag)tag) || !world_has_good(w, g)) continue;
         if (tag != TAG_ANIMAL && good_has_tag(g, TAG_ANIMAL)) continue;
         int origin = world_good_origin(w, g);
         float wgt = origin == realm ? 5.0f : (origin == NO_REALM ? 3.0f : 1.0f);
@@ -470,6 +471,7 @@ void npc_restock(const struct World *w, Npc *n, int day)
             const StockRule *rule = &p->rules[i];
             bool coin = rule->good >= 0 && good_is_coin(rule->good);
             if (coin != (pass == 1)) continue;
+            if (rule->good >= 0 && !world_has_good(w, rule->good)) continue;
 
             /* Liked categories are stocked more heavily. */
             int bias = rule->good >= 0 ? npc_bias(w, n, rule->good) : tag_bias(w, n, rule->tag);

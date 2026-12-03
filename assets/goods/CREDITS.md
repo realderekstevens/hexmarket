@@ -7,7 +7,8 @@ Copper pennies, salt, Flemish cloth, silk, iron bars and copper ingots are
 recoloured. `tools/import_goods_icons.sh` rebuilds the set from the source.
 
 Grain, cane sugar, cinnamon, saffron, frankincense, raw wool, cotton, timber,
-porcelain, beeswax candles, packhorse and camel are drawn in the same style by
+porcelain, beeswax candles, packhorse, camel, and the Hanse goods (stockfish,
+wax, pitch and tar, beer, flax, tin) are drawn in the same style by
 `tools/draw_goods_icons.c` (this project's own art; rebuild with
 `build/draw_goods_icons assets/goods`).
 

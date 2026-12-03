@@ -138,5 +138,11 @@ const WorldDef WORLD_EARTH_1300 = {
         [GOOD_HERBS] = NO_REALM,
         [GOOD_PACKHORSE] = NO_REALM,
         [GOOD_CAMEL] = R_MAMLUK,
+        [GOOD_STOCKFISH] = NOT_IN_WORLD,
+        [GOOD_WAX] = NOT_IN_WORLD,
+        [GOOD_PITCH] = NOT_IN_WORLD,
+        [GOOD_BEER] = NOT_IN_WORLD,
+        [GOOD_FLAX] = NOT_IN_WORLD,
+        [GOOD_TIN] = NOT_IN_WORLD,
     },
 };

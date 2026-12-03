@@ -132,17 +132,39 @@ bool save_write_version(const char *path, const World *w, const Player *p, int v
     return rename(tmp, path) == 0;
 }
 
-/* Opens a save for this world in a version we can read (2 or 3). */
-static FILE *open_checked(const char *path, const World *w, int *version)
+/* Opens a save for this world in a version we can read (2 or 3). Saves made
+ * before goods were added hold fewer goods (the header says how many); goods
+ * are only ever added at the end, so the missing ones are simply zero. */
+static FILE *open_checked(const char *path, const World *w, int *version, int *goods)
 {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
     SaveHeader h, want = header_for(w, SAVE_VERSION);
-    if (fread(&h, sizeof h, 1, f) != 1 || (h.version != 2 && h.version != SAVE_VERSION)) { fclose(f); return NULL; }
+    if (fread(&h, sizeof h, 1, f) != 1 || (h.version != 2 && h.version != SAVE_VERSION) ||
+        h.goodCount < 1 || h.goodCount > GOOD_COUNT) { fclose(f); return NULL; }
     want.version = h.version;
+    want.goodCount = h.goodCount;
     if (memcmp(&h, &want, sizeof h) != 0) { fclose(f); return NULL; }
     if (version) *version = (int)h.version;
+    *goods = h.goodCount;
     return f;
+}
+
+/* Reads `fields` int32 fields, then `goods` counts (the rest zeroed). */
+static bool read_record(FILE *f, int32_t *fields, int nfields, int32_t *count, int goods)
+{
+    memset(count, 0, sizeof(int32_t) * GOOD_COUNT);
+    return fread(fields, sizeof(int32_t), (size_t)nfields, f) == (size_t)nfields &&
+           fread(count, sizeof(int32_t), (size_t)goods, f) == (size_t)goods;
+}
+
+static bool read_player(FILE *f, int goods, SavedPlayer *sp)
+{
+    int32_t fields[2];
+    if (!read_record(f, fields, 2, sp->count, goods)) return false;
+    sp->day = fields[0];
+    sp->tile = fields[1];
+    return true;
 }
 
 static bool valid_player(const World *w, const SavedPlayer *sp)
@@ -154,10 +176,11 @@ static bool valid_player(const World *w, const SavedPlayer *sp)
 
 bool save_peek(const char *path, const World *w, Player *p)
 {
-    FILE *f = open_checked(path, w, NULL);
+    int goods = 0;
+    FILE *f = open_checked(path, w, NULL, &goods);
     if (!f) return false;
     SavedPlayer sp;
-    bool ok = fread(&sp, sizeof sp, 1, f) == 1 && valid_player(w, &sp);
+    bool ok = read_player(f, goods, &sp) && valid_player(w, &sp);
     fclose(f);
     if (!ok) return false;
     p->day = sp.day;
@@ -168,21 +191,19 @@ bool save_peek(const char *path, const World *w, Player *p)
 
 bool save_read(const char *path, World *w, Player *p)
 {
-    int version = 0;
-    FILE *f = open_checked(path, w, &version);
+    int version = 0, goods = 0;
+    FILE *f = open_checked(path, w, &version, &goods);
     if (!f) return false;
     SavedPlayer sp;
     SavedNpc *sn = calloc(w->npcCount ? w->npcCount : 1, sizeof(SavedNpc));
-    bool ok = fread(&sp, sizeof sp, 1, f) == 1 && valid_player(w, &sp);
+    bool ok = read_player(f, goods, &sp) && valid_player(w, &sp);
     for (int i = 0; ok && i < w->npcCount; i++) {
-        if (version == 2) {   /* no mood yet: everyone starts neutral */
-            SavedNpcV2 old;
-            ok = fread(&old, sizeof old, 1, f) == 1;
-            sn[i] = (SavedNpc){ old.reputation, old.stockDay, 0, -1, { 0 } };
-            memcpy(sn[i].count, old.count, sizeof old.count);
-        } else {
-            ok = fread(&sn[i], sizeof sn[i], 1, f) == 1;
-        }
+        int32_t fields[4] = { 0, 0, 0, -1 };   /* v2 has no mood yet: everyone starts neutral */
+        ok = read_record(f, fields, version == 2 ? 2 : 4, sn[i].count, goods);
+        sn[i].reputation = fields[0];
+        sn[i].stockDay = fields[1];
+        sn[i].mood = fields[2];
+        sn[i].moodDay = fields[3];
     }
     fclose(f);
     if (ok) {

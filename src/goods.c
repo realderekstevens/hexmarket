@@ -54,6 +54,15 @@ const Good GOODS[GOOD_COUNT] = {
     [GOOD_CANDLES]    = { "Beeswax candles",     6,  1.0f, T(RELIGIOUS) | T(HOUSEHOLD),      0 },
     [GOOD_HERBS]      = { "Medicinal herbs",    40,  1.0f, T(MEDICINE),     0 },
 
+    /* The Hanse trade: Bergen's dried cod, Novgorod's wax cakes, Baltic
+     * naval stores, Hamburg and Wismar beer, Livonian flax, Cornish tin. */
+    [GOOD_STOCKFISH]  = { "Stockfish",          14,  3.0f, T(FOOD),                       0 },
+    [GOOD_WAX]        = { "Wax",                20,  3.0f, T(RELIGIOUS) | T(HOUSEHOLD),   0 },
+    [GOOD_PITCH]      = { "Pitch and tar",      10, 10.0f, T(TIMBER) | T(HOUSEHOLD),      0 },
+    [GOOD_BEER]       = { "Beer",                8, 12.0f, T(DRINK),                      0 },
+    [GOOD_FLAX]       = { "Flax",               12,  6.0f, T(CLOTH),                      0 },
+    [GOOD_TIN]        = { "Tin",                35,  8.0f, T(METAL),                      0 },
+
     [GOOD_PACKHORSE]  = { "Packhorse",         300,  0.0f, T(ANIMAL),    60, 2 },
     [GOOD_CAMEL]      = { "Camel",             450,  0.0f, T(ANIMAL),    90, 1 },
 };

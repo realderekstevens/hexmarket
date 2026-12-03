@@ -49,6 +49,11 @@ Milestone 1 in progress. Working now:
   public-domain (CC0) icon set, the rest drawn in the same style by
   `tools/draw_goods_icons.c` (see CREDITS.md there). Drop in a PNG to replace
   any of them; a good without a file gets a generated placeholder tile.
+- **Goods per world:** the catalogue holds 46 goods, and each world lists the
+  ones it trades and where they come from. Six were added for the Hanse world
+  (stockfish, wax, pitch and tar, beer, flax, tin); Earth 1300 leaves them out,
+  so its traders never stock, buy or ask for them. Saves made before the six
+  were added still load.
 - **Portraits and mood:** every trader has a pixel art bust, drawn in code to
   match the goods icons (dark outlines, highlights and shading, dithered fur
   and mail). The parts are chosen by their seed: head, skin tone weighted by

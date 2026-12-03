@@ -88,7 +88,7 @@ typedef struct WorldDef {
     const RealmDef *realms; int realmCount;
     const CityDef *cities;  int cityCount;
     const BanDef *bans;     int banCount;
-    int8_t origin[GOOD_COUNT];   /* the realm each good comes from, or NO_REALM */
+    int8_t origin[GOOD_COUNT];   /* the realm each good comes from, NO_REALM, or NOT_IN_WORLD */
 } WorldDef;
 
 extern const WorldDef WORLD_EARTH_1300;     /* world_earth.c */
@@ -158,8 +158,12 @@ Terrain world_terrain_at(Vector3 dir, float cellDeg, uint32_t hash, float *lat, 
 float world_tile_spacing(const World *w);
 void world_free(World *w);
 
+#define NOT_IN_WORLD (-2)       /* WorldDef.origin: nobody trades this good here */
+
 /* The realm a good comes from in this world, or NO_REALM. */
 int world_good_origin(const World *w, int good);
+/* Whether the good is traded in this world at all (always, without a def). */
+bool world_has_good(const World *w, int good);
 
 /* Tile whose centre is closest to the direction of p (any length). */
 int world_tile_nearest(const World *w, Vector3 p);
