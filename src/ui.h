@@ -25,5 +25,7 @@ float ui_splash_skip(float t);
 void ui_draw(App *app);
 /* Screenshot helper: hold a market tile as if dragged (spot is a TradeSpot). */
 void ui_market_fake_drag(App *app, int spot, int good);
+/* Presses Offer in the open market (the button, and screenshots). */
+void ui_market_offer(App *app);
 
 #endif

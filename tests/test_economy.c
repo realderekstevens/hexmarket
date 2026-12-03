@@ -264,6 +264,70 @@ int main(int argc, char **argv)
         CHECK(trade_move(&b, hidden, &stock, &me, GOOD_GROAT, SPOT_YOUR_GOODS, SPOT_YOUR_OFFER, 2) == 2 && b.sell[GOOD_GROAT] == 2, "coins move too");
     }
 
+    /* Making an offer: the coins on the table against their price, through
+     * the haggling rules when it falls short. */
+    {
+        Npc base = *vm;
+        npc_restock(&w, &base, 1);
+        int g = -1;
+        for (int k = COIN_COUNT; k < GOOD_COUNT; k++) if (base.stock.count[k] && npc_sell_price(&w, &base, k) >= 80) { g = k; break; }
+        CHECK(g >= 0, "merchant sells something worth haggling over");
+        base.stock.count[g] = 5;
+        base.haggleLockDay = -1;
+        int price = npc_sell_price(&w, &base, g);
+        Inventory rich = { 0 };
+        rich.count[GOOD_PENNY] = 5000;
+
+        /* No coins: Offer pays their price, settled automatically. */
+        {
+            Npc n = base; Inventory p = rich; Haggle h = { 0 }; Basket b = { 0 };
+            b.buy[g] = 1;
+            CHECK(trade_offer(&w, &n, &p, &b, &h, 1, NULL) == OFFER_ACCEPTED && inv_purse(&p) == 5000 - price, "no coins: pays the price");
+        }
+        /* Even coins: accepted at once. */
+        {
+            Npc n = base; Inventory p = rich; Haggle h = { 0 }; Basket b = { 0 };
+            b.buy[g] = 1;
+            trade_balance(&w, &n, &p, &b);
+            CHECK(trade_offer(&w, &n, &p, &b, &h, 1, NULL) == OFFER_ACCEPTED && p.count[g] == 1, "even offer accepted");
+        }
+        /* A fixed-price trader won't take less, and nothing changes. */
+        {
+            Npc n = base; Inventory p = rich; Haggle h = { 0 }; Basket b = { 0 };
+            n.haggle = 5;
+            b.buy[g] = 1;
+            b.sell[GOOD_PENNY] = price - 10;
+            CHECK(trade_offer(&w, &n, &p, &b, &h, 1, NULL) == OFFER_FIXED && p.count[g] == 0 && b.buy[g] == 1, "fixed price refuses short offer");
+        }
+        /* A haggler counters; matching the counter closes at that price. */
+        {
+            Npc n = base; Inventory p = rich; Haggle h = { 0 }; Basket b = { 0 };
+            n.haggle = 90; n.frugal = 0; n.closeToDeal = 0; n.reachingDeal = 50;
+            b.buy[g] = 1;
+            b.sell[GOOD_PENNY] = price * 85 / 100;
+            OfferResult r = trade_offer(&w, &n, &p, &b, &h, 1, NULL);
+            CHECK(r == OFFER_COUNTER && h.active && h.counter < price && h.counter > price * 85 / 100, "counter between (%d, counter %d)", r, h.counter);
+            int counter = h.counter;
+            CHECK(trade_balance_to(&w, &n, &p, &b, counter), "balance to their counter");
+            CHECK(trade_offer(&w, &n, &p, &b, &h, 1, NULL) == OFFER_ACCEPTED && p.count[g] == 1 && inv_purse(&p) == 5000 - counter,
+                  "deal closes at the counter (%d paid, counter %d)", 5000 - inv_purse(&p), counter);
+            CHECK(n.reputation == base.reputation + 1, "haggled deal still earns reputation");
+        }
+        /* Lowballing until they walk away locks haggling for the day. */
+        {
+            Npc n = base; Inventory p = rich; Haggle h = { 0 }; Basket b = { 0 };
+            n.haggle = 30; n.frugal = 100;
+            b.buy[g] = 1;
+            b.sell[GOOD_PENNY] = price / 3;
+            OfferResult r = OFFER_COUNTER;
+            for (int i = 0; i < 6 && r != OFFER_WALK_AWAY; i++) r = trade_offer(&w, &n, &p, &b, &h, 7, NULL);
+            CHECK(r == OFFER_WALK_AWAY && n.haggleLockDay == 7, "walks away after lowballs");
+            CHECK(trade_offer(&w, &n, &p, &b, &h, 7, NULL) == OFFER_TIRED, "no more haggling today");
+            trade_balance(&w, &n, &p, &b);
+            CHECK(trade_offer(&w, &n, &p, &b, &h, 7, NULL) == OFFER_ACCEPTED, "but the full price still buys");
+        }
+    }
+
     /* Every city can reach every other city from Constantinople over land or coast. */
     {
         int from = -1;

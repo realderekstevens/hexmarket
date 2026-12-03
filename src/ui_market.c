@@ -45,9 +45,24 @@ static void total_row(const char *label, Clay_String value, Color col, int size)
     }
 }
 
-static Clay_String fmt_balance(int v)
+/* An amount as coins a trader would name: "2 groats and 3 pennies". */
+static const char *fmt_coins(int d, char *buf, int len)
 {
-    return v >= 0 ? ui_fmt("pay %s", ui_thousands(v, " d").chars) : ui_fmt("receive %s", ui_thousands(-v, " d").chars);
+    static const char *ONE[COIN_COUNT] = { "penny", "groat", "ducat" }, *MANY[COIN_COUNT] = { "pennies", "groats", "ducats" };
+    int parts[COIN_COUNT] = { d % 10, (d % 100) / 10, d / 100 };
+    char *p = buf;
+    int left = len, named = 0, total = (parts[0] > 0) + (parts[1] > 0) + (parts[2] > 0);
+    buf[0] = 0;
+    for (int c = COIN_COUNT - 1; c >= 0; c--) {
+        if (!parts[c]) continue;
+        named++;
+        const char *sep = named == 1 ? "" : (named == total ? " and " : ", ");
+        int k = snprintf(p, left, "%s%d %s", sep, parts[c], parts[c] == 1 ? ONE[c] : MANY[c]);
+        if (k < 0 || k >= left) break;
+        p += k;
+        left -= k;
+    }
+    return buf;
 }
 
 /* Selling banned goods to a snitch brings the guards. */
@@ -69,88 +84,63 @@ static void snitch_check(App *app, Npc *n, const Basket *sold)
     app_log(app, "%s", app->market.status);
 }
 
-static void finish_deal(App *app, Npc *n, int net, bool haggled)
+/* After a deal went through: the log line, the snitch, the save. */
+static void deal_done(App *app, Npc *n, const Basket *before, int paid, bool haggled)
 {
-    Basket before = app->market.basket;
-    DealQuote q;
-    bool coins = trade_quote(&app->world, n, &app->player.inv, &before).hasCoins;
-    if (coins) {   /* the coins in the offers are the payment */
-        if (!trade_execute(&app->world, n, &app->player.inv, &app->market.basket, &q)) return;
-        net = q.coinsIn - q.coinsOut;
-    } else if (!trade_execute_at(&app->world, n, &app->player.inv, &app->market.basket, net, &q)) return;
     int items = 0;
-    for (int g = COIN_COUNT; g < GOOD_COUNT; g++) items += before.buy[g] + before.sell[g];
+    for (int g = COIN_COUNT; g < GOOD_COUNT; g++) items += before->buy[g] + before->sell[g];
     const char *how = haggled ? " after haggling" : "";
-    if (net > 0) snprintf(app->market.status, sizeof app->market.status, "Deal%s! You paid %s %d d for %d item(s).", how, n->name, net, items);
-    else if (net < 0) snprintf(app->market.status, sizeof app->market.status, "Deal%s! %s paid you %d d for %d item(s).", how, n->name, -net, items);
+    if (paid > 0) snprintf(app->market.status, sizeof app->market.status, "Deal%s! You paid %s %d d for %d item(s).", how, n->name, paid, items);
+    else if (paid < 0) snprintf(app->market.status, sizeof app->market.status, "Deal%s! %s paid you %d d for %d item(s).", how, n->name, -paid, items);
     else snprintf(app->market.status, sizeof app->market.status, "Deal! An even swap with %s.", n->name);
     app_log(app, "%s", app->market.status);
-    snitch_check(app, n, &before);
+    snitch_check(app, n, before);
     app_save(app);
 }
 
-static void haggle_section(App *app, Npc *n, const DealQuote *q, int price)
+/* Pressing Offer: trade_offer decides, the trader answers in the speech box. */
+void ui_market_offer(App *app)
 {
     Market *m = &app->market;
-    Haggle *h = &m->haggle;
-    static bool doStart, doPush, doEase, doOffer;
-    int step = q->buyTotal + q->sellTotal;
-    step = step * 3 / 100 > 1 ? step * 3 / 100 : 1;
-
-    if (doStart) {
-        doStart = false;
-        haggle_begin(h, n, q->net, q->buyTotal + q->sellTotal);
-        m->offer = q->net - step;
-        m->npcLine[0] = 0;
+    if (m->npc < 0) return;
+    Npc *n = &app->world.npcs[m->npc];
+    Basket before = m->basket;
+    bool wasHaggling = m->haggle.active;
+    int purse = inv_purse(&app->player.inv);
+    DealQuote q;
+    OfferResult r = trade_offer(&app->world, n, &app->player.inv, &m->basket, &m->haggle, app->player.day, &q);
+    int offer = q.hasCoins ? q.coinsIn - q.coinsOut : q.net;
+    int price = m->haggle.active ? m->haggle.counter : q.net;
+    char coins[96];
+    fmt_coins(price - offer > 0 ? price - offer : 0, coins, sizeof coins);
+    bool buying = q.net >= 0;
+    switch (r) {
+    case OFFER_ACCEPTED:
+        snprintf(m->npcLine, sizeof m->npcLine, wasHaggling || m->haggle.last == HAGGLE_ACCEPT ? "\"Done. Shake on it.\"" : "\"A pleasure doing business.\"");
+        deal_done(app, n, &before, purse - inv_purse(&app->player.inv), wasHaggling || m->haggle.last == HAGGLE_ACCEPT);
+        memset(&m->haggle, 0, sizeof m->haggle);
+        break;
+    case OFFER_COUNTER:
+        if (buying) snprintf(m->npcLine, sizeof m->npcLine, "\"Hm. Add %s and it's yours.\"", coins);
+        else snprintf(m->npcLine, sizeof m->npcLine, "\"Hm. Ask %s less and we have a deal.\"", coins);
+        break;
+    case OFFER_INSULTED:
+        snprintf(m->npcLine, sizeof m->npcLine, "\"You insult me! %s more, and that's generous.\"", coins);
+        if (m->npcLine[1] >= 'a' && m->npcLine[1] <= 'z') m->npcLine[1] -= 32;
+        break;
+    case OFFER_WALK_AWAY:
+        snprintf(m->npcLine, sizeof m->npcLine, "\"Enough! My price stands. Come back tomorrow if you want to haggle.\"");
+        app_log(app, "%s is tired of haggling with you today.", n->name);
+        break;
+    case OFFER_FIXED:
+        snprintf(m->npcLine, sizeof m->npcLine, "\"My prices are fixed, friend. You're %s short.\"", coins);
+        break;
+    case OFFER_TIRED:
+        snprintf(m->npcLine, sizeof m->npcLine, "\"I've haggled enough with you today. You're %s short.\"", coins);
+        break;
+    default:
+        break;
     }
-    if (doPush) { doPush = false; m->offer -= step; }
-    if (doEase) { doEase = false; m->offer += (step + 1) / 2; if (m->offer > h->counter) m->offer = h->counter; }
-    if (doOffer) {
-        doOffer = false;
-        HaggleOutcome o = haggle_offer(h, n, m->offer);
-        switch (o) {
-        case HAGGLE_COUNTER:
-            snprintf(m->npcLine, sizeof m->npcLine, "\"Hm. I could %s.\"", h->counter >= 0 ? "let it go for that" : "manage that");
-            break;
-        case HAGGLE_INSULTED:
-            snprintf(m->npcLine, sizeof m->npcLine, "\"You insult me! But fine, a little less.\"");
-            break;
-        case HAGGLE_ACCEPT:
-            snprintf(m->npcLine, sizeof m->npcLine, "\"Done. Shake on it.\"");
-            finish_deal(app, n, h->agreed, true);
-            return;
-        case HAGGLE_WALK_AWAY:
-            snprintf(m->npcLine, sizeof m->npcLine, "\"Enough! My price stands. Come back tomorrow if you want to haggle.\"");
-            n->haggleLockDay = app->player.day;
-            app_log(app, "%s is tired of haggling with you today.", n->name);
-            break;
-        default: break;
-        }
-    }
-
-    ui_divider();
-    CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
-        ui_section_title("HAGGLE");
-        ui_spacer();
-        if (h->active) {
-            CLAY_TEXT(ui_fmt("patience %d", h->patience), ui_text(FONT_MEDIUM, 14, h->patience <= 1 ? BAD_BADGE : dim(NORD4, 170)));
-        }
-    }
-    if (!haggle_willing(n)) {
-        CLAY_TEXT(ui_fmt("%s keeps fixed prices.", n->name), ui_text(FONT_REGULAR, 15, dim(NORD4, 160)));
-    } else if (n->haggleLockDay == app->player.day) {
-        CLAY_TEXT(ui_fmt("%s won't haggle again today.", n->name), ui_text(FONT_MEDIUM, 15, BAD_BADGE));
-    } else if (!h->active) {
-        ui_control("HaggleStart", 0, CTRL_BUTTON, "Haggle", &doStart, 0, 42, q->empty || !q->available || q->refused);
-    } else {
-        total_row("Your offer", fmt_balance(m->offer), NORD8, 17);
-        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 8 } }) {
-            ui_control("HagglePush", 0, CTRL_BUTTON, "Push harder", &doPush, 0, 40, false);
-            ui_control("HaggleEase", 0, CTRL_BUTTON, "Ease off", &doEase, 0, 40, m->offer >= h->counter);
-        }
-        ui_control("HaggleOffer", 0, CTRL_BUTTON, "Make the offer", &doOffer, 0, 42, false);
-    }
-    (void)price;   /* the trader's words show in the speech box */
 }
 
 /* ------------------------------------------------------------ goods tiles */
@@ -429,8 +419,11 @@ static Deal deal_state(App *app, Npc *n)
 {
     Market *m = &app->market;
     Deal d = { 0 };
-    /* Haggling is about this basket with this trader; any change resets it. */
-    uint32_t sig = trade_basket_sig(&m->basket);
+    /* Haggling is about these goods with this trader; changing the goods
+     * resets it, changing the coins (your offer) doesn't. */
+    Basket goods = m->basket;
+    for (int c = 0; c < COIN_COUNT; c++) goods.buy[c] = goods.sell[c] = 0;
+    uint32_t sig = trade_basket_sig(&goods);
     if (sig != m->basketSig || m->haggleNpc != m->npc) {
         bool wasActive = m->haggle.active;
         memset(&m->haggle, 0, sizeof(m->haggle));
@@ -444,8 +437,8 @@ static Deal deal_state(App *app, Npc *n)
     d.canPay = d.price <= 0 || inv_purse(&app->player.inv) >= d.price;
     d.npcCanPay = d.price >= 0 || inv_purse(&n->stock) >= -d.price;
     d.ok = !d.q.empty && d.q.available && !d.q.refused && d.q.fits && d.canPay && d.npcCanPay;
-    if (d.q.hasCoins) {
-        d.ok = d.q.ok;
+    if (d.q.hasCoins) {   /* short offers are allowed: that's haggling */
+        d.ok = !d.q.empty && d.q.available && !d.q.refused && d.q.fits;
         if (d.q.empty) d.problem = "Add some goods: coins alone aren't a deal.";
         else if (d.q.refused) d.problem = "They refuse goods they dislike.";
         else if (!d.q.available) d.problem = "You can't offer more than you have.";
@@ -546,13 +539,13 @@ static void middle_column(App *app, Npc *n, Deal *d)
     if (doClear) { doClear = false; memset(&m->basket, 0, sizeof(m->basket)); m->status[0] = 0; m->npcLine[0] = 0; }
     if (doBalance) {
         doBalance = false;
-        if (!trade_balance(w, n, &app->player.inv, &m->basket))
+        if (!trade_balance_to(w, n, &app->player.inv, &m->basket, d->price))
             snprintf(m->status, sizeof m->status, "The coins on hand can't even this out (yours for paying, theirs for change).");
         *d = deal_state(app, n);
     }
     if (doDeal) {
         doDeal = false;
-        if (d->ok) finish_deal(app, n, d->price, d->haggling);
+        if (d->ok) ui_market_offer(app);
         *d = deal_state(app, n);
     }
 
@@ -596,7 +589,13 @@ static void middle_column(App *app, Npc *n, Deal *d)
             if (d->q.hasCoins && !d->q.empty) {
                 total_row("Their side", ui_thousands(d->q.buyTotal + d->q.coinsOut, " d"), NORD6, 16);
                 total_row("Your side", ui_thousands(d->q.sellTotal + d->q.coinsIn, " d"), NORD6, 16);
-                if (d->q.gap > 0) total_row("You're short", ui_thousands(d->q.gap, " d"), BAD_BADGE, 20);
+                if (d->haggling) {
+                    int offer = d->q.coinsIn - d->q.coinsOut;
+                    total_row(d->price >= 0 ? "Their price now" : "They'd pay now", ui_thousands(d->price >= 0 ? d->price : -d->price, " d"), NORD8, 16);
+                    int shortBy = d->price - offer;
+                    if (shortBy > 0) total_row("Still apart by", ui_thousands(shortBy, " d"), NORD13, 20);
+                    else total_row("That covers it", CLAY_STRING("Offer!"), GOOD_BADGE, 20);
+                } else if (d->q.gap > 0) total_row("You're short", ui_thousands(d->q.gap, " d"), NORD13, 20);
                 else if (d->q.gap < 0) total_row("You're paying extra", ui_thousands(-d->q.gap, " d"), NORD13, 20);
                 else total_row("An even deal", CLAY_STRING("0 d"), GOOD_BADGE, 20);
                 if (d->problem) CLAY_TEXT(ui_str(d->problem), ui_text(FONT_MEDIUM, 15, BAD_BADGE));
@@ -612,11 +611,17 @@ static void middle_column(App *app, Npc *n, Deal *d)
             }
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10 } }) {
                 ui_control("DealClear", 0, CTRL_BUTTON, "Nevermind", &doClear, 140, 48, d->q.empty && !d->q.hasCoins);
-                ui_control("DealBalance", 0, CTRL_BUTTON, "Balance", &doBalance, 120, 48, d->q.empty || d->haggling);
-                ui_control("DealGo", 0, CTRL_BUTTON, d->haggling ? "Accept their price" : "Offer", &doDeal, 0, 48, !d->ok);
+                ui_control("DealBalance", 0, CTRL_BUTTON, "Balance", &doBalance, 120, 48, d->q.empty);
+                ui_control("DealGo", 0, CTRL_BUTTON, "Offer", &doDeal, 0, 48, !d->ok);
             }
-            if (d->q.hasCoins && !d->q.empty) hint("Haggling works on the goods alone: take the coins out to haggle.");
-            else if (!d->q.empty) haggle_section(app, n, &d->q, d->price);
+            if (!d->q.empty) {
+                if (d->haggling)
+                    CLAY_TEXT(ui_fmt("Patience: %d more offer%s. Balance meets their price.", m->haggle.patience,
+                                     m->haggle.patience == 1 ? "" : "s"), ui_text_wrap(FONT_REGULAR, 14, m->haggle.patience <= 1 ? BAD_BADGE : dim(NORD4, 150)));
+                else if (!d->q.hasCoins)
+                    hint(haggle_willing(n) ? "Offer pays their price. To haggle, press Balance, take some coins out, then Offer."
+                                           : "Offer pays their price. This trader keeps fixed prices.");
+            }
         }
     }
 }

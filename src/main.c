@@ -550,17 +550,18 @@ int main(void)
             trade_balance(&app.world, n, &app.player.inv, &app.market.basket);
             if (!strcmp(getenv("HEXMARKET_BALANCE"), "short")) app.market.basket.buy[GOOD_PENNY]++;   /* ask a penny too many */
         }
-        if (getenv("HEXMARKET_HAGGLE")) {   /* also open a haggle and make one offer */
+        if (getenv("HEXMARKET_HAGGLE")) {   /* also offer 85% of the price in coins, once */
             app.market.basket.sell[GOOD_RAW_WOOL] = 0;
             for (int g = GOOD_COUNT - 1; g >= COIN_COUNT; g--)
                 if (n->stock.count[g] && GOODS[g].value >= 40) { memset(&app.market.basket, 0, sizeof(Basket)); app.market.basket.buy[g] = 1; break; }
             DealQuote q = trade_quote(&app.world, n, &app.player.inv, &app.market.basket);
-            app.market.basketSig = trade_basket_sig(&app.market.basket);
+            trade_balance_to(&app.world, n, &app.player.inv, &app.market.basket, q.net * 85 / 100);
+            /* Match the goods-only signature the market keys haggles on, so it isn't reset on the first frame. */
+            Basket goods = app.market.basket;
+            for (int c = 0; c < COIN_COUNT; c++) goods.buy[c] = goods.sell[c] = 0;
+            app.market.basketSig = trade_basket_sig(&goods);
             app.market.haggleNpc = app.market.npc;
-            haggle_begin(&app.market.haggle, n, q.net, q.buyTotal + q.sellTotal);
-            app.market.offer = q.net * 85 / 100;
-            haggle_offer(&app.market.haggle, n, app.market.offer);
-            snprintf(app.market.npcLine, sizeof app.market.npcLine, "\"Hm. I could let it go for that.\"");
+            ui_market_offer(&app);
         }
     }
     /* HEXMARKET_TRAVEL=1 sets out towards the selected tile straight away. */

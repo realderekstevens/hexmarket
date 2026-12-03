@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include "goods.h"
 #include "npc.h"
+#include "haggle.h"
 
 struct World;
 
@@ -48,6 +49,28 @@ bool trade_execute(const struct World *w, Npc *n, Inventory *player, Basket *b, 
  * from the other side if they overshoot. Returns false, with no coins in the
  * basket, if the coins on hand can't do it. */
 bool trade_balance(const struct World *w, const Npc *n, const Inventory *player, Basket *b);
+/* Same, but even at `net` (> 0 you pay) instead of the quoted price, e.g. a
+ * haggled counter-offer. */
+bool trade_balance_to(const struct World *w, const Npc *n, const Inventory *player, Basket *b, int net);
+
+/* What happens when you press Offer. */
+typedef enum OfferResult {
+    OFFER_ACCEPTED,     /* the deal is done */
+    OFFER_COUNTER,      /* short: they come down a bit (h->counter) */
+    OFFER_INSULTED,     /* far too short: they come down less, patience drops faster */
+    OFFER_WALK_AWAY,    /* out of patience: no more haggling with them today */
+    OFFER_FIXED,        /* short, and they never haggle */
+    OFFER_TIRED,        /* short, and they've already walked away today */
+    OFFER_INVALID       /* nothing to trade, refused goods, too heavy, coins you lack */
+} OfferResult;
+
+/* Puts the offer on the table to them. With no coins in the basket you offer
+ * their current price, settled automatically. With coins, the coins are your
+ * offer: if they cover the price (their counter while haggling) the deal is
+ * done; if not, haggle_offer decides, beginning a haggle over these goods if
+ * none is running. On acceptance the goods and coins move and the basket
+ * empties. */
+OfferResult trade_offer(const struct World *w, Npc *n, Inventory *player, Basket *b, Haggle *h, int day, DealQuote *out);
 
 /* The places a good can sit on the trading screen. */
 typedef enum TradeSpot { SPOT_THEIR_GOODS, SPOT_THEIR_OFFER, SPOT_YOUR_GOODS, SPOT_YOUR_OFFER, SPOT_CONCEALED, SPOT_COUNT } TradeSpot;

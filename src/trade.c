@@ -88,10 +88,13 @@ DealQuote trade_quote(const struct World *w, const Npc *n, const Inventory *play
     return q;
 }
 
-bool trade_execute(const struct World *w, Npc *n, Inventory *player, Basket *b, DealQuote *out)
+/* Coins as placed; the deal goes through if it is short by at most
+ * allowedGap (0 at their price, more after a haggle). */
+static bool execute_coins(const struct World *w, Npc *n, Inventory *player, Basket *b, int allowedGap, DealQuote *out)
 {
     DealQuote q = trade_quote(w, n, player, b);
-    if (!q.hasCoins) return trade_execute_at(w, n, player, b, q.net, out);
+    q.playerCanPay = q.gap <= allowedGap;
+    q.ok = !q.empty && q.available && !q.refused && q.playerCanPay && q.fits;
     if (out) *out = q;
     if (!q.ok) return false;
     for (int g = 0; g < GOOD_COUNT; g++) {   /* goods and coins exactly as placed */
@@ -102,6 +105,42 @@ bool trade_execute(const struct World *w, Npc *n, Inventory *player, Basket *b, 
     if (q.buyTotal + q.sellTotal >= TRADE_REP_MIN_VALUE) n->reputation++;
     memset(b, 0, sizeof(*b));
     return true;
+}
+
+bool trade_execute(const struct World *w, Npc *n, Inventory *player, Basket *b, DealQuote *out)
+{
+    DealQuote q = trade_quote(w, n, player, b);
+    if (!q.hasCoins) return trade_execute_at(w, n, player, b, q.net, out);
+    return execute_coins(w, n, player, b, 0, out);
+}
+
+OfferResult trade_offer(const struct World *w, Npc *n, Inventory *player, Basket *b, Haggle *h, int day, DealQuote *out)
+{
+    DealQuote q = trade_quote(w, n, player, b);
+    if (out) *out = q;
+    if (q.empty || !q.available || q.refused || !q.fits) return OFFER_INVALID;
+    int price = h->active ? h->counter : q.net;
+    int offer = q.hasCoins ? q.coinsIn - q.coinsOut : price;
+
+    if (offer >= price) {   /* covers their price */
+        bool done = q.hasCoins ? execute_coins(w, n, player, b, q.net - price, out) : trade_execute_at(w, n, player, b, price, out);
+        if (!done) return OFFER_INVALID;
+        h->active = false;
+        return OFFER_ACCEPTED;
+    }
+    if (!haggle_willing(n)) return OFFER_FIXED;
+    if (n->haggleLockDay == day) return OFFER_TIRED;
+    if (!h->active) haggle_begin(h, n, q.net, q.buyTotal + q.sellTotal);
+    switch (haggle_offer(h, n, offer)) {
+    case HAGGLE_ACCEPT:
+        if (!execute_coins(w, n, player, b, q.net - h->agreed, out)) return OFFER_INVALID;
+        return OFFER_ACCEPTED;
+    case HAGGLE_INSULTED: return OFFER_INSULTED;
+    case HAGGLE_WALK_AWAY:
+        n->haggleLockDay = day;
+        return OFFER_WALK_AWAY;
+    default: return OFFER_COUNTER;
+    }
 }
 
 /* Pays exactly `amount` from coins[] (1, 10, 100 d) using the largest coins
@@ -119,11 +158,18 @@ static bool pay_exact(const int *have, int amount, int *out)
 
 bool trade_balance(const struct World *w, const Npc *n, const Inventory *player, Basket *b)
 {
+    Basket goods = *b;
+    for (int g = 0; g < COIN_COUNT; g++) goods.buy[g] = goods.sell[g] = 0;
+    return trade_balance_to(w, n, player, b, trade_quote(w, n, player, &goods).net);
+}
+
+bool trade_balance_to(const struct World *w, const Npc *n, const Inventory *player, Basket *b, int net)
+{
+    (void)w;
     for (int g = 0; g < COIN_COUNT; g++) b->buy[g] = b->sell[g] = 0;
-    DealQuote q = trade_quote(w, n, player, b);
-    if (q.net == 0) return true;
-    bool playerPays = q.net > 0;
-    int amount = playerPays ? q.net : -q.net;
+    if (net == 0) return true;
+    bool playerPays = net > 0;
+    int amount = playerPays ? net : -net;
     const int *payer = playerPays ? player->count : n->stock.count;
     const int *payee = playerPays ? n->stock.count : player->count;
 
