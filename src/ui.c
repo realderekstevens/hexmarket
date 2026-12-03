@@ -1,6 +1,7 @@
 /* ui.c - Nord-themed HUD: Clay layout + renderer, raygui controls. */
 #include "ui.h"
 #include "ui_internal.h"
+#include "icons.h"
 
 #include "raygui.h"
 #include "raymath.h"
@@ -127,6 +128,23 @@ static Font load_font(const char *file)
     return f;
 }
 
+UiImage ui_image(Texture2D tex)
+{
+    return (UiImage){ tex, (Rectangle){ 0, 0, (float)tex.width, (float)tex.height } };
+}
+
+Texture2D ui_load_texture(const char *file)
+{
+    char path[1024];
+    snprintf(path, sizeof(path), "%sassets/%s", GetApplicationDirectory(), file);
+    if (!FileExists(path)) snprintf(path, sizeof(path), "%s/%s", ASSETS_DIR, file);
+    if (!FileExists(path)) return (Texture2D){ 0 };
+    Texture2D t = LoadTexture(path);
+    GenTextureMipmaps(&t);
+    SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);
+    return t;
+}
+
 /* ------------------------------------------------------------- raygui */
 
 static int hexc(Color c) { return ColorToInt(c); }
@@ -227,6 +245,14 @@ void ui_render_commands(Clay_RenderCommandArray cmds, float s)
             tmp[n] = 0;
             float fs = d->fontSize * UI_TEXT_SCALE * s;
             DrawTextEx(ui_fonts[d->fontId], tmp, (Vector2){ r.x, roundf(r.y + fs * 0.1f) }, fs, d->letterSpacing * s, to_color(d->textColor));
+        } break;
+        case CLAY_RENDER_COMMAND_TYPE_IMAGE: {
+            Clay_ImageRenderData *d = &cmd->renderData.image;
+            const UiImage *img = d->imageData;
+            if (!img || !img->tex.id) break;
+            Clay_Color t = d->backgroundColor;
+            Color tint = (t.r || t.g || t.b || t.a) ? to_color(t) : WHITE;
+            DrawTexturePro(img->tex, img->src, r, (Vector2){ 0, 0 }, 0, tint);
         } break;
         case CLAY_RENDER_COMMAND_TYPE_SCISSOR_START:
             BeginScissorMode((int)r.x, (int)r.y, (int)r.width, (int)r.height);
@@ -563,10 +589,12 @@ void ui_init(App *app)
     Clay_Arena arena = Clay_CreateArenaWithCapacityAndMemory(mem, g_clayMemory);
     Clay_Initialize(arena, (Clay_Dimensions){ UI_REF_WIDTH, UI_REF_HEIGHT }, (Clay_ErrorHandler){ clay_error, NULL });
     Clay_SetMeasureTextFunction(measure_text, NULL);
+    icons_init();
 }
 
 void ui_shutdown(void)
 {
+    icons_shutdown();
     for (int i = 0; i < FONT_COUNT; i++) UnloadFont(ui_fonts[i]);
     free(g_clayMemory);
 }

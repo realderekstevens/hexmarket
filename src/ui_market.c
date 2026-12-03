@@ -1,5 +1,6 @@
 /* ui_market.c - the city market: pick a trader, build a basket, strike a deal. */
 #include "ui_internal.h"
+#include "icons.h"
 #include "npc.h"
 #include "trade.h"
 #include "law.h"
@@ -38,10 +39,12 @@ static int good_row(const char *idName, int g, int qty, Clay_String price, Color
     bool hover = enabled && ui_hovered(id);
     Color bg = inBasket ? dim(NORD10, 70) : (hover ? NORD1 : dim(NORD1, 0));
     CLAY({ .id = id,
-           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(58) }, .padding = { 12, 12, 0, 0 }, .childGap = 10,
+           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(58) }, .padding = { 8, 12, 0, 0 }, .childGap = 10,
                        .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
            .backgroundColor = cc(bg), .cornerRadius = CLAY_CORNER_RADIUS(6),
            .border = { .color = cca(NORD8, inBasket ? 200 : 0), .width = CLAY_BORDER_OUTSIDE(inBasket ? 1 : 0) } }) {
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(42), CLAY_SIZING_FIXED(42) } },
+               .image = { .imageData = (void *)icon_image(g) }, .backgroundColor = enabled ? (Clay_Color){ 0 } : cca(WHITE, 110) }) {}
         /* Name on top; quantity and base value underneath. */
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 1, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
             CLAY({ .layout = { .childGap = 8, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
@@ -176,8 +179,10 @@ static void basket_lines(const char *title, const int *counts, const World *w, c
         if (!counts[g]) continue;
         int each = buying ? npc_sell_price(w, n, g) : npc_buy_price(w, n, g);
         Clay_ElementId id = Clay_GetElementIdWithIndex(ui_str(buying ? "BasketBuy" : "BasketSell"), (uint32_t)g);
-        CLAY({ .id = id, .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 4, 4, 2, 2 } },
+        CLAY({ .id = id, .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 4, 4, 2, 2 }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
                .backgroundColor = cc(ui_hovered(id) ? NORD1 : dim(NORD1, 0)), .cornerRadius = CLAY_CORNER_RADIUS(4) }) {
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(24), CLAY_SIZING_FIXED(24) } }, .image = { .imageData = (void *)icon_image(g) } }) {}
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(8), CLAY_SIZING_FIXED(1) } } }) {}
             CLAY_TEXT(ui_fmt("%d × %s", counts[g], GOODS[g].name), ui_text(FONT_REGULAR, 15, NORD4));
             ui_spacer();
             CLAY_TEXT(ui_thousands(counts[g] * each, " d"), ui_text(FONT_MEDIUM, 15, NORD6));

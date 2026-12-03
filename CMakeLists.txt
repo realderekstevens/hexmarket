@@ -56,6 +56,7 @@ add_executable(hexmarket
   src/globe.c
   src/ui.c
   src/ui_market.c
+  src/icons.c
   src/ui_splash.c
   src/regions.c
   src/vendor_impl.c)

@@ -46,6 +46,16 @@ bool ui_hovered(Clay_ElementId id);
     .backgroundColor = cc(THEME_PANEL), .cornerRadius = CLAY_CORNER_RADIUS(12),        \
     .border = { .color = cc(THEME_PANEL_EDGE), .width = CLAY_BORDER_OUTSIDE(1) }
 
+/* An image for Clay's image elements: a texture and the part of it to draw
+ * (one atlas cell, or the whole texture). Pass its address as
+ * .image.imageData; it must stay alive until the frame is drawn. A non-zero
+ * backgroundColor on the element tints the image. */
+typedef struct UiImage { Texture2D tex; Rectangle src; } UiImage;
+UiImage ui_image(Texture2D tex);
+/* Loads assets/<file> next to the binary, else from the source tree. The
+ * texture has id 0 when the file doesn't exist. */
+Texture2D ui_load_texture(const char *file);
+
 /* Draw Clay's render commands scaled to the window; set raygui's Nord style. */
 void ui_render_commands(Clay_RenderCommandArray cmds, float s);
 void ui_apply_raygui_style(float s);

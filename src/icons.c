@@ -1,0 +1,135 @@
+/* icons.c - goods icon atlas (real art or generated placeholders) and the
+ * goods tile widget. */
+#include "icons.h"
+#include "goods.h"
+
+#include <ctype.h>
+#include <string.h>
+
+static Texture2D g_atlas;
+static UiImage g_icons[GOOD_COUNT];
+
+/* Placeholder colour for a good: the first matching category wins, so a
+ * luxury spice reads as a spice. Muted so the badges and text stay legible. */
+static Color category_color(int g)
+{
+    static const struct { Tag tag; Color c; } ORDER[] = {
+        { TAG_COIN,      { 120, 110,  80, 255 } },
+        { TAG_ANIMAL,    { 140, 105,  80, 255 } },
+        { TAG_TIMBER,    { 120,  90,  60, 255 } },
+        { TAG_SPICE,     { 190, 110,  80, 255 } },  /* nord12-ish */
+        { TAG_DYE,       {  94, 129, 172, 255 } },  /* nord10 */
+        { TAG_GEM,       { 110, 160, 175, 255 } },
+        { TAG_FUR,       { 130, 110,  95, 255 } },
+        { TAG_CLOTH,     { 129, 161, 193, 255 } },  /* nord9 */
+        { TAG_WEAPON,    { 175,  90,  98, 255 } },
+        { TAG_ARMOR,     { 175,  90,  98, 255 } },
+        { TAG_METAL,     { 120, 130, 145, 255 } },
+        { TAG_DRINK,     { 160, 120, 155, 255 } },  /* nord15-ish */
+        { TAG_FOOD,      { 140, 165, 120, 255 } },  /* nord14-ish */
+        { TAG_CERAMIC,   { 150, 160, 180, 255 } },
+        { TAG_BOOK,      { 165, 145, 110, 255 } },
+        { TAG_RELIGIOUS, { 200, 170, 100, 255 } },
+        { TAG_MEDICINE,  { 120, 165, 140, 255 } },
+    };
+    for (size_t i = 0; i < sizeof ORDER / sizeof ORDER[0]; i++)
+        if (good_has_tag(g, ORDER[i].tag)) return ORDER[i].c;
+    return (Color){ 110, 120, 135, 255 };
+}
+
+/* Up to two letters: the first letters of the first two words, or the first
+ * two letters of a one-word name ("Salted herring" -> SH, "Grain" -> Gr). */
+static void initials(int g, char out[3])
+{
+    const char *name = GOODS[g].name;
+    const char *space = strchr(name, ' ');
+    out[0] = name[0];
+    if (space && space[1]) out[1] = (char)toupper((unsigned char)space[1]);
+    else out[1] = name[1];
+    out[2] = 0;
+}
+
+static void draw_placeholder(int g, Rectangle cell)
+{
+    static const Color COIN[COIN_COUNT] = { { 184, 115, 51, 255 }, { 192, 197, 206, 255 }, { 235, 203, 139, 255 } };
+    Rectangle r = { cell.x + 6, cell.y + 6, cell.width - 12, cell.height - 12 };
+    Font f = ui_fonts[FONT_BOLD];
+    char txt[3];
+    initials(g, txt);
+    if (good_is_coin(g)) {
+        /* Coins: a disc in the metal's colour. */
+        Vector2 c = { cell.x + cell.width / 2, cell.y + cell.height / 2 };
+        DrawCircleV(c, cell.width * 0.40f, COIN[g]);
+        DrawCircleLinesV(c, cell.width * 0.33f, ColorAlpha(BLACK, 0.25f));
+        const char *mark = g == GOOD_PENNY ? "d" : (g == GOOD_GROAT ? "gr" : "du");
+        Vector2 m = MeasureTextEx(f, mark, 44, 0);
+        DrawTextEx(f, mark, (Vector2){ c.x - m.x / 2, c.y - m.y / 2 }, 44, 0, ColorAlpha(BLACK, 0.55f));
+        return;
+    }
+    Color base = category_color(g);
+    DrawRectangleRounded(r, 0.22f, 10, base);
+    DrawRectangleRoundedLinesEx(r, 0.22f, 10, 4, ColorBrightness(base, -0.35f));
+    Vector2 m = MeasureTextEx(f, txt, 58, 0);
+    DrawTextEx(f, txt, (Vector2){ cell.x + (cell.width - m.x) / 2, cell.y + (cell.height - m.y) / 2 }, 58, 0, ColorAlpha(WHITE, 0.92f));
+}
+
+void icons_init(void)
+{
+    g_atlas = ui_load_texture("goods.png");
+    if (!g_atlas.id) {
+        int rows = (GOOD_COUNT + ICON_COLUMNS - 1) / ICON_COLUMNS;
+        RenderTexture2D rt = LoadRenderTexture(ICON_COLUMNS * ICON_CELL, rows * ICON_CELL);
+        BeginTextureMode(rt);
+        ClearBackground(BLANK);
+        for (int g = 0; g < GOOD_COUNT; g++)
+            draw_placeholder(g, (Rectangle){ (float)(g % ICON_COLUMNS * ICON_CELL), (float)(g / ICON_COLUMNS * ICON_CELL), ICON_CELL, ICON_CELL });
+        EndTextureMode();
+        /* Render textures come out upside down; copy into a normal texture
+         * (with mipmaps, since tiles are drawn at about half size). */
+        Image img = LoadImageFromTexture(rt.texture);
+        ImageFlipVertical(&img);
+        g_atlas = LoadTextureFromImage(img);
+        UnloadImage(img);
+        UnloadRenderTexture(rt);
+        GenTextureMipmaps(&g_atlas);
+        SetTextureFilter(g_atlas, TEXTURE_FILTER_TRILINEAR);
+    }
+    for (int g = 0; g < GOOD_COUNT; g++)
+        g_icons[g] = (UiImage){ g_atlas, { (float)(g % ICON_COLUMNS * ICON_CELL), (float)(g / ICON_COLUMNS * ICON_CELL), ICON_CELL, ICON_CELL } };
+}
+
+void icons_shutdown(void)
+{
+    if (g_atlas.id) UnloadTexture(g_atlas);
+    g_atlas = (Texture2D){ 0 };
+}
+
+const UiImage *icon_image(int good) { return &g_icons[good]; }
+
+int icon_tile_cells(int good)
+{
+    return (good_has_tag(good, TAG_ANIMAL) || good_has_tag(good, TAG_TIMBER)) ? 2 : 1;
+}
+
+void ui_good_tile(Clay_ElementId id, int good, int count, float cell, float gap, int state)
+{
+    int n = icon_tile_cells(good);
+    float size = cell * n + gap * (n - 1);
+    static const Color FRAME[] = { { 76, 86, 106, 255 }, { 136, 192, 208, 255 }, { 136, 192, 208, 255 }, { 191, 97, 106, 255 } };
+    Color bg = state == TILE_SELECTED ? dim(NORD10, 90) : (state == TILE_HOVER ? NORD2 : NORD1);
+    if (state == TILE_REFUSED) bg = dim((Color){ 191, 97, 106, 255 }, 60);
+    CLAY({ .id = id,
+           .layout = { .sizing = { CLAY_SIZING_FIXED(size), CLAY_SIZING_FIXED(size) }, .padding = CLAY_PADDING_ALL(3) },
+           .backgroundColor = cc(bg), .cornerRadius = CLAY_CORNER_RADIUS(8),
+           .border = { .color = cc(FRAME[state]), .width = CLAY_BORDER_OUTSIDE(state == TILE_NORMAL ? 1 : 2) } }) {
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) },
+                           .childAlignment = { .x = CLAY_ALIGN_X_RIGHT, .y = CLAY_ALIGN_Y_BOTTOM } },
+               .image = { .imageData = (void *)icon_image(good) } }) {
+            if (count > 0) {
+                CLAY({ .layout = { .padding = { 5, 5, 0, 0 } }, .backgroundColor = cca(NORD0, 225), .cornerRadius = CLAY_CORNER_RADIUS(5) }) {
+                    CLAY_TEXT(ui_fmt("%d", count), ui_text(FONT_BOLD, n > 1 ? 15 : 13, NORD6));
+                }
+            }
+        }
+    }
+}
