@@ -556,7 +556,11 @@ int main(void)
     if (getenv("HEXMARKET_TRAVEL")) { update_plan(&app); app_start_journey(&app); }
     int frame = 0;
 
+    /* HEXMARKET_MOUSE=x,y holds the mouse at a window position (screenshots of hover states). */
+    Vector2 heldMouse = { -1, -1 };
+    if (getenv("HEXMARKET_MOUSE")) sscanf(getenv("HEXMARKET_MOUSE"), "%f,%f", &heldMouse.x, &heldMouse.y);
     while (!WindowShouldClose() && !app.quit) {
+        if (heldMouse.x >= 0) SetMousePosition((int)heldMouse.x, (int)heldMouse.y);
         int shotFrame = getenv("HEXMARKET_FRAMES") ? atoi(getenv("HEXMARKET_FRAMES")) : 30;
         if (shotPath && ++frame == shotFrame) {
             TraceLog(LOG_INFO, "BENCH: %d fps, %.2f ms/frame, %d/%d chunks, %.2fM triangles drawn", GetFPS(),
