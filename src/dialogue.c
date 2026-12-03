@@ -176,7 +176,7 @@ static bool law_tip(const struct World *w, int city, char *out, int len)
     char banned[128];
     law_banned_text(realm, banned, sizeof banned);
     if (!banned[0]) return false;
-    snprintf(out, len, "\"Mind the guards. %c%s %s banned in the %s, and they do search caravans.\"", toupper((unsigned char)banned[0]), banned + 1,
+    snprintf(out, len, "\"Careful who you sell to. %c%s %s banned in the %s, and some here would report you.\"", toupper((unsigned char)banned[0]), banned + 1,
              strchr(banned, ',') || strstr(banned, " and ") ? "are" : "is", w->realms[realm].name);
     return true;
 }

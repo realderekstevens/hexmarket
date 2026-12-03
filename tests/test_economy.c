@@ -515,9 +515,6 @@ int main(int argc, char **argv)
         int v = 0;
         CHECK(law_contraband_units(R_MAMLUK, &inv, &v) == 2 && v == 60, "contraband count/value");
         CHECK(law_fine(60) == 30 && law_fine(4) == 10, "fines");
-        int hits = 0;
-        for (int d = 1; d <= 2000; d++) hits += law_inspected(1300u, d, 777);
-        CHECK(hits > 500 && hits < 700, "inspection rate ~30%% (%d/2000)", hits);
     }
 
     /* Haggling: counters move towards you, never past the floor; patience runs out. */

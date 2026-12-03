@@ -480,9 +480,6 @@ static void side_panel(App *app)
                 int cost = travel_provisions(j->plan.days, perDay);
                 bool afford = inv_purse(&app->player.inv) >= cost;
                 info_row("Provisions", ui_fmt("%d d (%d d/day)", cost, perDay), BLANK, false);
-                if (ci >= 0 && law_contraband_units(w->cities[ci].realm, &app->player.inv, NULL) > 0)
-                    CLAY_TEXT(ui_fmt("You carry goods banned in %s: a %d%% chance the guards search you.", w->realms[w->cities[ci].realm].name, LAW_INSPECTION_CHANCE),
-                              ui_text_wrap(FONT_MEDIUM, 15, NORD11));
                 ui_control("TravelHere", 0, CTRL_BUTTON, afford ? "Travel here" : "Not enough coin for provisions", &doTravel, 0, 44, !afford);
             } else {
                 CLAY_TEXT(CLAY_STRING("No caravan route reaches this tile."), ui_text(FONT_MEDIUM, 16, dim(NORD11, 230)));

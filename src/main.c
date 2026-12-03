@@ -124,28 +124,6 @@ Vector3 app_caravan_position(const App *app)
     return app->player.tile >= 0 ? w->tiles[app->player.tile].center : (Vector3){ 0, 0, 1 };
 }
 
-/* Guards may search a caravan arriving with goods their realm bans. */
-static void guard_search(App *app, int city)
-{
-    World *w = &app->world;
-    int realm = w->cities[city].realm, value = 0;
-    int units = law_contraband_units(realm, &app->player.inv, &value);
-    if (!units) return;
-    if (!law_inspected(w->seed, app->player.day, app->player.tile)) {
-        app_log(app, "The guards at %s wave you through, banned goods and all.", w->cities[city].name);
-        return;
-    }
-    for (int g = COIN_COUNT; g < GOOD_COUNT; g++)
-        if (law_is_contraband(realm, g)) app->player.inv.count[g] = 0;
-    int purse = inv_purse(&app->player.inv), fine = law_fine(value);
-    if (fine > purse) fine = purse;
-    inv_set_purse(&app->player.inv, purse - fine);
-    const City *c = &w->cities[city];
-    for (int i = 0; i < c->npcCount; i++) w->npcs[c->firstNpc + i].reputation -= 2;
-    app_log(app, "Guards search your caravan at %s, seize %d banned item%s and fine you %d d.",
-            c->name, units, units == 1 ? "" : "s", fine);
-}
-
 static void update_journey(App *app, float dt)
 {
     Journey *j = &app->journey;
@@ -170,7 +148,6 @@ static void update_journey(App *app, float dt)
             j->active = false;
             j->progress = 0;
             int city = w->city[app->player.tile];
-            if (city >= 0) guard_search(app, city);
             if (city >= 0) app_log(app, "Arrived in %s on day %d after %.0f days; provisions cost %d d.", w->cities[city].name, app->player.day, j->daysSpent, j->paid);
             else app_log(app, "The caravan halts in the %s on day %d.", TextToLower(terrain_name(w->terrain[app->player.tile])), app->player.day);
             route_free(&j->trip);

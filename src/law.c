@@ -45,13 +45,6 @@ int law_contraband_units(int realm, const Inventory *inv, int *baseValue)
     return units;
 }
 
-bool law_inspected(uint32_t seed, int day, int tile)
-{
-    uint32_t x = seed * 0x9E3779B1u ^ (uint32_t)day * 0x85EBCA77u ^ (uint32_t)tile * 0xC2B2AE3Du;
-    x ^= x >> 15; x *= 0x2C1B3C6Du; x ^= x >> 12; x *= 0x297A2D39u; x ^= x >> 15;
-    return (int)(x % 100) < LAW_INSPECTION_CHANCE;
-}
-
 int law_fine(int baseValue)
 {
     int f = baseValue / 2;

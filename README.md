@@ -67,8 +67,8 @@ Milestone 1 in progress. Working now:
 - **Travelling traders:** one per realm tours nearby cities on real route times,
   carrying cheap goods from their homeland.
 - **Contraband:** wine and ale (Mamluks), salt (Yuan, France) and silk (Byzantium).
-  Banned goods fetch a 60% premium, but law-abiding traders refuse them, snitches
-  report you, and guards search 30% of caravans arriving with them.
+  Banned goods fetch a 60% premium, but law-abiding traders refuse them and
+  snitches report you.
 
 - **Options:** play the trading map at level 5, 6, 7 or 8. Travel days stay the
   same, and each level has its own save. Also: text size, an FPS readout and
@@ -153,7 +153,7 @@ save if `HEXMARKET_SAVE` points somewhere.
 | `src/portrait.c` | Pixel art portraits drawn in code, cached per trader |
 | `src/icons.c` | Goods icon atlas (from `assets/goods/`) and the goods tile |
 | `tools/import_goods_icons.sh` | Rebuilds `assets/goods/` from the CC0 icon set |
-| `src/law.c` | Contraband, fines, inspections |
+| `src/law.c` | Contraband and fines |
 | `src/globe.c` | Globe mesh (chunked), shader-drawn hex grid, streaming LOD for huge maps, camera, picking |
 | `src/geogrid.c` | Implicit icosahedral hex grid: tile positions, outlines and lookup without storage |
 | `src/ui.c` | Clay layout and renderer, raygui controls, Nord styling, HUD |
