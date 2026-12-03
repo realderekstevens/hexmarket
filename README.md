@@ -48,13 +48,14 @@ Milestone 1 in progress. Working now:
 - **Goods icons:** pixel art from a public-domain (CC0) icon set, one PNG per
   good in `assets/goods/` (see its CREDITS.md). Goods without a file get a
   generated placeholder tile, so art can be added one good at a time.
-- **Portraits and mood:** every trader has a bust built from parts chosen by
-  their seed (head, skin tone weighted by realm, hair, headwear by realm or
-  profession, clothing and a prop by profession) over a skyline for their realm.
-  It's placeholder art in flat shapes for now. Their face reacts to what you do
-  (pleased by goods they like, stern at refusals, thinking at a counter-offer,
-  angry when insulted, smiling at a deal) and otherwise shows their mood, which
-  your dealings move and which halves each day.
+- **Portraits and mood:** every trader has a pixel art bust, drawn in code to
+  match the goods icons (dark outlines, highlights and shading, dithered fur
+  and mail). The parts are chosen by their seed: head, skin tone weighted by
+  realm, hair, headwear by realm or profession, clothing and a prop by
+  profession, under a market awning in front of their realm's skyline. Their
+  face reacts to what you do (pleased by goods they like, stern at refusals,
+  thinking at a counter-offer, angry when insulted, smiling at a deal) and
+  otherwise shows their mood, which your dealings move and which halves each day.
 - **Talking:** ask a trader Who are you?, What do you need? (their tastes and
   what they're short of today) or Any advice?: once a day per trader, a market
   day or banned-goods warning for newcomers, and for regulars the nearby town
@@ -149,7 +150,7 @@ save if `HEXMARKET_SAVE` points somewhere.
 | `src/haggle.c` | Offers and counter-offers |
 | `src/dialogue.c` | What traders say: who they are, their needs, advice |
 | `src/looks.c` | Portrait part choices and trader mood |
-| `src/portrait.c` | Placeholder portrait art, cached per trader |
+| `src/portrait.c` | Pixel art portraits drawn in code, cached per trader |
 | `src/icons.c` | Goods icon atlas (from `assets/goods/`) and the goods tile |
 | `tools/import_goods_icons.sh` | Rebuilds `assets/goods/` from the CC0 icon set |
 | `src/law.c` | Contraband, fines, inspections |

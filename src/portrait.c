@@ -1,431 +1,709 @@
-/* portrait.c - placeholder portrait art and its caches. */
+/* portrait.c - pixel art trader portraits, drawn in code.
+ *
+ * Every part is a shape filled into a pixel mask (ellipses, rounded boxes,
+ * triangles, thick lines), then painted onto a layer with the goods icons'
+ * look: a dark outline around it, a one-pixel highlight on its top-left edge
+ * and a two-pixel shadow on its bottom-right. Some parts get a dithered
+ * pattern (fur, mail, turban folds). */
 #include "portrait.h"
 #include "world.h"
-#include "rlgl.h"
 
 #include <math.h>
 #include <string.h>
 
+#define W PORTRAIT_W
+#define H PORTRAIT_H
+#define HX 70          /* head centre */
+#define HY 46
 #define FIGURE_CACHE 16
 #define THUMB_CACHE  40
-#define THUMB_SIZE   128
+#define THUMB        PORTRAIT_THUMB
 
-typedef struct CacheSlot { int npc; RenderTexture2D rt; unsigned used; } CacheSlot;
+typedef struct Layer { Color px[H][W]; } Layer;
 
-static CacheSlot g_figures[FIGURE_CACHE], g_thumbs[THUMB_CACHE];
-static RenderTexture2D g_backdrops[R_COUNT];
+typedef struct Figure {
+    bool valid;
+    int npc;
+    unsigned used;
+    Layer back, front;       /* face goes between them */
+    Color skin, hair;
+    float rx, ry;            /* head radii */
+} Figure;
+
+typedef struct Thumb { bool valid; int npc; unsigned used; Texture2D tex; UiImage img; } Thumb;
+
+static Figure g_fig[FIGURE_CACHE];
+static Thumb g_thumb[THUMB_CACHE];
+static Layer g_backdrop[R_COUNT];
 static bool g_backdropDone[R_COUNT];
-static RenderTexture2D g_frame;
-static UiImage g_frameImage, g_thumbImages[THUMB_CACHE];
+static Layer g_out, g_tmp;
+static Texture2D g_frameTex;
+static UiImage g_frameImage;
+static struct { int npc, e, dx, dy; } g_last = { -1, 0, 0, 0 };
 static unsigned g_clock;
 
 /* ------------------------------------------------------------ palettes */
 
 static const Color SKIN[LOOK_SKINS] = {
-    { 241, 212, 190, 255 }, { 226, 186, 152, 255 }, { 198, 150, 110, 255 },
-    { 168, 118,  82, 255 }, { 128,  86,  58, 255 }, {  96,  64,  44, 255 },
+    { 241, 206, 180, 255 }, { 226, 180, 145, 255 }, { 200, 148, 106, 255 },
+    { 168, 116,  80, 255 }, { 130,  86,  58, 255 }, {  98,  64,  44, 255 },
 };
 static const Color HAIR[6] = {
-    { 35, 30, 30, 255 }, { 70, 48, 36, 255 }, { 110, 78, 52, 255 }, { 140, 70, 40, 255 }, { 196, 166, 108, 255 }, { 150, 150, 152, 255 },
+    { 40, 34, 36, 255 }, { 84, 56, 40, 255 }, { 128, 88, 56, 255 }, { 160, 76, 44, 255 }, { 214, 178, 106, 255 }, { 168, 168, 172, 255 },
 };
-/* Clothing colour per profession. */
 static const Color CLOTH[PROF_COUNT] = {
-    [PROF_MERCHANT]     = {  94, 129, 172, 255 },
-    [PROF_BLACKSMITH]   = {  90,  80,  72, 255 },
-    [PROF_WEAVER]       = { 163,  92, 128, 255 },
-    [PROF_FARMER]       = { 150, 135,  90, 255 },
-    [PROF_INNKEEPER]    = { 140,  90,  60, 255 },
-    [PROF_APOTHECARY]   = {  96, 140, 110, 255 },
-    [PROF_PRIEST]       = {  70,  64,  60, 255 },
-    [PROF_SCRIBE]       = {  60,  80, 110, 255 },
-    [PROF_SOLDIER]      = { 150,  60,  60, 255 },
-    [PROF_JEWELLER]     = { 120,  70, 140, 255 },
-    [PROF_HORSE_TRADER] = { 120,  96,  70, 255 },
+    [PROF_MERCHANT]     = {  70, 110, 170, 255 },
+    [PROF_BLACKSMITH]   = {  86,  80,  76, 255 },
+    [PROF_WEAVER]       = { 170,  80, 130, 255 },
+    [PROF_FARMER]       = { 160, 140,  90, 255 },
+    [PROF_INNKEEPER]    = { 150,  92,  56, 255 },
+    [PROF_APOTHECARY]   = {  80, 140, 100, 255 },
+    [PROF_PRIEST]       = {  58,  52,  56, 255 },
+    [PROF_SCRIBE]       = {  64,  84, 120, 255 },
+    [PROF_SOLDIER]      = { 150, 155, 165, 255 },
+    [PROF_JEWELLER]     = { 120,  70, 150, 255 },
+    [PROF_HORSE_TRADER] = { 124,  96,  66, 255 },
 };
-static const struct { int rx, ry; } HEADS[LOOK_HEADS] = { { 82, 104 }, { 90, 100 }, { 78, 110 }, { 94, 106 }, { 86, 112 }, { 80, 98 } };
+static const Color REALM_TINT[R_COUNT] = {
+    { 191, 97, 106, 255 }, { 94, 129, 172, 255 }, { 235, 203, 139, 255 }, { 143, 188, 187, 255 }, { 180, 142, 173, 255 },
+    { 208, 135, 112, 255 }, { 136, 192, 208, 255 }, { 214, 170, 100, 255 }, { 163, 190, 140, 255 }, { 210, 120, 140, 255 },
+};
+static const Color C_GOLD = { 236, 196, 92, 255 }, C_LINEN = { 228, 222, 206, 255 }, C_STEEL = { 168, 176, 188, 255 };
 
-#define HX 420.0f      /* head centre */
-#define HY 268.0f
+static uint32_t hsh(uint32_t seed, uint32_t salt)
+{
+    uint32_t x = seed ^ (salt * 0x9E3779B9u);
+    x ^= x >> 16; x *= 0x7FEB352Du;
+    x ^= x >> 15; x *= 0x846CA68Bu;
+    x ^= x >> 16;
+    return x;
+}
 
+static Color pick(const Color *pal, int n, uint32_t seed, uint32_t salt) { return pal[hsh(seed, salt) % (uint32_t)n]; }
 static Color shade(Color c, float f) { return ColorBrightness(c, f); }
 
-/* raylib draws a triangle only with its corners counter-clockwise; draw
- * both windings so the corner order never matters. */
-static void tri(Vector2 a, Vector2 b, Vector2 c, Color col)
+/* ------------------------------------------------------------ masks */
+
+static uint8_t M[H][W];
+static uint8_t g_ink = 1;     /* 1 adds to the mask, 0 cuts out of it */
+
+static void m_clear(void) { memset(M, 0, sizeof M); g_ink = 1; }
+static bool m_at(int x, int y) { return x >= 0 && y >= 0 && x < W && y < H && M[y][x]; }
+static void m_set(int x, int y) { if (x >= 0 && y >= 0 && x < W && y < H) M[y][x] = g_ink; }
+
+static void m_ellipse(float cx, float cy, float rx, float ry)
 {
-    DrawTriangle(a, b, c, col);
-    DrawTriangle(a, c, b, col);
+    for (int y = (int)floorf(cy - ry - 1); y <= (int)ceilf(cy + ry + 1); y++)
+        for (int x = (int)floorf(cx - rx - 1); x <= (int)ceilf(cx + rx + 1); x++) {
+            float dx = (x + 0.5f - cx) / rx, dy = (y + 0.5f - cy) / ry;
+            if (dx * dx + dy * dy <= 1.0f) m_set(x, y);
+        }
 }
+
+static void m_rrect(float x0, float y0, float w, float h, float r)
+{
+    for (int y = (int)floorf(y0); y < (int)ceilf(y0 + h); y++)
+        for (int x = (int)floorf(x0); x < (int)ceilf(x0 + w); x++) {
+            float px = x + 0.5f, py = y + 0.5f;
+            if (px < x0 || px > x0 + w || py < y0 || py > y0 + h) continue;
+            float cx = fminf(fmaxf(px, x0 + r), x0 + w - r), cy = fminf(fmaxf(py, y0 + r), y0 + h - r);
+            if ((px - cx) * (px - cx) + (py - cy) * (py - cy) <= r * r) m_set(x, y);
+        }
+}
+
+static void m_rect(float x, float y, float w, float h) { m_rrect(x, y, w, h, 0); }
+
+static float edge(Vector2 a, Vector2 b, float x, float y) { return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x); }
+
+static void m_tri(Vector2 a, Vector2 b, Vector2 c)
+{
+    int x0 = (int)floorf(fminf(a.x, fminf(b.x, c.x))), x1 = (int)ceilf(fmaxf(a.x, fmaxf(b.x, c.x)));
+    int y0 = (int)floorf(fminf(a.y, fminf(b.y, c.y))), y1 = (int)ceilf(fmaxf(a.y, fmaxf(b.y, c.y)));
+    for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++) {
+            float px = x + 0.5f, py = y + 0.5f;
+            float e0 = edge(a, b, px, py), e1 = edge(b, c, px, py), e2 = edge(c, a, px, py);
+            if ((e0 >= 0 && e1 >= 0 && e2 >= 0) || (e0 <= 0 && e1 <= 0 && e2 <= 0)) m_set(x, y);
+        }
+}
+
+static void m_line(float x0, float y0, float x1, float y1, float r)
+{
+    float dx = x1 - x0, dy = y1 - y0, len2 = dx * dx + dy * dy;
+    for (int y = (int)floorf(fminf(y0, y1) - r - 1); y <= (int)ceilf(fmaxf(y0, y1) + r + 1); y++)
+        for (int x = (int)floorf(fminf(x0, x1) - r - 1); x <= (int)ceilf(fmaxf(x0, x1) + r + 1); x++) {
+            float px = x + 0.5f, py = y + 0.5f;
+            float t = len2 > 0 ? fminf(fmaxf(((px - x0) * dx + (py - y0) * dy) / len2, 0), 1) : 0;
+            float ex = x0 + t * dx - px, ey = y0 + t * dy - py;
+            if (ex * ex + ey * ey <= r * r) m_set(x, y);
+        }
+}
+
+static void m_clip_below(int y) { for (int j = y < 0 ? 0 : y; j < H; j++) memset(M[j], 0, W); }
+
+/* ------------------------------------------------------------ painting */
+
+enum { P_OUTLINE = 1, P_SHADE = 2 };
+typedef bool (*Pattern)(int x, int y);
+
+static Color outline_of(Color c) { return (Color){ (uint8_t)(c.r * 0.28f + 14), (uint8_t)(c.g * 0.28f + 12), (uint8_t)(c.b * 0.28f + 18), 255 }; }
+
+static void paint_ex(Layer *L, Color base, int flags, Pattern pat, Color alt)
+{
+    if (flags & P_OUTLINE) {
+        Color ol = outline_of(base);
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+                if (!M[y][x] && (m_at(x - 1, y) || m_at(x + 1, y) || m_at(x, y - 1) || m_at(x, y + 1))) L->px[y][x] = ol;
+    }
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            if (!M[y][x]) continue;
+            Color c = pat && pat(x, y) ? alt : base;
+            if (flags & P_SHADE) {
+                if (!m_at(x + 1, y + 2) || !m_at(x + 2, y + 1)) c = shade(c, -0.22f);
+                else if (!m_at(x - 1, y - 1)) c = shade(c, 0.16f);
+            }
+            L->px[y][x] = c;
+        }
+}
+
+static void paint(Layer *L, Color base, int flags) { paint_ex(L, base, flags, NULL, base); }
+
+static void dot(Layer *L, int x, int y, Color c) { if (x >= 0 && y >= 0 && x < W && y < H) L->px[y][x] = c; }
+
+static bool pat_checker(int x, int y) { return ((x + y) & 1) != 0; }
+static bool pat_fur(int x, int y) { return ((x * 3 + (y / 2) * 5) % 4) == 0; }
+static bool pat_folds(int x, int y) { return ((x + 2 * y) % 5) == 0; }
+static bool pat_stripes(int x, int y) { (void)y; return ((x / 10) & 1) != 0; }
 
 /* ------------------------------------------------------------ backdrop */
 
-/* Skyline styles: 0 spires, 1 towers and domes, 2 domes and minarets, 3 tents, 4 tiered roofs. */
 static int skyline_style(int realm)
 {
     switch (realm) {
-    case R_ENGLAND: case R_FRANCE: case R_HRE: return 0;
-    case R_ITALY: case R_BYZANTIUM: return 1;
-    case R_MAMLUK: case R_ILKHANATE: return 2;
-    case R_HORDE: case R_CHAGATAI: return 3;
-    default: return 4;
+    case R_ENGLAND: case R_FRANCE: case R_HRE: return 0;   /* gables and spires */
+    case R_ITALY: case R_BYZANTIUM: return 1;               /* towers and domes */
+    case R_MAMLUK: case R_ILKHANATE: return 2;              /* domes and minarets */
+    case R_HORDE: case R_CHAGATAI: return 3;                /* tents */
+    default: return 4;                                      /* tiered roofs */
     }
 }
 
-static void draw_backdrop(int realm)
+static void build_backdrop(Layer *L, int realm)
 {
-    Color rc = (Color){ 136, 192, 208, 255 };
-    static const Color REALM_TINT[R_COUNT] = {
-        { 191, 97, 106, 255 }, { 94, 129, 172, 255 }, { 235, 203, 139, 255 }, { 143, 188, 187, 255 }, { 180, 142, 173, 255 },
-        { 208, 135, 112, 255 }, { 136, 192, 208, 255 }, { 214, 170, 100, 255 }, { 163, 190, 140, 255 }, { 210, 120, 140, 255 },
-    };
-    if (realm >= 0 && realm < R_COUNT) rc = REALM_TINT[realm];
-    Color sky = ColorLerp((Color){ 46, 52, 64, 255 }, rc, 0.35f), skyLow = ColorLerp((Color){ 59, 66, 82, 255 }, rc, 0.55f);
-    DrawRectangleGradientV(0, 0, PORTRAIT_W, PORTRAIT_H, sky, skyLow);
-    Color far = ColorLerp((Color){ 46, 52, 64, 255 }, rc, 0.20f), near = ColorLerp((Color){ 36, 41, 51, 255 }, rc, 0.12f);
+    static const int BAYER[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+    Color rc = REALM_TINT[realm];
+    Color top = ColorLerp((Color){ 46, 52, 64, 255 }, rc, 0.30f), low = ColorLerp((Color){ 76, 86, 106, 255 }, rc, 0.55f);
+    const int steps = 6;
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            float level = (float)y / (H - 1) * (steps - 1);
+            int s = (int)level;
+            if ((level - s) * 16 > BAYER[(y & 3) * 4 + (x & 3)] && s < steps - 1) s++;
+            L->px[y][x] = ColorLerp(top, low, (float)s / (steps - 1));
+        }
+    /* sun */
+    m_clear();
+    m_ellipse(26, 30, 5, 5);
+    paint(L, ColorLerp(low, (Color){ 250, 240, 210, 255 }, 0.7f), 0);
+
+    Color far = ColorLerp((Color){ 52, 58, 72, 255 }, rc, 0.22f), near = ColorLerp((Color){ 38, 42, 54, 255 }, rc, 0.14f);
     int style = skyline_style(realm);
     for (int layer = 0; layer < 2; layer++) {
-        Color c = layer ? near : far;
-        float base = layer ? 470 : 430;
+        m_clear();
+        float base = layer ? 82 : 74;
         for (int i = 0; i < 13; i++) {
-            float x = -20 + i * 70 + (layer ? 35 : 0);
-            float w = 50 + (i * 37 % 23), h = 60 + (i * 53 % 70) + layer * 20;
+            float x = -4 + i * 12 + (layer ? 6 : 0);
+            float w = 9 + (i * 7 % 5), h = 9 + (i * 9 % 13) + layer * 3;
             switch (style) {
-            case 0:   /* gabled houses and spires */
-                DrawRectangle((int)x, (int)(base - h), (int)w, (int)h + 200, c);
-                tri((Vector2){ x - 4, base - h }, (Vector2){ x + w / 2, base - h - 40 }, (Vector2){ x + w + 4, base - h }, c);
-                if (i % 3 == 1) tri((Vector2){ x + w / 2 - 8, base - h - 30 }, (Vector2){ x + w / 2, base - h - 120 }, (Vector2){ x + w / 2 + 8, base - h - 30 }, c);
+            case 0:
+                m_rect(x, base - h, w, h + 40);
+                m_tri((Vector2){ x - 1, base - h }, (Vector2){ x + w / 2, base - h - 6 }, (Vector2){ x + w + 1, base - h });
+                if (i % 3 == 1) m_tri((Vector2){ x + w / 2 - 1.5f, base - h - 4 }, (Vector2){ x + w / 2, base - h - 17 }, (Vector2){ x + w / 2 + 1.5f, base - h - 4 });
                 break;
-            case 1:   /* square towers and domes */
-                DrawRectangle((int)x, (int)(base - h), (int)w, (int)h + 200, c);
-                if (i % 2) DrawCircleSector((Vector2){ x + w / 2, base - h }, w / 2, 180, 360, 16, c);
-                else DrawRectangle((int)(x + w * 0.3f), (int)(base - h - 50), (int)(w * 0.4f), 50, c);
-                break;
-            case 2:   /* domes and minarets */
-                DrawRectangle((int)x, (int)(base - h * 0.7f), (int)w, (int)h + 200, c);
-                DrawCircleSector((Vector2){ x + w / 2, base - h * 0.7f }, w * 0.45f, 180, 360, 16, c);
-                if (i % 3 == 0) {
-                    DrawRectangle((int)(x + w + 4), (int)(base - h - 70), 10, (int)h + 270, c);
-                    tri((Vector2){ x + w + 2, base - h - 70 }, (Vector2){ x + w + 9, base - h - 95 }, (Vector2){ x + w + 16, base - h - 70 }, c);
+            case 1:
+                m_rect(x, base - h, w, h + 40);
+                if (i % 2) m_ellipse(x + w / 2, base - h, w / 2, w / 2.2f);
+                else {
+                    m_rect(x + w * 0.25f, base - h - 7, w * 0.5f, 7);
+                    m_rect(x + w * 0.25f - 1, base - h - 9, 2, 2);
+                    m_rect(x + w * 0.75f - 1, base - h - 9, 2, 2);
                 }
                 break;
-            case 3:   /* tents */
-                DrawCircleSector((Vector2){ x + w / 2, base }, w * 0.6f, 180, 360, 16, c);
-                DrawRectangle((int)(x - w * 0.1f), (int)base, (int)(w * 1.2f), 200, c);
+            case 2:
+                m_rect(x, base - h * 0.7f, w, h + 40);
+                m_ellipse(x + w / 2, base - h * 0.7f, w * 0.5f, w * 0.45f);
+                if (i % 3 == 0) {
+                    m_rect(x + w + 1, base - h - 10, 2, h + 50);
+                    m_tri((Vector2){ x + w + 0.5f, base - h - 10 }, (Vector2){ x + w + 2, base - h - 14 }, (Vector2){ x + w + 3.5f, base - h - 10 });
+                }
                 break;
-            default:  /* tiered roofs */
-                DrawRectangle((int)(x + 6), (int)(base - h), (int)(w - 12), (int)h + 200, c);
+            case 3:
+                m_ellipse(x + w / 2, base, w * 0.6f, w * 0.55f);
+                m_rect(x - w * 0.1f, base, w * 1.2f, 40);
+                m_rect(x + w / 2 - 0.5f, base - w * 0.55f - 3, 1, 3);
+                break;
+            default:
+                m_rect(x + 1, base - h, w - 2, h + 40);
                 for (int k = 0; k < 2; k++) {
-                    float y = base - h + k * 30;
-                    tri((Vector2){ x - 10, y }, (Vector2){ x + w / 2, y - 22 }, (Vector2){ x + w + 10, y }, c);
+                    float yy = base - h + k * 5;
+                    m_tri((Vector2){ x - 2, yy }, (Vector2){ x + w / 2, yy - 4 }, (Vector2){ x + w + 2, yy });
                 }
                 break;
             }
         }
+        paint(L, layer ? near : far, layer ? P_SHADE : 0);
+        if (layer)      /* a few lit windows */
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                    if (M[y][x] && x % 4 == 1 && y % 5 == 2 && m_at(x, y - 3) && hsh((uint32_t)(x * 131 + y), (uint32_t)realm) % 3 == 0)
+                        dot(L, x, y, (Color){ 214, 176, 104, 255 });
     }
+    /* market awning */
+    m_clear();
+    m_rect(0, 0, W, 6);
+    for (int i = 0; i < 15; i++) m_ellipse(i * 10 + 5, 6, 5, 3);
+    paint_ex(L, shade(rc, -0.15f), P_OUTLINE | P_SHADE, pat_stripes, C_LINEN);
+}
+
+static Layer *backdrop_for(int realm)
+{
+    if (realm < 0 || realm >= R_COUNT) realm = 0;
+    if (!g_backdropDone[realm]) { build_backdrop(&g_backdrop[realm], realm); g_backdropDone[realm] = true; }
+    return &g_backdrop[realm];
 }
 
 /* ------------------------------------------------------------ figure */
 
-static void draw_body(const PortraitParts *p, Color skin)
+static void clothing_details(Layer *B, int prof, Color cloth)
 {
-    Color cloth = CLOTH[p->clothing % PROF_COUNT];
-    DrawRectangle((int)(HX - 34), (int)(HY + 70), 68, 90, shade(skin, -0.12f));                       /* neck */
-    DrawRectangleRounded((Rectangle){ HX - 210, HY + 130, 420, 330 }, 0.45f, 16, cloth);                    /* shoulders */
-    tri((Vector2){ HX - 46, HY + 128 }, (Vector2){ HX, HY + 205 }, (Vector2){ HX + 46, HY + 128 }, shade(skin, -0.12f));  /* neckline */
-    DrawRectangleRoundedLinesEx((Rectangle){ HX - 210, HY + 130, 420, 330 }, 0.45f, 16, 4, shade(cloth, -0.35f));
-    switch (p->clothing) {      /* a prop or detail per profession */
+    switch (prof) {
+    case PROF_MERCHANT:
+        m_clear();
+        m_rrect(HX - 15, HY + 18, 30, 6, 3);
+        paint_ex(B, (Color){ 128, 96, 64, 255 }, P_OUTLINE | P_SHADE, pat_fur, (Color){ 96, 70, 48, 255 });
+        for (int i = -5; i <= 5; i++) dot(B, HX + i * 2 - (i > 0), HY + 27 + i * i / 6, C_GOLD);
+        break;
     case PROF_BLACKSMITH: case PROF_INNKEEPER:
-        DrawRectangleRounded((Rectangle){ HX - 80, HY + 215, 160, 260 }, 0.2f, 8, p->clothing == PROF_INNKEEPER ? (Color){ 225, 220, 205, 255 } : (Color){ 70, 52, 40, 255 });
-        break;
-    case PROF_SCRIBE:
-        DrawLineEx((Vector2){ HX + 80, HY + 270 }, (Vector2){ HX + 150, HY + 160 }, 6, (Color){ 230, 228, 220, 255 });
-        tri((Vector2){ HX + 145, HY + 150 }, (Vector2){ HX + 142, HY + 185 }, (Vector2){ HX + 170, HY + 140 }, (Color){ 230, 228, 220, 255 });
-        break;
-    case PROF_JEWELLER: case PROF_MERCHANT:
-        for (int i = 0; i < 9; i++) DrawCircle((int)(HX - 64 + i * 16), (int)(HY + 200 + 20 * sinf(i * 0.39f)), 6, (Color){ 235, 203, 139, 255 });
-        break;
-    case PROF_APOTHECARY:
-        DrawRectangleRounded((Rectangle){ HX + 100, HY + 220, 34, 54 }, 0.4f, 6, (Color){ 163, 190, 140, 230 });
+        m_clear();
+        m_rrect(HX - 12, HY + 31, 24, 40, 3);
+        m_line(HX - 10, HY + 32, HX - 16, HY + 22, 0.8f);
+        m_line(HX + 9, HY + 32, HX + 15, HY + 22, 0.8f);
+        paint(B, prof == PROF_INNKEEPER ? C_LINEN : (Color){ 104, 70, 46, 255 }, P_OUTLINE | P_SHADE);
         break;
     case PROF_WEAVER:
-        DrawRectangle((int)(HX - 210), (int)(HY + 250), 420, 26, (Color){ 235, 203, 139, 255 });
+        m_clear();
+        m_rect(HX - 33, HY + 40, 66, 3);
+        paint(B, C_GOLD, P_OUTLINE);
+        break;
+    case PROF_FARMER: case PROF_HORSE_TRADER:
+        m_clear();
+        m_line(HX - 22, HY + 24, HX + 16, HY + 60, 1.2f);
+        paint(B, shade(cloth, -0.45f), 0);
+        break;
+    case PROF_APOTHECARY:
+        m_clear();
+        m_rrect(HX + 16, HY + 34, 6, 9, 2);
+        paint(B, (Color){ 150, 200, 140, 255 }, P_OUTLINE | P_SHADE);
+        m_clear();
+        m_rect(HX + 17.5f, HY + 32, 3, 2);
+        paint(B, (Color){ 150, 110, 70, 255 }, P_OUTLINE);
+        break;
+    case PROF_PRIEST:
+        m_clear();
+        m_rect(HX - 5, HY + 21, 10, 2);
+        paint(B, C_LINEN, P_OUTLINE);
+        m_clear();
+        m_rect(HX - 1, HY + 32, 2, 9);
+        m_rect(HX - 3, HY + 34, 6, 2);
+        paint(B, C_GOLD, P_OUTLINE);
+        break;
+    case PROF_SCRIBE:
+        m_clear();
+        m_line(HX + 20, HY + 46, HX + 26, HY + 28, 0.7f);
+        m_tri((Vector2){ HX + 23, HY + 33 }, (Vector2){ HX + 28, HY + 22 }, (Vector2){ HX + 29, HY + 31 });
+        paint(B, (Color){ 236, 232, 224, 255 }, P_OUTLINE | P_SHADE);
         break;
     case PROF_SOLDIER:
-        DrawRectangleRounded((Rectangle){ HX - 70, HY + 205, 140, 260 }, 0.1f, 6, (Color){ 230, 225, 210, 255 });
-        DrawRectangle((int)(HX - 10), (int)(HY + 215), 20, 120, (Color){ 191, 97, 106, 255 });
-        DrawRectangle((int)(HX - 50), (int)(HY + 255), 100, 20, (Color){ 191, 97, 106, 255 });
+        m_clear();
+        m_rrect(HX - 16, HY + 25, 32, 40, 4);
+        paint(B, C_LINEN, P_OUTLINE | P_SHADE);
+        m_clear();
+        m_rect(HX - 2, HY + 29, 4, 22);
+        m_rect(HX - 9, HY + 35, 18, 4);
+        paint(B, (Color){ 176, 52, 52, 255 }, 0);
         break;
-    case PROF_HORSE_TRADER: case PROF_FARMER:
-        DrawLineEx((Vector2){ HX - 160, HY + 160 }, (Vector2){ HX + 120, HY + 420 }, 10, shade(cloth, -0.4f));
+    case PROF_JEWELLER:
+        for (int i = -5; i <= 5; i++) dot(B, HX + i * 2 - (i > 0), HY + 25 + i * i / 6, C_GOLD);
+        m_clear();
+        m_ellipse(HX, HY + 30, 2.5f, 2.5f);
+        paint(B, (Color){ 200, 50, 70, 255 }, P_OUTLINE | P_SHADE);
         break;
     default: break;
     }
 }
 
-static void draw_hair_back(const PortraitParts *p, Color hair, float rx, float ry)
+static void build_figure(Figure *f, const Npc *n)
 {
-    if (p->headwear == HW_HOOD || p->headwear == HW_TURBAN || p->headwear == HW_HELM) return;
-    int style = p->hair;
-    if (style == 9) return;                                  /* bald */
-    DrawEllipse((int)HX, (int)(HY - 12), rx + 10, ry + 6, hair);
-    if (style >= 6)                                          /* long hair to the shoulders */
-        DrawRectangleRounded((Rectangle){ HX - rx - 12, HY - 20, (rx + 12) * 2, ry + 90 }, 0.5f, 10, hair);
-}
+    static const struct { float rx, ry; bool squareJaw; } HEADS[LOOK_HEADS] = {
+        { 13, 16, false }, { 14, 16, true }, { 12.5f, 17, false }, { 14.5f, 16, true }, { 13, 17.5f, false }, { 13.5f, 15, false },
+    };
+    static const Color CAPS[] = { { 160, 52, 62, 255 }, { 62, 92, 146, 255 }, { 72, 116, 72, 255 }, { 70, 64, 74, 255 } };
+    static const Color HOODS[] = { { 120, 98, 72, 255 }, { 96, 108, 82, 255 }, { 132, 64, 54, 255 }, { 74, 86, 120, 255 } };
+    static const Color TURBANS[] = { { 238, 234, 224, 255 }, { 74, 96, 160, 255 }, { 226, 176, 84, 255 }, { 96, 146, 104, 255 } };
+    static const Color FELTS[] = { { 160, 52, 52, 255 }, { 62, 84, 136, 255 }, { 74, 116, 84, 255 } };
 
-static void draw_hair_front(const PortraitParts *p, Color hair, float rx, float ry)
-{
-    if (p->headwear == HW_HOOD || p->headwear == HW_TURBAN || p->headwear == HW_HELM || p->headwear == HW_COIF) return;
-    int style = p->hair;
-    if (style == 9) return;   /* bald */
-    float top = HY - ry;
-    switch (style % 5) {
-    case 0: DrawEllipse((int)HX, (int)(top + 26), rx * 0.92f, 34, hair); break;                       /* straight fringe */
-    case 1: DrawEllipse((int)(HX - rx * 0.3f), (int)(top + 28), rx * 0.75f, 36, hair); break;          /* side part */
-    case 2: DrawEllipse((int)HX, (int)(top + 16), rx * 0.85f, 24, hair); break;                       /* short crop */
-    case 3:                                                                                         /* curls */
-        for (int i = 0; i < 7; i++) DrawCircle((int)(HX - rx * 0.8f + i * rx * 0.27f), (int)(top + 22 + (i % 2) * 8), 22, hair);
-        break;
-    default: DrawEllipse((int)(HX + rx * 0.25f), (int)(top + 30), rx * 0.8f, 40, hair); break;          /* swept */
+    PortraitParts p = portrait_parts(n);
+    uint32_t s = n->seed;
+    float rx = HEADS[p.head % LOOK_HEADS].rx, ry = HEADS[p.head % LOOK_HEADS].ry, T = HY - ry;
+    Color skin = SKIN[p.skin % LOOK_SKINS], hair = HAIR[p.hairColor % 6];
+    Color cloth = shade(CLOTH[p.clothing % PROF_COUNT], ((int)(hsh(s, 20) % 5) - 2) * 0.05f);
+    Layer *B = &f->back, *F = &f->front;
+    memset(B, 0, sizeof *B);
+    memset(F, 0, sizeof *F);
+    f->skin = skin;
+    f->hair = hair;
+    f->rx = rx;
+    f->ry = ry;
+
+    int hw = p.headwear;
+    bool coversAll = hw == HW_HOOD || hw == HW_TURBAN || hw == HW_HELM;
+    bool hideFront = coversAll || hw == HW_COIF;
+    bool longHair = p.hair == 5 || p.hair == 6;
+
+    /* Behind the head: hair, or a mail coif under a helm */
+    if (hw == HW_HELM) {
+        m_clear();
+        m_ellipse(HX, HY + 2, rx + 3, ry + 4);
+        paint_ex(B, C_STEEL, P_OUTLINE | P_SHADE, pat_checker, shade(C_STEEL, -0.25f));
+    } else if (!coversAll && p.hair != 8 && p.hair != 9) {
+        m_clear();
+        if (!hideFront) m_ellipse(HX, HY - 2, rx + 1.5f, ry + 0.5f);
+        if (longHair) m_rrect(HX - rx - 3, HY - ry + 4, 2 * rx + 6, ry + 20, 6);
+        if (p.hair == 7 && !hideFront) m_ellipse(HX + rx - 1, T + 3, 4.5f, 4.5f);
+        paint(B, hair, P_OUTLINE | P_SHADE);
     }
-}
 
-static void draw_headwear_back(const PortraitParts *p, float rx, float ry)
-{
-    if (p->headwear == HW_HOOD) {
-        Color c = p->clothing == PROF_PRIEST ? (Color){ 70, 64, 60, 255 } : (Color){ 110, 92, 70, 255 };
-        DrawEllipse((int)HX, (int)(HY + 4), rx + 46, ry + 44, c);
-        DrawRectangleRounded((Rectangle){ HX - rx - 60, HY + 40, (rx + 60) * 2, 150 }, 0.5f, 10, c);
+    /* Body and clothes */
+    m_clear();
+    m_rrect(HX - 33, HY + 21, 66, 44, 11);
+    if (p.clothing == PROF_SOLDIER) paint_ex(B, C_STEEL, P_OUTLINE | P_SHADE, pat_checker, shade(C_STEEL, -0.25f));
+    else paint(B, cloth, P_OUTLINE | P_SHADE);
+    bool highCollar = p.clothing == PROF_PRIEST || p.clothing == PROF_SOLDIER;
+    m_clear();
+    m_rect(HX - 5, HY + 9, 10, highCollar ? 13 : 15);
+    paint(B, shade(skin, -0.15f), P_OUTLINE);
+    if (!highCollar) {
+        m_clear();
+        m_tri((Vector2){ HX - 7, HY + 21 }, (Vector2){ HX + 7, HY + 21 }, (Vector2){ HX, HY + 30 });
+        paint(B, shade(skin, -0.15f), P_OUTLINE);
     }
-}
+    clothing_details(B, p.clothing, cloth);
 
-static void draw_headwear_front(const PortraitParts *p, float rx, float ry)
-{
-    float top = HY - ry;
-    switch (p->headwear) {
+    /* Head and ears */
+    m_clear();
+    m_ellipse(HX, HY, rx, ry);
+    if (HEADS[p.head % LOOK_HEADS].squareJaw) m_rrect(HX - rx + 1.5f, HY, 2 * rx - 3, ry - 0.5f, 4);
+    m_ellipse(HX - rx, HY + 1, 2.5f, 3.5f);
+    m_ellipse(HX + rx, HY + 1, 2.5f, 3.5f);
+    paint(B, skin, P_OUTLINE | P_SHADE);
+    Color skinDark = shade(skin, -0.22f);
+    dot(B, HX, HY + 3, skinDark);       /* nose */
+    dot(B, HX, HY + 4, skinDark);
+    dot(B, HX - 1, HY + 5, skinDark);
+    dot(B, (int)(HX - rx), HY + 1, skinDark);   /* ears */
+    dot(B, (int)(HX + rx) - 1, HY + 1, skinDark);
+
+    /* In front: hair */
+    if (!hideFront && p.hair != 9) {
+        m_clear();
+        switch (p.hair) {
+        case 0: case 5:         /* short, or long and parted */
+            m_ellipse(HX, T + 4, rx + 1, 7);
+            m_clip_below(HY - 7);
+            break;
+        case 1:                 /* side part */
+            m_ellipse(HX - 3, T + 5, rx, 8);
+            m_ellipse(HX + 4, T + 3, rx - 3, 5);
+            m_clip_below(HY - 6);
+            break;
+        case 2: case 6:         /* bowl cut, or long with a fringe */
+            m_ellipse(HX, T + 7, rx + 2, 10);
+            m_clip_below(HY - 5);
+            m_rect(HX - rx - 2, HY - 8, 4, 12);
+            m_rect(HX + rx - 2, HY - 8, 4, 12);
+            break;
+        case 3:                 /* curls */
+            m_ellipse(HX, T + 4, rx - 1, 5);
+            for (int i = 0; i < 7; i++) {
+                float a = 3.14159f * (0.08f + 0.84f * i / 6.0f);
+                m_ellipse(HX - cosf(a) * (rx - 1), T + 5 - sinf(a) * 4, 3.5f, 3.5f);
+            }
+            m_clip_below(HY - 7);
+            break;
+        case 4: case 7:         /* swept back, or tied back */
+            m_ellipse(HX + 2, T + 4, rx + 1, 7);
+            m_clip_below(HY - 8);
+            break;
+        case 8:                 /* tonsure: only the sides */
+            m_rrect(HX - rx - 1.5f, HY - 9, 5, 9, 2);
+            m_rrect(HX + rx - 3.5f, HY - 9, 5, 9, 2);
+            break;
+        }
+        paint(F, hair, P_OUTLINE | P_SHADE);
+    }
+
+    /* In front: headwear */
+    switch (hw) {
     case HW_COIF:
-        DrawEllipse((int)HX, (int)(top + 34), rx + 6, 52, (Color){ 232, 228, 216, 255 });
-        DrawLineEx((Vector2){ HX - rx, HY }, (Vector2){ HX - rx * 0.6f, HY + ry * 0.9f }, 6, (Color){ 232, 228, 216, 255 });
-        DrawLineEx((Vector2){ HX + rx, HY }, (Vector2){ HX + rx * 0.6f, HY + ry * 0.9f }, 6, (Color){ 232, 228, 216, 255 });
+        m_clear();
+        m_ellipse(HX, HY - 2, rx + 2, ry + 1);
+        m_clip_below(HY + 4);
+        g_ink = 0;
+        m_ellipse(HX, HY + 5, rx - 1.5f, ry - 3.5f);
+        g_ink = 1;
+        m_line(HX - rx + 0.5f, HY + 3, HX - 4, HY + ry + 1, 0.9f);
+        m_line(HX + rx - 0.5f, HY + 3, HX + 4, HY + ry + 1, 0.9f);
+        paint(F, C_LINEN, P_OUTLINE | P_SHADE);
         break;
     case HW_HOOD: {
-        Color c = p->clothing == PROF_PRIEST ? (Color){ 70, 64, 60, 255 } : (Color){ 110, 92, 70, 255 };
-        DrawRing((Vector2){ HX, HY + 6 }, rx + 8, rx + 30, 180, 360, 24, c);
-        DrawEllipse((int)HX, (int)(top + 10), rx + 20, 30, c);
+        Color c = p.clothing == PROF_PRIEST ? (Color){ 62, 56, 58, 255 } : pick(HOODS, 4, s, 21);
+        m_clear();
+        m_ellipse(HX, HY - 1, rx + 6, ry + 5);
+        m_rrect(HX - 27, HY + 13, 54, 17, 8);
+        g_ink = 0;
+        m_ellipse(HX, HY + 2, rx - 1, ry - 1.5f);
+        g_ink = 1;
+        paint(F, c, P_OUTLINE | P_SHADE);
     } break;
-    case HW_CAP:
-        DrawEllipse((int)HX, (int)(top + 14), rx + 22, 26, (Color){ 120, 50, 60, 255 });
-        DrawEllipse((int)HX, (int)(top + 4), rx * 0.8f, 28, (Color){ 140, 60, 70, 255 });
-        break;
-    case HW_TURBAN:
-        DrawEllipse((int)HX, (int)(top - 6), rx + 18, 58, (Color){ 236, 232, 222, 255 });
-        for (int i = 0; i < 3; i++)
-            DrawLineEx((Vector2){ HX - rx - 10 + i * 8, top + 30 - i * 26 }, (Vector2){ HX + rx + 10 - i * 8, top + 4 - i * 26 }, 7, (Color){ 210, 204, 190, 255 });
-        break;
-    case HW_FUR_HAT:
-        DrawRectangleRounded((Rectangle){ HX - rx * 0.75f, top - 50, rx * 1.5f, 70 }, 0.4f, 8, (Color){ 150, 50, 50, 255 });
-        DrawRectangleRounded((Rectangle){ HX - rx - 12, top + 4, (rx + 12) * 2, 40 }, 0.8f, 10, (Color){ 120, 96, 72, 255 });
-        break;
+    case HW_CAP: {
+        Color c = pick(CAPS, 4, s, 22);
+        m_clear();
+        m_ellipse(HX, T - 1, rx - 1, 5.5f);
+        m_clip_below((int)T + 2);
+        paint(F, c, P_OUTLINE | P_SHADE);
+        m_clear();
+        m_ellipse(HX + 1, T + 2, rx + 5, 4.5f);
+        paint(F, shade(c, -0.1f), P_OUTLINE | P_SHADE);
+    } break;
+    case HW_TURBAN: {
+        Color c = pick(TURBANS, 4, s, 23);
+        m_clear();
+        m_ellipse(HX, T + 2, rx + 4, 8);
+        m_ellipse(HX, T - 5, rx - 1, 8);
+        m_ellipse(HX + 2, T - 10, rx - 6, 5);
+        m_clip_below(HY - 6);
+        paint_ex(F, c, P_OUTLINE | P_SHADE, pat_folds, shade(c, -0.3f));
+        if (hsh(s, 24) % 2) {   /* a jewel */
+            m_clear();
+            m_ellipse(HX, T + 3, 1.6f, 1.6f);
+            paint(F, (Color){ 200, 50, 70, 255 }, P_OUTLINE);
+        }
+    } break;
+    case HW_FUR_HAT: {
+        m_clear();
+        m_rrect(HX - rx + 2, T - 9, 2 * rx - 4, 13, 4);
+        paint(F, pick(FELTS, 3, s, 25), P_OUTLINE | P_SHADE);
+        m_clear();
+        m_rrect(HX - rx - 2, T + 1, 2 * rx + 4, 7, 3);
+        paint_ex(F, (Color){ 128, 98, 70, 255 }, P_OUTLINE | P_SHADE, pat_fur, (Color){ 92, 68, 48, 255 });
+    } break;
     case HW_HELM:
-        tri((Vector2){ HX - rx - 8, top + 46 }, (Vector2){ HX, top - 50 }, (Vector2){ HX + rx + 8, top + 46 }, (Color){ 160, 168, 178, 255 });
-        DrawRectangle((int)(HX - rx - 10), (int)(top + 36), (int)(rx * 2 + 20), 16, (Color){ 130, 138, 150, 255 });
-        DrawRectangle((int)(HX - 6), (int)(top + 46), 12, 70, (Color){ 130, 138, 150, 255 });
+        m_clear();
+        m_tri((Vector2){ HX, T - 9 }, (Vector2){ HX - rx - 1, T + 7 }, (Vector2){ HX + rx + 1, T + 7 });
+        m_ellipse(HX, T + 5, rx + 1, 7);
+        m_clip_below((int)T + 9);
+        paint(F, C_STEEL, P_OUTLINE | P_SHADE);
+        m_clear();
+        m_rect(HX - rx - 2, T + 7, 2 * rx + 4, 3);
+        m_rect(HX - 1, T + 9, 2, 9);
+        paint(F, shade(C_STEEL, -0.2f), P_OUTLINE | P_SHADE);
         break;
     default: break;
     }
 }
 
-static void draw_figure(const PortraitParts *p)
+static Figure *figure_for(const struct World *w, int npc)
 {
-    Color skin = SKIN[p->skin % LOOK_SKINS], hair = HAIR[p->hairColor % 6];
-    float rx = (float)HEADS[p->head % LOOK_HEADS].rx, ry = (float)HEADS[p->head % LOOK_HEADS].ry;
-    draw_headwear_back(p, rx, ry);
-    draw_hair_back(p, hair, rx, ry);
-    draw_body(p, skin);
-    DrawCircle((int)(HX - rx + 4), (int)(HY + 6), 16, shade(skin, -0.06f));   /* ears */
-    DrawCircle((int)(HX + rx - 4), (int)(HY + 6), 16, shade(skin, -0.06f));
-    DrawEllipse((int)HX, (int)HY, rx, ry, skin);
-    DrawEllipse((int)HX, (int)(HY + ry * 0.12f), 10, 18, shade(skin, -0.10f));  /* nose */
-    draw_hair_front(p, hair, rx, ry);
-    draw_headwear_front(p, rx, ry);
+    Figure *lru = &g_fig[0];
+    for (int i = 0; i < FIGURE_CACHE; i++) {
+        if (g_fig[i].valid && g_fig[i].npc == npc) { g_fig[i].used = ++g_clock; return &g_fig[i]; }
+        if (lru->valid && (!g_fig[i].valid || g_fig[i].used < lru->used)) lru = &g_fig[i];
+    }
+    build_figure(lru, &w->npcs[npc]);
+    lru->valid = true;
+    lru->npc = npc;
+    lru->used = ++g_clock;
+    return lru;
 }
 
 /* ------------------------------------------------------------ face */
 
-/* A parabola from x0 to x1 at y, bulging by depth (positive = down). */
-static void curve(float x0, float x1, float y, float depth, float thick, Color c)
+static void draw_face(Layer *L, const Figure *f, Expression e, int dx, int dy)
 {
-    Vector2 prev = { x0, y };
-    for (int i = 1; i <= 12; i++) {
-        float t = i / 12.0f, u = t * 2 - 1;
-        Vector2 pt = { x0 + (x1 - x0) * t, y + depth * (1 - u * u) };
-        DrawLineEx(prev, pt, thick, c);
-        prev = pt;
-    }
-}
+    int ex = f->rx >= 14 ? 6 : 5, ey = HY - 1, my = HY + 8, cx = HX;
+    Color ink = { 34, 28, 30, 255 }, white = { 242, 238, 230, 255 };
+    Color lip = ColorLerp(shade(f->skin, -0.35f), (Color){ 140, 60, 60, 255 }, 0.4f);
+    Color brow = shade(f->hair, -0.25f);
+#define D(x, y, c) dot(L, (x) + dx, (y) + dy, (c))
+#define ROW(x0, x1, y, c) for (int _x = (x0); _x <= (x1); _x++) D(_x, (y), (c))
 
-static void draw_face(const PortraitParts *p, Expression e)
-{
-    float rx = (float)HEADS[p->head % LOOK_HEADS].rx, ry = (float)HEADS[p->head % LOOK_HEADS].ry;
-    Color skin = SKIN[p->skin % LOOK_SKINS];
-    Color ink = (Color){ 40, 34, 32, 255 }, white = (Color){ 245, 242, 236, 255 };
-    Color lip = ColorLerp(shade(skin, -0.35f), (Color){ 150, 70, 70, 255 }, 0.35f);
-    float ey = HY - ry * 0.06f, ex = rx * 0.38f, my = HY + ry * 0.50f, mw = rx * 0.36f;
-    float look = e == EXPR_THINKING ? 5.0f : 0.0f;
+    /* Eyes: x is the eye's centre pixel, mirrored about the head's centre. */
+    for (int side = 0; side < 2; side++) {
+        int x = side == 0 ? cx - ex : cx + ex - 1;
+        if (e == EXPR_SMILING) { D(x - 1, ey + 1, ink); D(x, ey, ink); D(x + 1, ey + 1, ink); continue; }
+        if (e == EXPR_TURNED_AWAY) { ROW(x - 1, x + 1, ey + 1, ink); continue; }
+        bool narrow = e == EXPR_STERN || e == EXPR_ANGRY;
+        if (!narrow) ROW(x - 1, x + 1, ey, white);
+        ROW(x - 1, x + 1, ey + 1, white);
+        if (e == EXPR_THINKING) D(x + 1, ey, ink);     /* looking up and aside */
+        else { if (!narrow) D(x, ey, ink); D(x, ey + 1, ink); }
+    }
 
-    /* Eyes */
-    for (int s = -1; s <= 1; s += 2) {
-        float x = HX + s * ex;
-        if (e == EXPR_TURNED_AWAY) { curve(x - 14, x + 14, ey, 4, 4, ink); continue; }
-        float open = e == EXPR_SMILING ? 6.0f : (e == EXPR_STERN || e == EXPR_ANGRY ? 7.0f : 10.0f);
-        DrawEllipse((int)x, (int)ey, 15, open, white);
-        DrawCircle((int)(x + look), (int)ey, open > 7 ? 6 : 5, ink);
+    /* Brows: inner and outer heights, positive = lower. */
+    for (int side = 0; side < 2; side++) {
+        int in = 0, out = 0;
+        switch (e) {
+        case EXPR_ANGRY: in = 1; out = -1; break;
+        case EXPR_STERN: in = 1; out = 0; break;
+        case EXPR_PLEASED: case EXPR_SMILING: in = -1; out = -1; break;
+        case EXPR_DOUBTFUL: if (side == 1) { in = -1; out = -2; } break;
+        case EXPR_THINKING: if (side == 0) { in = -1; out = -2; } break;
+        default: break;
+        }
+        for (int k = 0; k < 4; k++) {
+            int x = side == 0 ? cx - ex + 1 - k : cx + ex - 2 + k;
+            int y = ey - 2 + (int)lroundf(in + (out - in) * k / 3.0f);
+            D(x, y, brow);
+        }
     }
-    /* Brows: inner and outer heights per expression (negative = higher). */
-    float in = -22, out = -22;
-    switch (e) {
-    case EXPR_ANGRY: in = -10; out = -30; break;
-    case EXPR_STERN: in = -14; out = -20; break;
-    case EXPR_DOUBTFUL: in = -26; out = -24; break;
-    case EXPR_PLEASED: case EXPR_SMILING: in = -26; out = -24; break;
-    case EXPR_TURNED_AWAY: in = -16; out = -20; break;
-    default: break;
-    }
-    Color hair = HAIR[p->hairColor % 6];
-    for (int s = -1; s <= 1; s += 2) {
-        float x = HX + s * ex;
-        float o = out, i = in;
-        if (e == EXPR_DOUBTFUL && s > 0) { o = -36; i = -30; }   /* one brow up */
-        if (e == EXPR_THINKING && s < 0) { o = -34; i = -32; }
-        DrawLineEx((Vector2){ x - s * 18, ey + i }, (Vector2){ x + s * 20, ey + o }, 7, shade(hair, 0.05f));   /* inner end, outer end */
-    }
+
     /* Mouth */
     switch (e) {
-    case EXPR_SMILING:
-        DrawEllipse((int)HX, (int)(my + 4), mw, 16, lip);
-        DrawEllipse((int)HX, (int)(my - 2), mw, 9, skin);
+    case EXPR_PLEASED:
+        ROW(cx - 2, cx + 1, my, lip);
+        D(cx - 3, my - 1, lip); D(cx + 2, my - 1, lip);
         break;
-    case EXPR_PLEASED: curve(HX - mw, HX + mw, my, 10, 6, lip); break;
-    case EXPR_ANGRY: curve(HX - mw, HX + mw, my + 8, -12, 7, lip); break;
-    case EXPR_STERN: case EXPR_TURNED_AWAY: curve(HX - mw * 0.8f, HX + mw * 0.8f, my + 4, -5, 6, lip); break;
-    case EXPR_DOUBTFUL: DrawLineEx((Vector2){ HX - mw * 0.8f, my + 6 }, (Vector2){ HX + mw * 0.8f, my - 2 }, 6, lip); break;
-    case EXPR_THINKING: DrawLineEx((Vector2){ HX - mw * 0.3f, my + 2 }, (Vector2){ HX + mw * 0.7f, my + 2 }, 6, lip); break;
-    default: curve(HX - mw * 0.8f, HX + mw * 0.8f, my, 3, 6, lip); break;
+    case EXPR_SMILING: {
+        Color blush = ColorLerp(f->skin, (Color){ 224, 110, 110, 255 }, 0.4f);
+        for (int y = my - 1; y <= my + 1; y++) ROW(cx - 3, cx + 2, y, ((Color){ 84, 34, 38, 255 }));
+        ROW(cx - 2, cx + 1, my - 1, white);
+        ROW(cx - ex - 1, cx - ex, ey + 4, blush);
+        ROW(cx + ex - 1, cx + ex, ey + 4, blush);
+    } break;
+    case EXPR_STERN:
+        ROW(cx - 2, cx + 1, my, ColorLerp(lip, ink, 0.4f));
+        break;
+    case EXPR_ANGRY:
+        ROW(cx - 2, cx + 1, my, ColorLerp(lip, ink, 0.4f));
+        D(cx - 3, my + 1, lip); D(cx + 2, my + 1, lip);
+        break;
+    case EXPR_DOUBTFUL:
+        D(cx - 2, my + 1, lip); D(cx - 1, my, lip); D(cx, my, lip); D(cx + 1, my - 1, lip); D(cx + 2, my - 1, lip);
+        break;
+    case EXPR_THINKING:
+        ROW(cx, cx + 2, my, lip);
+        break;
+    default:
+        ROW(cx - 2, cx + 1, my, lip);
+        break;
+    }
+#undef ROW
+#undef D
+}
+
+/* ------------------------------------------------------------ composing */
+
+/* Copies the opaque pixels of src over dst, moved by (dx, dy). Rows past the
+ * bottom repeat the last row, so a hop doesn't open a gap under the body. */
+static void over(Layer *dst, const Layer *src, int dx, int dy)
+{
+    for (int y = 0; y < H; y++) {
+        int sy = y - dy;
+        if (sy < 0) continue;
+        if (sy > H - 1) sy = H - 1;
+        for (int x = 0; x < W; x++) {
+            int sx = x - dx;
+            if (sx < 0 || sx >= W) continue;
+            Color c = src->px[sy][sx];
+            if (c.a) dst->px[y][x] = c;
+        }
     }
 }
 
-/* ------------------------------------------------------------ caches */
-
-static CacheSlot *cache_get(CacheSlot *slots, int count, int npc, int w, int h, bool *fresh)
+static void compose(Layer *out, const Figure *f, int realm, Expression e, int dx, int dy)
 {
-    CacheSlot *lru = &slots[0];
-    for (int i = 0; i < count; i++) {
-        if (slots[i].rt.id && slots[i].npc == npc) { slots[i].used = ++g_clock; *fresh = false; return &slots[i]; }
-        if (!slots[i].rt.id || slots[i].used < lru->used) lru = &slots[i];
-    }
-    if (!lru->rt.id) { lru->rt = LoadRenderTexture(w, h); SetTextureFilter(lru->rt.texture, TEXTURE_FILTER_BILINEAR); }
-    lru->npc = npc;
-    lru->used = ++g_clock;
-    *fresh = true;
-    return lru;
+    *out = *backdrop_for(realm);
+    over(out, &f->back, dx, dy);
+    draw_face(out, f, e, dx, dy);
+    over(out, &f->front, dx, dy);
 }
 
-static RenderTexture2D *figure_for(const struct World *w, int npc)
+static Texture2D texture_of(void *pixels, int w, int h)
 {
-    bool fresh;
-    CacheSlot *s = cache_get(g_figures, FIGURE_CACHE, npc, PORTRAIT_W, PORTRAIT_H, &fresh);
-    if (fresh) {
-        PortraitParts p = portrait_parts(&w->npcs[npc]);
-        BeginTextureMode(s->rt);
-        ClearBackground(BLANK);
-        draw_figure(&p);
-        EndTextureMode();
-    }
-    return &s->rt;
-}
-
-static RenderTexture2D *backdrop_for(int realm)
-{
-    if (realm < 0 || realm >= R_COUNT) realm = 0;
-    if (!g_backdropDone[realm]) {
-        g_backdrops[realm] = LoadRenderTexture(PORTRAIT_W, PORTRAIT_H);
-        SetTextureFilter(g_backdrops[realm].texture, TEXTURE_FILTER_BILINEAR);
-        BeginTextureMode(g_backdrops[realm]);
-        draw_backdrop(realm);
-        EndTextureMode();
-        g_backdropDone[realm] = true;
-    }
-    return &g_backdrops[realm];
-}
-
-/* Render textures are stored upside down: draw them with a flipped source. */
-static void blit(RenderTexture2D *rt, float x, float y)
-{
-    DrawTextureRec(rt->texture, (Rectangle){ 0, 0, (float)rt->texture.width, -(float)rt->texture.height }, (Vector2){ x, y }, WHITE);
+    Image img = { pixels, w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 };
+    Texture2D t = LoadTextureFromImage(img);
+    SetTextureFilter(t, TEXTURE_FILTER_POINT);
+    return t;
 }
 
 void portrait_init(void)
 {
-    g_frame = LoadRenderTexture(PORTRAIT_W, PORTRAIT_H);
-    SetTextureFilter(g_frame.texture, TEXTURE_FILTER_BILINEAR);
-    g_frameImage = (UiImage){ g_frame.texture, { 0, 0, PORTRAIT_W, -PORTRAIT_H } };
+    memset(&g_out, 0, sizeof g_out);
+    g_frameTex = texture_of(g_out.px, W, H);
+    g_frameImage = (UiImage){ g_frameTex, { 0, 0, W, H } };
+    g_last.npc = -1;
 }
 
 void portrait_shutdown(void)
 {
-    for (int i = 0; i < FIGURE_CACHE; i++) if (g_figures[i].rt.id) UnloadRenderTexture(g_figures[i].rt);
-    for (int i = 0; i < THUMB_CACHE; i++) if (g_thumbs[i].rt.id) UnloadRenderTexture(g_thumbs[i].rt);
-    for (int r = 0; r < R_COUNT; r++) if (g_backdropDone[r]) UnloadRenderTexture(g_backdrops[r]);
-    if (g_frame.id) UnloadRenderTexture(g_frame);
-    memset(g_figures, 0, sizeof g_figures);
-    memset(g_thumbs, 0, sizeof g_thumbs);
+    for (int i = 0; i < THUMB_CACHE; i++) if (g_thumb[i].tex.id) UnloadTexture(g_thumb[i].tex);
+    if (g_frameTex.id) UnloadTexture(g_frameTex);
+    memset(g_thumb, 0, sizeof g_thumb);
+    for (int i = 0; i < FIGURE_CACHE; i++) g_fig[i].valid = false;
     memset(g_backdropDone, 0, sizeof g_backdropDone);
+    g_frameTex = (Texture2D){ 0 };
+    g_last.npc = -1;
 }
 
 const UiImage *portrait_frame(const struct World *w, int npcIndex, Expression e, float react)
 {
-    const Npc *n = &w->npcs[npcIndex];
-    PortraitParts p = portrait_parts(n);
-    RenderTexture2D *fig = figure_for(w, npcIndex), *bg = backdrop_for(n->realm);
-    /* A reaction plays as a short hop (good news) or a head shake (bad). */
-    float dx = 0, dy = 0;
-    if (react >= 0 && react < 0.3f) {
-        float k = sinf(react / 0.3f * 3.14159265f);
+    int dx = 0, dy = 0;
+    if (react >= 0 && react < 0.36f) {
         bool bad = e == EXPR_ANGRY || e == EXPR_STERN || e == EXPR_DOUBTFUL || e == EXPR_TURNED_AWAY;
-        if (bad) dx = 8 * sinf(react / 0.3f * 3.14159265f * 4) * (1 - react / 0.3f);
-        else dy = -12 * k;
+        if (bad) dx = ((int)(react / 0.06f) % 2) ? 1 : -1;     /* head shake */
+        else dy = react < 0.18f ? -2 : -1;                     /* a little hop */
     }
-    BeginTextureMode(g_frame);
-    ClearBackground(BLANK);
-    blit(bg, 0, 0);
-    rlPushMatrix();
-    rlTranslatef(dx, dy, 0);
-    blit(fig, 0, 0);
-    draw_face(&p, e);
-    rlPopMatrix();
-    EndTextureMode();
+    if (g_last.npc == npcIndex && g_last.e == (int)e && g_last.dx == dx && g_last.dy == dy) return &g_frameImage;
+    Figure *f = figure_for(w, npcIndex);
+    compose(&g_out, f, w->npcs[npcIndex].realm, e, dx, dy);
+    UpdateTexture(g_frameTex, g_out.px);
+    g_last.npc = npcIndex;
+    g_last.e = (int)e;
+    g_last.dx = dx;
+    g_last.dy = dy;
     return &g_frameImage;
 }
 
 const UiImage *portrait_thumb(const struct World *w, int npcIndex)
 {
-    bool fresh;
-    CacheSlot *s = cache_get(g_thumbs, THUMB_CACHE, npcIndex, THUMB_SIZE, THUMB_SIZE, &fresh);
-    int slot = (int)(s - g_thumbs);
-    if (fresh) {
-        const Npc *n = &w->npcs[npcIndex];
-        PortraitParts p = portrait_parts(n);
-        RenderTexture2D *fig = figure_for(w, npcIndex), *bg = backdrop_for(n->realm);
-        /* Head and shoulders: a 330 px square around the head, scaled down. */
-        Camera2D cam = { .offset = { THUMB_SIZE / 2.0f, THUMB_SIZE / 2.0f }, .target = { HX, HY + 50 }, .zoom = THUMB_SIZE / 330.0f };
-        BeginTextureMode(s->rt);
-        ClearBackground(BLANK);
-        BeginMode2D(cam);
-        blit(bg, 0, 0);
-        blit(fig, 0, 0);
-        draw_face(&p, EXPR_NEUTRAL);
-        EndMode2D();
-        EndTextureMode();
+    Thumb *t = &g_thumb[0];
+    for (int i = 0; i < THUMB_CACHE; i++) {
+        if (g_thumb[i].valid && g_thumb[i].npc == npcIndex) { g_thumb[i].used = ++g_clock; return &g_thumb[i].img; }
+        if (t->valid && (!g_thumb[i].valid || g_thumb[i].used < t->used)) t = &g_thumb[i];
     }
-    g_thumbImages[slot] = (UiImage){ s->rt.texture, { 0, 0, THUMB_SIZE, -THUMB_SIZE } };
-    return &g_thumbImages[slot];
+    Figure *f = figure_for(w, npcIndex);
+    compose(&g_tmp, f, w->npcs[npcIndex].realm, EXPR_NEUTRAL, 0, 0);
+    static Color crop[THUMB * THUMB];
+    int x0 = HX - THUMB / 2, y0 = HY - 24;
+    for (int y = 0; y < THUMB; y++)
+        for (int x = 0; x < THUMB; x++) crop[y * THUMB + x] = g_tmp.px[y0 + y][x0 + x];
+    if (!t->tex.id) t->tex = texture_of(crop, THUMB, THUMB);
+    else UpdateTexture(t->tex, crop);
+    t->img = (UiImage){ t->tex, { 0, 0, THUMB, THUMB } };
+    t->valid = true;
+    t->npc = npcIndex;
+    t->used = ++g_clock;
+    return &t->img;
 }

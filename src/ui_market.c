@@ -569,7 +569,11 @@ static void portrait(App *app, Npc *n)
     /* The picture keeps its shape and fills the slot (last frame's size). */
     Clay_ElementData slot = Clay_GetElementData(CLAY_ID("Portrait"));
     float h = slot.found ? slot.boundingBox.height : 300, w = slot.found ? slot.boundingBox.width : 280;
-    float ih = fminf(h, w * PORTRAIT_H / (float)PORTRAIT_W), iw = ih * PORTRAIT_W / (float)PORTRAIT_H;
+    /* Whole-number scaling keeps the pixel art's pixels square. */
+    float px = fminf(h / PORTRAIT_H, w / PORTRAIT_W) * app->uiScale;   /* screen pixels per art pixel */
+    float whole = floorf(px * 1.1f);   /* up to 10% over: the slot clips the edge */
+    float scale = (whole >= 1 && whole >= px * 0.85f ? whole : px) / app->uiScale;   /* else fill the slot */
+    float ih = PORTRAIT_H * scale, iw = PORTRAIT_W * scale;
     CLAY({ .id = CLAY_ID("Portrait"),
            .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(240) },
                        .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_BOTTOM } },
@@ -717,7 +721,7 @@ static void stall(App *app, int npcIndex)
                        .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
            .backgroundColor = cc(selected ? NORD2 : (hover ? NORD1 : dim(NORD1, 120))), .cornerRadius = CLAY_CORNER_RADIUS(10),
            .border = { .color = cca(NORD8, selected ? 255 : 0), .width = CLAY_BORDER_OUTSIDE(selected ? 2 : 0) } }) {
-        CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(48), CLAY_SIZING_FIXED(48) } },
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(PORTRAIT_THUMB), CLAY_SIZING_FIXED(PORTRAIT_THUMB) } },
                .image = { .imageData = (void *)portrait_thumb(w, npcIndex) },
                .border = { .color = cca(realm->color, 200), .width = CLAY_BORDER_OUTSIDE(1) } }) {}
         CLAY({ .layout = { .childGap = 1, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
