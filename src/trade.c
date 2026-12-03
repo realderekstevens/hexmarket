@@ -17,6 +17,13 @@ DealQuote trade_quote(const struct World *w, const Npc *n, const Inventory *play
     q.empty = true;
     q.available = true;
     Inventory after = *player;
+    for (int g = 0; g < COIN_COUNT; g++) {
+        if (b->buy[g] || b->sell[g]) q.hasCoins = true;
+        q.coinsIn += b->sell[g] * GOODS[g].value;
+        q.coinsOut += b->buy[g] * GOODS[g].value;
+        if (b->buy[g] < 0 || b->sell[g] < 0 || b->buy[g] > n->stock.count[g] || b->sell[g] > player->count[g]) q.available = false;
+        after.count[g] += b->buy[g] - b->sell[g];
+    }
     for (int g = COIN_COUNT; g < GOOD_COUNT; g++) {
         if (b->buy[g] || b->sell[g]) q.empty = false;
         q.buyTotal += b->buy[g] * npc_sell_price(w, n, g);
@@ -26,10 +33,18 @@ DealQuote trade_quote(const struct World *w, const Npc *n, const Inventory *play
         after.count[g] += b->buy[g] - b->sell[g];
     }
     q.net = q.buyTotal - q.sellTotal;
+    q.gap = (q.buyTotal + q.coinsOut) - (q.sellTotal + q.coinsIn);
     q.weightAfter = inv_weight(&after);
     q.capacityAfter = inv_capacity(&after);
-    q.playerCanPay = q.net <= 0 || inv_purse(player) >= q.net;
-    q.npcCanPay = q.net >= 0 || inv_purse(&n->stock) >= -q.net;
+    if (q.hasCoins) {
+        /* The coins are the payment: availability covers both purses, and
+         * the trader takes the deal only if your side is worth at least theirs. */
+        q.playerCanPay = q.gap <= 0;
+        q.npcCanPay = true;
+    } else {
+        q.playerCanPay = q.net <= 0 || inv_purse(player) >= q.net;
+        q.npcCanPay = q.net >= 0 || inv_purse(&n->stock) >= -q.net;
+    }
     q.fits = q.weightAfter <= q.capacityAfter + 0.001f;
     q.ok = !q.empty && q.available && !q.refused && q.playerCanPay && q.npcCanPay && q.fits;
     return q;
@@ -38,7 +53,70 @@ DealQuote trade_quote(const struct World *w, const Npc *n, const Inventory *play
 bool trade_execute(const struct World *w, Npc *n, Inventory *player, Basket *b, DealQuote *out)
 {
     DealQuote q = trade_quote(w, n, player, b);
-    return trade_execute_at(w, n, player, b, q.net, out);
+    if (!q.hasCoins) return trade_execute_at(w, n, player, b, q.net, out);
+    if (out) *out = q;
+    if (!q.ok) return false;
+    for (int g = 0; g < GOOD_COUNT; g++) {   /* goods and coins exactly as placed */
+        int d = b->buy[g] - b->sell[g];
+        player->count[g] += d;
+        n->stock.count[g] -= d;
+    }
+    if (q.buyTotal + q.sellTotal >= TRADE_REP_MIN_VALUE) n->reputation++;
+    memset(b, 0, sizeof(*b));
+    return true;
+}
+
+/* Pays exactly `amount` from coins[] (1, 10, 100 d) using the largest coins
+ * first; with denominations that divide each other this finds an exact
+ * payment whenever one exists. */
+static bool pay_exact(const int *have, int amount, int *out)
+{
+    for (int g = COIN_COUNT - 1; g >= 0; g--) {
+        int v = GOODS[g].value;
+        out[g] = amount / v < have[g] ? amount / v : have[g];
+        amount -= out[g] * v;
+    }
+    return amount == 0;
+}
+
+bool trade_balance(const struct World *w, const Npc *n, const Inventory *player, Basket *b)
+{
+    for (int g = 0; g < COIN_COUNT; g++) b->buy[g] = b->sell[g] = 0;
+    DealQuote q = trade_quote(w, n, player, b);
+    if (q.net == 0) return true;
+    bool playerPays = q.net > 0;
+    int amount = playerPays ? q.net : -q.net;
+    const int *payer = playerPays ? player->count : n->stock.count;
+    const int *payee = playerPays ? n->stock.count : player->count;
+
+    /* The payer's coins: least overpayment that the payee can make change
+     * for, then fewest coins. Ducats and groats are enumerated, pennies fill. */
+    const int D = GOOD_DUCAT, G = GOOD_GROAT, P = GOOD_PENNY;
+    int maxD = payer[D] < amount / 100 + 1 ? payer[D] : amount / 100 + 1;
+    int maxG = payer[G] < amount / 10 + 1 ? payer[G] : amount / 10 + 1;
+    int best[COIN_COUNT] = { 0 }, bestChange[COIN_COUNT] = { 0 }, bestOver = -1, bestCoins = 0;
+    for (int d = 0; d <= maxD; d++) {
+        for (int gr = 0; gr <= maxG; gr++) {
+            int rest = amount - d * 100 - gr * 10;
+            int p = rest > 0 ? rest : 0;
+            if (p > payer[P]) continue;
+            int over = d * 100 + gr * 10 + p - amount;
+            int change[COIN_COUNT] = { 0 };
+            if (over > 0 && !pay_exact(payee, over, change)) continue;
+            int coins = d + gr + p + change[0] + change[1] + change[2];
+            if (bestOver < 0 || over < bestOver || (over == bestOver && coins < bestCoins)) {
+                bestOver = over;
+                bestCoins = coins;
+                best[D] = d; best[G] = gr; best[P] = p;
+                memcpy(bestChange, change, sizeof change);
+            }
+        }
+    }
+    if (bestOver < 0) return false;
+    int *payerSide = playerPays ? b->sell : b->buy;
+    int *payeeSide = playerPays ? b->buy : b->sell;
+    for (int g = 0; g < COIN_COUNT; g++) { payerSide[g] = best[g]; payeeSide[g] = bestChange[g]; }
+    return true;
 }
 
 bool trade_execute_at(const struct World *w, Npc *n, Inventory *player, Basket *b, int net, DealQuote *out)

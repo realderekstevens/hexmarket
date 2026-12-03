@@ -158,6 +158,83 @@ int main(int argc, char **argv)
         CHECK(!hq.fits && !hq.ok, "100 weight of timber does not fit a merchant on foot");
     }
 
+    /* Coins in the offer: once coins are in the basket they move exactly as
+     * placed, nothing settles automatically, and Balance evens the deal. */
+    {
+        Npc m = *vm;
+        npc_restock(&w, &m, 1);
+        memset(m.stock.count, 0, sizeof(int) * COIN_COUNT);
+        m.stock.count[GOOD_PENNY] = 40;
+        m.stock.count[GOOD_GROAT] = 30;
+        int g = -1;
+        for (int k = COIN_COUNT; k < GOOD_COUNT; k++)
+            if (m.stock.count[k] && npc_sell_price(&w, &m, k) % 100 && npc_sell_price(&w, &m, k) < 300) { g = k; break; }
+        CHECK(g >= 0, "merchant sells something not priced in whole ducats");
+        int price = npc_sell_price(&w, &m, g);
+
+        Inventory p = { 0 };
+        p.count[GOOD_DUCAT] = 5;   /* only gold: buying needs change */
+        Basket b = { 0 };
+        b.buy[g] = 1;
+        DealQuote q0 = trade_quote(&w, &m, &p, &b);
+        CHECK(!q0.hasCoins && q0.net == price, "no coins offered: settles automatically as before");
+
+        CHECK(trade_balance(&w, &m, &p, &b), "balance finds ducats plus change");
+        DealQuote q = trade_quote(&w, &m, &p, &b);
+        CHECK(q.hasCoins && q.gap == 0 && q.ok, "balanced deal is even (gap %d)", q.gap);
+        CHECK(b.sell[GOOD_DUCAT] == (price + 99) / 100, "pays with the fewest ducats (%d)", b.sell[GOOD_DUCAT]);
+        CHECK(q.coinsIn - q.coinsOut == price, "change makes it exact (%d in, %d out, price %d)", q.coinsIn, q.coinsOut, price);
+
+        Basket placed = b;
+        int total = inv_purse(&p) + inv_purse(&m.stock);
+        CHECK(trade_execute(&w, &m, &p, &b, NULL), "coin deal executes");
+        CHECK(p.count[g] == 1 && inv_purse(&p) == 500 - price, "player paid the price");
+        CHECK(p.count[GOOD_DUCAT] == 5 - placed.sell[GOOD_DUCAT] && p.count[GOOD_PENNY] == placed.buy[GOOD_PENNY]
+              && p.count[GOOD_GROAT] == placed.buy[GOOD_GROAT], "coins moved exactly as placed, not re-minted");
+        CHECK(inv_purse(&p) + inv_purse(&m.stock) == total, "coin conserved");
+
+        /* Too little is refused; too much is accepted and the surplus is lost. */
+        m.stock.count[g] = 3;
+        Inventory rich = { 0 };
+        rich.count[GOOD_PENNY] = 1000;
+        Basket shortB = { 0 };
+        shortB.buy[g] = 1;
+        shortB.sell[GOOD_PENNY] = price - 1;
+        DealQuote qs = trade_quote(&w, &m, &rich, &shortB);
+        CHECK(qs.gap == 1 && !qs.ok, "one penny short is refused");
+        Basket overB = shortB;
+        overB.sell[GOOD_PENNY] = price + 5;
+        DealQuote qo = trade_quote(&w, &m, &rich, &overB);
+        CHECK(qo.gap == -5 && qo.ok, "overpaying is accepted (gap %d)", qo.gap);
+        CHECK(trade_execute(&w, &m, &rich, &overB, NULL) && rich.count[GOOD_PENNY] == 1000 - price - 5, "overpayment is kept by the trader");
+
+        /* Coins you don't have can't be offered. */
+        Basket fake = { 0 };
+        fake.sell[GOOD_DUCAT] = 9;
+        fake.buy[g] = m.stock.count[g] ? 1 : 0;
+        CHECK(!trade_quote(&w, &m, &p, &fake).available, "can't offer coins you don't have");
+
+        /* Selling: the trader's coins go on their side. */
+        Inventory seller = { 0 };
+        seller.count[GOOD_RAW_WOOL] = 3;
+        Basket sb = { 0 };
+        sb.sell[GOOD_RAW_WOOL] = 3;
+        if (npc_will_buy(&w, &m, GOOD_RAW_WOOL)) {
+            int want = 3 * npc_buy_price(&w, &m, GOOD_RAW_WOOL);
+            CHECK(trade_balance(&w, &m, &seller, &sb), "balance pays the seller");
+            DealQuote qq = trade_quote(&w, &m, &seller, &sb);
+            CHECK(qq.gap == 0 && qq.coinsOut - qq.coinsIn == want && qq.ok, "trader pays %d (out %d)", want, qq.coinsOut);
+        }
+
+        /* Balance fails, leaving no coins, when the payer can't cover it. */
+        Inventory broke = { 0 };
+        broke.count[GOOD_PENNY] = 3;
+        Basket bb = { 0 };
+        bb.buy[g] = 1;
+        bb.sell[GOOD_PENNY] = 2;
+        CHECK(!trade_balance(&w, &m, &broke, &bb) && bb.sell[GOOD_PENNY] == 0, "balance fails cleanly without enough coin");
+    }
+
     /* Every city can reach every other city from Constantinople over land or coast. */
     {
         int from = -1;

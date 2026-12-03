@@ -71,7 +71,11 @@ static void finish_deal(App *app, Npc *n, int net, bool haggled)
 {
     Basket before = app->market.basket;
     DealQuote q;
-    if (!trade_execute_at(&app->world, n, &app->player.inv, &app->market.basket, net, &q)) return;
+    bool coins = trade_quote(&app->world, n, &app->player.inv, &before).hasCoins;
+    if (coins) {   /* the coins in the offers are the payment */
+        if (!trade_execute(&app->world, n, &app->player.inv, &app->market.basket, &q)) return;
+        net = q.coinsIn - q.coinsOut;
+    } else if (!trade_execute_at(&app->world, n, &app->player.inv, &app->market.basket, net, &q)) return;
     int items = 0;
     for (int g = COIN_COUNT; g < GOOD_COUNT; g++) items += before.buy[g] + before.sell[g];
     const char *how = haggled ? " after haggling" : "";
@@ -174,12 +178,12 @@ static void tile(Zone zone, int g, int count, bool refused, TileClick *click)
 }
 
 /* A grid of goods tiles: 2x2 goods first, two to a row, then 1x1 goods in
- * rows of GRID_COLS. counts[g] > 0 shows the good; coins are left out. */
+ * rows of GRID_COLS (coins first). counts[g] > 0 shows the good. */
 static TileClick tile_grid(Zone zone, const int *counts, const bool *refused)
 {
     TileClick click = { -1, 0 };
     int big[GOOD_COUNT], small[GOOD_COUNT], nb = 0, ns = 0;
-    for (int g = COIN_COUNT; g < GOOD_COUNT; g++) {
+    for (int g = 0; g < GOOD_COUNT; g++) {
         if (counts[g] <= 0) continue;
         if (icon_tile_cells(g) > 1) big[nb++] = g; else small[ns++] = g;
     }
@@ -201,7 +205,7 @@ static TileClick tile_grid(Zone zone, const int *counts, const bool *refused)
 
 static bool any_goods(const int *counts)
 {
-    for (int g = COIN_COUNT; g < GOOD_COUNT; g++) if (counts[g] > 0) return true;
+    for (int g = 0; g < GOOD_COUNT; g++) if (counts[g] > 0) return true;
     return false;
 }
 
@@ -282,6 +286,14 @@ static Deal deal_state(App *app, Npc *n)
     d.canPay = d.price <= 0 || inv_purse(&app->player.inv) >= d.price;
     d.npcCanPay = d.price >= 0 || inv_purse(&n->stock) >= -d.price;
     d.ok = !d.q.empty && d.q.available && !d.q.refused && d.q.fits && d.canPay && d.npcCanPay;
+    if (d.q.hasCoins) {
+        d.ok = d.q.ok;
+        if (d.q.empty) d.problem = "Add some goods: coins alone aren't a deal.";
+        else if (d.q.refused) d.problem = "They refuse goods they dislike.";
+        else if (!d.q.available) d.problem = "You can't offer more than you have.";
+        else if (!d.q.fits) d.problem = "Too heavy. A packhorse would help.";
+        return d;
+    }
     if (!d.q.empty) {
         if (d.q.refused) d.problem = "They refuse goods they dislike.";
         else if (!d.canPay) d.problem = "You don't have enough coin.";
@@ -301,7 +313,7 @@ static void their_column(App *app, Npc *n, const Deal *d)
     for (int g = 0; g < GOOD_COUNT; g++) left[g] = n->stock.count[g] - b->buy[g];
 
     CLAY({ .layout = { .sizing = { CLAY_SIZING_FIT(0), CLAY_SIZING_GROW(0) }, .childGap = 14, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-        TileClick c = offer_box("TheirOffer", "THEIR OFFER", ZONE_THEIR_OFFER, b->buy, d->q.buyTotal, "Click their goods below to add them.");
+        TileClick c = offer_box("TheirOffer", "THEIR OFFER", ZONE_THEIR_OFFER, b->buy, d->q.buyTotal + d->q.coinsOut, "Click their goods below to add them.");
         if (c.good >= 0) { b->buy[c.good] -= abs(c.delta); if (b->buy[c.good] < 0) b->buy[c.good] = 0; }
 
         c = goods_box("TheirGoods", "THEIR GOODS", ui_fmt("purse %s", ui_thousands(inv_purse(&n->stock), " d").chars),
@@ -322,10 +334,10 @@ static void your_column(App *app, Npc *n, const Deal *d)
     Inventory *inv = &app->player.inv;
     int left[GOOD_COUNT];
     bool refused[GOOD_COUNT];
-    for (int g = 0; g < GOOD_COUNT; g++) { left[g] = inv->count[g] - b->sell[g]; refused[g] = !npc_will_buy(w, n, g); }
+    for (int g = 0; g < GOOD_COUNT; g++) { left[g] = inv->count[g] - b->sell[g]; refused[g] = !good_is_coin(g) && !npc_will_buy(w, n, g); }
 
     CLAY({ .layout = { .sizing = { CLAY_SIZING_FIT(0), CLAY_SIZING_GROW(0) }, .childGap = 14, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-        TileClick c = offer_box("YourOffer", "YOUR OFFER", ZONE_YOUR_OFFER, b->sell, d->q.sellTotal, "Click your goods below to offer them.");
+        TileClick c = offer_box("YourOffer", "YOUR OFFER", ZONE_YOUR_OFFER, b->sell, d->q.sellTotal + d->q.coinsIn, "Click your goods or coins below to offer them.");
         if (c.good >= 0) { b->sell[c.good] -= abs(c.delta); if (b->sell[c.good] < 0) b->sell[c.good] = 0; }
 
         /* Load after the deal, as a bar. */
@@ -391,8 +403,14 @@ static void middle_column(App *app, Npc *n, Deal *d)
 {
     World *w = &app->world;
     Market *m = &app->market;
-    static bool doDeal, doClear;
+    static bool doDeal, doClear, doBalance;
     if (doClear) { doClear = false; memset(&m->basket, 0, sizeof(m->basket)); m->status[0] = 0; m->npcLine[0] = 0; }
+    if (doBalance) {
+        doBalance = false;
+        if (!trade_balance(w, n, &app->player.inv, &m->basket))
+            snprintf(m->status, sizeof m->status, "The coins on hand can't even this out (yours for paying, theirs for change).");
+        *d = deal_state(app, n);
+    }
     if (doDeal) {
         doDeal = false;
         if (d->ok) finish_deal(app, n, d->price, d->haggling);
@@ -436,8 +454,16 @@ static void middle_column(App *app, Npc *n, Deal *d)
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 16, 16, 12, 12 }, .childGap = 10,
                            .layoutDirection = CLAY_TOP_TO_BOTTOM },
                .backgroundColor = cc(NORD1), .cornerRadius = CLAY_CORNER_RADIUS(10) }) {
-            if (d->q.empty) {
-                hint("Click goods to put them in the offers. Right-click puts one back; Shift moves five.");
+            if (d->q.hasCoins && !d->q.empty) {
+                total_row("Their side", ui_thousands(d->q.buyTotal + d->q.coinsOut, " d"), NORD6, 16);
+                total_row("Your side", ui_thousands(d->q.sellTotal + d->q.coinsIn, " d"), NORD6, 16);
+                if (d->q.gap > 0) total_row("You're short", ui_thousands(d->q.gap, " d"), BAD_BADGE, 20);
+                else if (d->q.gap < 0) total_row("You're paying extra", ui_thousands(-d->q.gap, " d"), NORD13, 20);
+                else total_row("An even deal", CLAY_STRING("0 d"), GOOD_BADGE, 20);
+                if (d->problem) CLAY_TEXT(ui_str(d->problem), ui_text(FONT_MEDIUM, 15, BAD_BADGE));
+            } else if (d->q.empty) {
+                if (d->problem) CLAY_TEXT(ui_str(d->problem), ui_text(FONT_MEDIUM, 15, BAD_BADGE));
+                else hint("Click goods and coins to put them in the offers. Right-click puts one back; Shift moves five.");
             } else {
                 if (d->price >= 0)
                     total_row(d->haggling ? "Their price: you pay" : "You pay", ui_thousands(d->price, " d"), d->canPay ? NORD13 : BAD_BADGE, 20);
@@ -446,10 +472,12 @@ static void middle_column(App *app, Npc *n, Deal *d)
                 if (d->problem) CLAY_TEXT(ui_str(d->problem), ui_text(FONT_MEDIUM, 15, BAD_BADGE));
             }
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10 } }) {
-                ui_control("DealClear", 0, CTRL_BUTTON, "Nevermind", &doClear, 150, 48, d->q.empty);
+                ui_control("DealClear", 0, CTRL_BUTTON, "Nevermind", &doClear, 140, 48, d->q.empty && !d->q.hasCoins);
+                ui_control("DealBalance", 0, CTRL_BUTTON, "Balance", &doBalance, 120, 48, d->q.empty || d->haggling);
                 ui_control("DealGo", 0, CTRL_BUTTON, d->haggling ? "Accept their price" : "Offer", &doDeal, 0, 48, !d->ok);
             }
-            if (!d->q.empty) haggle_section(app, n, &d->q, d->price);
+            if (d->q.hasCoins && !d->q.empty) hint("Haggling works on the goods alone: take the coins out to haggle.");
+            else if (!d->q.empty) haggle_section(app, n, &d->q, d->price);
         }
     }
 }
@@ -539,13 +567,15 @@ static void tooltip(App *app)
            .border = { .color = cc(NORD3), .width = CLAY_BORDER_OUTSIDE(1) } }) {
         CLAY_TEXT(ui_str(GOODS[g].name), ui_text(FONT_BOLD, 17, NORD6));
         CLAY({ .layout = { .childGap = 8, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
-            if (!buys) CLAY_TEXT(CLAY_STRING("They won't buy this"), ui_text(FONT_MEDIUM, 15, BAD_BADGE));
+            if (good_is_coin(g)) CLAY_TEXT(ui_fmt("Worth %d d each", GOODS[g].value), ui_text(FONT_MEDIUM, 15, NORD13));
+            else if (!buys) CLAY_TEXT(CLAY_STRING("They won't buy this"), ui_text(FONT_MEDIUM, 15, BAD_BADGE));
             else CLAY_TEXT(ui_fmt("%s %s each", theirs ? "They sell at" : "They pay",
                                   ui_thousands(theirs ? npc_sell_price(w, n, g) : npc_buy_price(w, n, g), " d").chars),
                            ui_text(FONT_MEDIUM, 15, NORD13));
-            bias_badge(npc_bias(w, n, g), theirs);
+            if (!good_is_coin(g)) bias_badge(npc_bias(w, n, g), theirs);
         }
-        CLAY_TEXT(ui_fmt("Base %d d · weight %g", GOODS[g].value, GOODS[g].weight), ui_text(FONT_REGULAR, 14, dim(NORD4, 170)));
+        if (!good_is_coin(g))
+            CLAY_TEXT(ui_fmt("Base %d d · weight %g", GOODS[g].value, GOODS[g].weight), ui_text(FONT_REGULAR, 14, dim(NORD4, 170)));
         if (GOODS[g].carry) CLAY_TEXT(ui_fmt("Carries %d more · eats %d d a day", GOODS[g].carry, GOODS[g].upkeep), ui_text(FONT_REGULAR, 14, NORD8));
         if (law_is_contraband(g_marketRealm, g)) {
             CLAY({ .layout = { .padding = { 6, 6, 1, 1 } }, .backgroundColor = cca(BAD_BADGE, 70), .cornerRadius = CLAY_CORNER_RADIUS(4) }) {
