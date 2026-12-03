@@ -115,33 +115,6 @@ static const Temperament TEMPERAMENT[PROF_COUNT] = {
 
 static int Clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
-/* Realm culture: what each realm is short of, so pays more for (+20%). */
-static const TagBias CULTURE[R_COUNT][3] = {
-    [R_ENGLAND]   = { B(DRINK, 20), B(SPICE, 20), END_BIAS },
-    [R_FRANCE]    = { B(SPICE, 20), B(FUR, 20), END_BIAS },
-    [R_HRE]       = { B(SPICE, 20), B(DRINK, 15), END_BIAS },
-    [R_ITALY]     = { B(SPICE, 15), B(DYE, 20), END_BIAS },
-    [R_BYZANTIUM] = { B(FUR, 20), B(METAL, 20), END_BIAS },
-    [R_MAMLUK]    = { B(TIMBER, 40), B(METAL, 25), END_BIAS },
-    [R_ILKHANATE] = { B(CLOTH, 20), B(WEAPON, 20), END_BIAS },
-    [R_HORDE]     = { B(CLOTH, 25), B(LUXURY, 15), END_BIAS },
-    [R_CHAGATAI]  = { B(CERAMIC, 20), B(METAL, 20), END_BIAS },
-    [R_YUAN]      = { B(GEM, 25), B(FUR, 20), END_BIAS },
-};
-
-static const char *NAMES[R_COUNT][12] = {
-    [R_ENGLAND]   = { "Walter", "Alice", "Geoffrey", "Matilda", "Hugh", "Agnes", "Roger", "Joan", "Simon", "Isabel", "Ralph", "Margery" },
-    [R_FRANCE]    = { "Guillaume", "Jeanne", "Pierre", "Marguerite", "Jehan", "Isabeau", "Thibaut", "Blanche", "Renaud", "Agnes", "Etienne", "Perrette" },
-    [R_HRE]       = { "Konrad", "Gertrud", "Heinrich", "Adelheid", "Ulrich", "Kunigunde", "Dietrich", "Mechthild", "Albrecht", "Elisabeth", "Wenzel", "Jutta" },
-    [R_ITALY]     = { "Marco", "Caterina", "Giovanni", "Beatrice", "Niccolo", "Lucia", "Pietro", "Giovanna", "Bartolomeo", "Chiara", "Enrico", "Agnese" },
-    [R_BYZANTIUM] = { "Andronikos", "Irene", "Theodoros", "Anna", "Michael", "Eudokia", "Nikephoros", "Theodora", "Ioannes", "Maria", "Konstantinos", "Zoe" },
-    [R_MAMLUK]    = { "Baybars", "Fatima", "Qalawun", "Aisha", "Yusuf", "Khadija", "Ibrahim", "Zaynab", "Hasan", "Maryam", "Ahmad", "Shajar" },
-    [R_ILKHANATE] = { "Rashid", "Shirin", "Bahram", "Gulnar", "Farrukh", "Mahbanu", "Arghun", "Dokuz", "Jalal", "Turan", "Saadi", "Abaqa" },
-    [R_HORDE]     = { "Nogai", "Toqta", "Mstislav", "Yelena", "Batu", "Anastasia", "Uzbeg", "Vasilisa", "Yaroslav", "Kutlu", "Boris", "Tamar" },
-    [R_CHAGATAI]  = { "Duwa", "Qaidu", "Esen", "Khutulun", "Kebek", "Altan", "Timur", "Nilufar", "Buqa", "Saray", "Tarmashirin", "Ozbek" },
-    [R_YUAN]      = { "Wenzhong", "Meilin", "Guo", "Shou", "Yun", "Lan", "Bao", "Hua", "Ming", "Ling", "Jian", "Xiu" },
-};
-
 /* ------------------------------------------------------------ preferences */
 
 static int profession_tag_bias(int prof, int tag)
@@ -151,32 +124,33 @@ static int profession_tag_bias(int prof, int tag)
     return 0;
 }
 
-static int culture_tag_bias(int realm, int tag)
+/* Realm culture: what the realm is short of, so pays more for. */
+static int culture_tag_bias(const struct World *w, int realm, int tag)
 {
-    if (realm < 0 || realm >= R_COUNT) return 0;
-    for (int i = 0; i < 3 && CULTURE[realm][i].tag >= 0; i++)
-        if (CULTURE[realm][i].tag == tag) return CULTURE[realm][i].pct;
+    if (!w->def || realm < 0 || realm >= w->def->realmCount) return 0;
+    const RealmDef *r = &w->def->realms[realm];
+    for (int i = 0; i < 3 && r->culture[i].tag >= 0; i++)
+        if (r->culture[i].tag == tag) return r->culture[i].pct;
     return 0;
 }
 
-static int tag_bias(const Npc *n, int tag)
+static int tag_bias(const struct World *w, const Npc *n, int tag)
 {
     int base = (n->personalSet & TAGBIT(tag)) ? n->personal[tag] : profession_tag_bias(n->profession, tag);
-    return base + culture_tag_bias(n->realm, tag);
+    return base + culture_tag_bias(w, n->realm, tag);
 }
 
 int npc_bias(const struct World *w, const Npc *n, int good)
 {
-    (void)w;
     if (good_is_coin(good)) return 0;
     int best = 0;
     for (int t = 0; t < TAG_COUNT; t++) {
         if (!good_has_tag(good, (Tag)t)) continue;
-        int b = tag_bias(n, t);
+        int b = tag_bias(w, n, t);
         if (abs(b) > abs(best)) best = b;
     }
-    if (GOODS[good].origin == n->realm) best -= 25;
-    if (!n->traveller && !n->lawful && law_is_contraband(n->realm, good)) best += LAW_BLACK_MARKET_PREMIUM;
+    if (world_good_origin(w, good) == n->realm) best -= 25;
+    if (!n->traveller && !n->lawful && law_is_contraband(w, n->realm, good)) best += LAW_BLACK_MARKET_PREMIUM;
     if (best < -80) best = -80;
     if (best > 150) best = 150;
     return best;
@@ -184,7 +158,7 @@ int npc_bias(const struct World *w, const Npc *n, int good)
 
 bool npc_will_buy(const struct World *w, const Npc *n, int good)
 {
-    if (n->lawful && law_is_contraband(n->realm, good)) return false;
+    if (n->lawful && law_is_contraband(w, n->realm, good)) return false;
     return !good_is_coin(good) && npc_bias(w, n, good) > -50;
 }
 
@@ -214,9 +188,8 @@ int npc_buy_price(const struct World *w, const Npc *n, int good)
 
 void npc_likes_text(const struct World *w, const Npc *n, char *likes, int likesLen, char *dislikes, int dislikesLen)
 {
-    (void)w;
     int bias[TAG_COUNT];
-    for (int t = 0; t < TAG_COUNT; t++) bias[t] = (t == TAG_COIN) ? 0 : tag_bias(n, t);
+    for (int t = 0; t < TAG_COUNT; t++) bias[t] = (t == TAG_COIN) ? 0 : tag_bias(w, n, t);
     likes[0] = dislikes[0] = 0;
     /* Top three each way, strongest first. */
     for (int pass = 0; pass < 2; pass++) {
@@ -263,6 +236,7 @@ void npcs_generate(struct World *w, uint32_t seed)
             memset(n, 0, sizeof(*n));
             n->city = c;
             n->realm = city->realm;
+            n->look = (uint8_t)w->def->realms[city->realm].look;
             n->stockDay = -1;
             n->seed = mix(seed ^ 0xA5A5u, (uint32_t)(w->npcCount * 7919));
 
@@ -277,7 +251,7 @@ void npcs_generate(struct World *w, uint32_t seed)
             int ni;
             do ni = rng_range(&r, 0, 11); while (nameUsed[ni]);
             nameUsed[ni] = true;
-            snprintf(n->name, sizeof(n->name), "%s", NAMES[city->realm][ni]);
+            snprintf(n->name, sizeof(n->name), "%s", w->def->realms[city->realm].names[ni]);
 
             /* One or two personal quirks that override the profession. */
             static const int QUIRK[4] = { -50, -30, 30, 50 };
@@ -320,14 +294,15 @@ void npcs_generate(struct World *w, uint32_t seed)
 }
 
 /* Choose a good carrying `tag`, favouring local and cheaper goods. */
-static int pick_good_with_tag(Rng *r, int tag, int realm)
+static int pick_good_with_tag(const struct World *w, Rng *r, int tag, int realm)
 {
     float weights[GOOD_COUNT], sum = 0;
     for (int g = COIN_COUNT; g < GOOD_COUNT; g++) {
         weights[g] = 0;
         if (!good_has_tag(g, (Tag)tag)) continue;
         if (tag != TAG_ANIMAL && good_has_tag(g, TAG_ANIMAL)) continue;
-        float wgt = GOODS[g].origin == realm ? 5.0f : (GOODS[g].origin == NO_REALM ? 3.0f : 1.0f);
+        int origin = world_good_origin(w, g);
+        float wgt = origin == realm ? 5.0f : (origin == NO_REALM ? 3.0f : 1.0f);
         wgt *= 60.0f / (60.0f + GOODS[g].value);
         weights[g] = wgt;
         sum += wgt;
@@ -407,6 +382,7 @@ void travellers_generate(struct World *w, uint32_t seed)
         n->traveller = true;
         n->city = home;
         n->realm = r;
+        n->look = (uint8_t)w->def->realms[r].look;
         n->profession = PROFS[r % 3];
         n->stockDay = -1;
         n->haggleLockDay = -1;
@@ -416,7 +392,7 @@ void travellers_generate(struct World *w, uint32_t seed)
         n->seed = mix(seed ^ 0x5151u, (uint32_t)w->npcCount);
         /* A name nobody at their home market already has. */
         for (int tries = 0; tries < 32; tries++) {
-            const char *nm = NAMES[r][rng_range(&rng, 0, 11)];
+            const char *nm = w->def->realms[r].names[rng_range(&rng, 0, 11)];
             bool taken = false;
             const City *hc0 = &w->cities[home];
             for (int k = 0; k < hc0->npcCount; k++) taken |= strcmp(w->npcs[hc0->firstNpc + k].name, nm) == 0;
@@ -496,15 +472,15 @@ void npc_restock(const struct World *w, Npc *n, int day)
             if (coin != (pass == 1)) continue;
 
             /* Liked categories are stocked more heavily. */
-            int bias = rule->good >= 0 ? npc_bias(w, n, rule->good) : tag_bias(n, rule->tag);
+            int bias = rule->good >= 0 ? npc_bias(w, n, rule->good) : tag_bias(w, n, rule->tag);
             int maxQ = coin ? rule->max : (int)roundf(rule->max * (1.0f + bias / 100.0f));
             if (maxQ < rule->min) maxQ = rule->min;
             int qty = rng_range(&r, rule->min, maxQ);
 
             for (int u = 0; u < qty; u++) {
-                int g = rule->good >= 0 ? rule->good : pick_good_with_tag(&r, rule->tag, n->realm);
+                int g = rule->good >= 0 ? rule->good : pick_good_with_tag(w, &r, rule->tag, n->realm);
                 if (g < 0 || GOODS[g].value > budget) continue;
-                if (!n->traveller && law_is_contraband(n->realm, g)) continue;  /* not on open display */
+                if (!n->traveller && law_is_contraband(w, n->realm, g)) continue;  /* not on open display */
                 n->stock.count[g]++;
                 budget -= GOODS[g].value;
             }

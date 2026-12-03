@@ -143,6 +143,7 @@ save if `HEXMARKET_SAVE` points somewhere.
 | `src/hexsphere.c` | Icosphere subdivision, then hex/pentagon tiles with neighbour lists |
 | `src/earth.c` | Lookups into the baked Earth data |
 | `src/world.c` | `World` struct: terrain, realms, cities, border lines (no globals) |
+| `src/world_earth.c` | The Earth world c. 1300: realms, cities, bans, where goods come from |
 | `src/goods.c` | Goods catalogue, tags, inventories, coins |
 | `src/npc.c` | Professions, NPC generation, preferences, stock, prices |
 | `src/trade.c` | Deal quotes and settlement |

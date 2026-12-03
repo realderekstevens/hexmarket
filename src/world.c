@@ -43,55 +43,7 @@ bool terrain_is_water(Terrain t) { return TERRAIN_INFO[t].water; }
 
 /* ------------------------------------------------------ realms and cities */
 
-typedef struct { const char *name; Color color; } RealmDef;
-typedef struct { const char *name; float lat, lon; int realm; bool capital; } CityDef;
 
-static const RealmDef REALMS[R_COUNT] = {
-    [R_ENGLAND]   = { "Kingdom of England",      { 191,  97, 106, 255 } },
-    [R_FRANCE]    = { "Kingdom of France",       {  94, 129, 172, 255 } },
-    [R_HRE]       = { "Holy Roman Empire",       { 235, 203, 139, 255 } },
-    [R_ITALY]     = { "Italian Republics",       { 143, 188, 187, 255 } },
-    [R_BYZANTIUM] = { "Byzantine Empire",        { 180, 142, 173, 255 } },
-    [R_MAMLUK]    = { "Mamluk Sultanate",        { 208, 135, 112, 255 } },
-    [R_ILKHANATE] = { "Ilkhanate",               { 136, 192, 208, 255 } },
-    [R_HORDE]     = { "Golden Horde",            { 214, 170, 100, 255 } },
-    [R_CHAGATAI]  = { "Chagatai Khanate",        { 163, 190, 140, 255 } },
-    [R_YUAN]      = { "Yuan Dynasty",            { 210, 120, 140, 255 } },
-};
-
-static const CityDef CITIES[] = {
-    { "London",         51.51f,  -0.13f, R_ENGLAND,   true  },
-    { "Paris",          48.86f,   2.35f, R_FRANCE,    true  },
-    { "Bruges",         51.21f,   3.22f, R_FRANCE,    false },
-    { "Marseille",      43.30f,   5.37f, R_FRANCE,    false },
-    { "Prague",         50.08f,  14.44f, R_HRE,       true  },
-    { "Lubeck",         53.87f,  10.69f, R_HRE,       false },
-    { "Cologne",        50.94f,   6.96f, R_HRE,       false },
-    { "Nuremberg",      49.45f,  11.08f, R_HRE,       false },
-    { "Venice",         45.44f,  12.33f, R_ITALY,     true  },
-    { "Genoa",          44.41f,   8.93f, R_ITALY,     false },
-    { "Florence",       43.77f,  11.26f, R_ITALY,     false },
-    { "Constantinople", 41.01f,  28.98f, R_BYZANTIUM, true  },
-    { "Thessalonica",   40.64f,  22.94f, R_BYZANTIUM, false },
-    { "Trebizond",      41.00f,  39.72f, R_BYZANTIUM, false },
-    { "Cairo",          30.04f,  31.24f, R_MAMLUK,    true  },
-    { "Alexandria",     31.20f,  29.92f, R_MAMLUK,    false },
-    { "Damascus",       33.51f,  36.29f, R_MAMLUK,    false },
-    { "Tabriz",         38.08f,  46.29f, R_ILKHANATE, true  },
-    { "Baghdad",        33.31f,  44.36f, R_ILKHANATE, false },
-    { "Hormuz",         27.10f,  56.45f, R_ILKHANATE, false },
-    { "Sarai",          47.20f,  47.40f, R_HORDE,     true  },
-    { "Kaffa",          45.03f,  35.38f, R_HORDE,     false },
-    { "Novgorod",       58.52f,  31.27f, R_HORDE,     false },
-    { "Samarkand",      39.65f,  66.96f, R_CHAGATAI,  true  },
-    { "Bukhara",        39.77f,  64.42f, R_CHAGATAI,  false },
-    { "Kashgar",        39.47f,  75.99f, R_CHAGATAI,  false },
-    { "Khanbaliq",      39.90f, 116.40f, R_YUAN,      true  },
-    { "Hangzhou",       30.27f, 120.15f, R_YUAN,      false },
-    { "Quanzhou",       24.87f, 118.68f, R_YUAN,      false },
-    { "Dunhuang",       40.14f,  94.66f, R_YUAN,      false },
-};
-#define CITY_COUNT ((int)(sizeof(CITIES) / sizeof(CITIES[0])))
 
 /* ----------------------------------------------------------------- helpers */
 
@@ -326,12 +278,14 @@ bool world_build_earth_ex(World *w, int subdivisions, float radius, uint32_t see
     if (detail == WORLD_TERRAIN_ONLY) return true;
 
     /* Realms and cities. */
-    w->realmCount = R_COUNT;
-    for (int r = 0; r < R_COUNT; r++) w->realms[r] = (Realm){ REALMS[r].name, REALMS[r].color, -1 };
+    const WorldDef *def = &WORLD_EARTH_1300;
+    w->def = def;
+    w->realmCount = def->realmCount;
+    for (int r = 0; r < def->realmCount; r++) w->realms[r] = (Realm){ def->realms[r].name, def->realms[r].color, -1 };
 
-    w->cityCount = CITY_COUNT;
-    for (int c = 0; c < CITY_COUNT; c++) {
-        const CityDef *d = &CITIES[c];
+    w->cityCount = def->cityCount;
+    for (int c = 0; c < def->cityCount; c++) {
+        const CityDef *d = &def->cities[c];
         City *city = &w->cities[c];
         *city = (City){ d->name, d->lat, d->lon, d->realm, d->capital, -1, 0, 0 };
         if (d->capital) w->realms[d->realm].capital = c;
@@ -425,6 +379,11 @@ bool world_build_implicit(World *w, int level, float radius, uint32_t seed)
     w->cellCount = geogrid_cell_count(w->grid);
     w->tileCount = w->cellCount > 2147483647LL ? 2147483647 : (int)w->cellCount;
     return true;
+}
+
+int world_good_origin(const World *w, int good)
+{
+    return w->def && good >= 0 && good < GOOD_COUNT ? w->def->origin[good] : NO_REALM;
 }
 
 void world_free(World *w)

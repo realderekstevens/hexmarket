@@ -452,7 +452,7 @@ static void side_panel(App *app)
                     info_row("Visiting", ui_fmt("%s, %d more day%s", tn->name, left, left == 1 ? "" : "s"), NORD15, true);
                 }
                 char banned[96];
-                law_banned_text(w->cities[ci].realm, banned, sizeof banned);
+                law_banned_text(w, w->cities[ci].realm, banned, sizeof banned);
                 if (banned[0]) info_row("Banned here", ui_fmt("%s", banned), NORD11, true);
                 int toMarket = city_days_to_market(w, ci, app->player.day);
                 info_row("Market day", toMarket == 0 ? ui_fmt("today (%s)", weekday_name(w->cities[ci].marketDay))

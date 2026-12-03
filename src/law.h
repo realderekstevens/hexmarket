@@ -13,11 +13,11 @@ struct World;
 
 #define LAW_BLACK_MARKET_PREMIUM 60   /* percent */
 
-bool law_is_contraband(int realm, int good);
+bool law_is_contraband(const struct World *w, int realm, int good);
 /* "wine, ale" - the goods a realm bans, for display. */
-void law_banned_text(int realm, char *out, int outLen);
+void law_banned_text(const struct World *w, int realm, char *out, int outLen);
 /* Contraband (for `realm`) in an inventory: count of units and base value. */
-int  law_contraband_units(int realm, const Inventory *inv, int *baseValue);
+int  law_contraband_units(const struct World *w, int realm, const Inventory *inv, int *baseValue);
 
 /* Fine when caught: half the base value of the goods, at least 10 d. */
 int  law_fine(int baseValue);

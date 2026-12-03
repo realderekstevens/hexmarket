@@ -87,7 +87,7 @@ static void snitch_check(App *app, Npc *n, const Basket *sold)
     if (!n->snitch) return;
     int value = 0;
     for (int g = COIN_COUNT; g < GOOD_COUNT; g++)
-        if (sold->sell[g] && law_is_contraband(g_marketRealm, g)) value += sold->sell[g] * GOODS[g].value;
+        if (sold->sell[g] && law_is_contraband(&app->world, g_marketRealm, g)) value += sold->sell[g] * GOODS[g].value;
     if (!value) return;
     World *w = &app->world;
     int purse = inv_purse(&app->player.inv);
@@ -219,7 +219,7 @@ static const char *move_refusal(App *app, Npc *n, int g, TradeSpot from, TradeSp
     static char line[160];
     World *w = &app->world;
     if (to == SPOT_YOUR_OFFER && !good_is_coin(g) && !npc_will_buy(w, n, g)) {
-        if (n->lawful && law_is_contraband(g_marketRealm, g)) return "\"I don't deal in that. Not in this town.\"";
+        if (n->lawful && law_is_contraband(&app->world, g_marketRealm, g)) return "\"I don't deal in that. Not in this town.\"";
         snprintf(line, sizeof line, "\"I've no use for %s.\"", GOODS[g].name);
         return line;
     }
@@ -799,7 +799,7 @@ static void tooltip(App *app)
         if (!good_is_coin(g))
             CLAY_TEXT(ui_fmt("Base %d d · weight %g", GOODS[g].value, GOODS[g].weight), ui_text(FONT_REGULAR, 14, dim(NORD4, 170)));
         if (GOODS[g].carry) CLAY_TEXT(ui_fmt("Carries %d more · eats %d d a day", GOODS[g].carry, GOODS[g].upkeep), ui_text(FONT_REGULAR, 14, NORD8));
-        if (law_is_contraband(g_marketRealm, g)) {
+        if (law_is_contraband(&app->world, g_marketRealm, g)) {
             CLAY({ .layout = { .padding = { 6, 6, 1, 1 } }, .backgroundColor = cca(BAD_BADGE, 70), .cornerRadius = CLAY_CORNER_RADIUS(4) }) {
                 CLAY_TEXT(CLAY_STRING("BANNED HERE"), ui_text(FONT_BOLD, 12, NORD6));
             }

@@ -29,6 +29,7 @@ endif()
 # World and economy code shared by the game and the headless tests.
 add_library(hexcore STATIC
   src/world.c
+  src/world_earth.c
   src/earth.c
   src/hexsphere.c
   src/goods.c

@@ -486,7 +486,7 @@ int main(int argc, char **argv)
 
     /* Contraband: bans, black-market premium, lawful refusals, no open display. */
     {
-        CHECK(law_is_contraband(R_MAMLUK, GOOD_WINE) && !law_is_contraband(R_FRANCE, GOOD_WINE), "wine banned in Mamluk lands only");
+        CHECK(law_is_contraband(&w, R_MAMLUK, GOOD_WINE) && !law_is_contraband(&w, R_FRANCE, GOOD_WINE), "wine banned in Mamluk lands only");
         int cairo = -1;
         for (int c = 0; c < w.cityCount; c++) if (!strcmp(w.cities[c].name, "Cairo")) cairo = c;
         const City *cc = &w.cities[cairo];
@@ -513,7 +513,7 @@ int main(int argc, char **argv)
         Inventory inv = { 0 };
         inv.count[GOOD_WINE] = 2; inv.count[GOOD_PEPPER] = 1;
         int v = 0;
-        CHECK(law_contraband_units(R_MAMLUK, &inv, &v) == 2 && v == 60, "contraband count/value");
+        CHECK(law_contraband_units(&w, R_MAMLUK, &inv, &v) == 2 && v == 60, "contraband count/value");
         CHECK(law_fine(60) == 30 && law_fine(4) == 10, "fines");
     }
 

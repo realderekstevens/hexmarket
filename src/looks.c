@@ -44,7 +44,7 @@ PortraitParts portrait_parts(const Npc *n)
 {
     uint32_t s = n->seed;
     PortraitParts p = { 0 };
-    int realm = n->realm >= 0 && n->realm < R_COUNT ? n->realm : 0;
+    int realm = n->look < R_COUNT ? n->look : 0;   /* the portrait style */
     p.head = (uint8_t)(roll(s, 1) % LOOK_HEADS);
     int total = 0;
     for (int i = 0; i < LOOK_SKINS; i++) total += SKIN_WEIGHTS[realm][i];

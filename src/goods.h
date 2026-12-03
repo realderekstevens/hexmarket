@@ -1,8 +1,8 @@
 /* goods.h - the goods catalogue, item tags, and inventories.
  *
- * Every good has a base value in pennies (d), a weight, a set of tags that
- * NPC preferences key off, and an origin realm where it is produced (and
- * therefore cheaper). Coins are goods too: pennies, groats and ducats. */
+ * Every good has a base value in pennies (d), a weight, and a set of tags that
+ * NPC preferences key off. Where a good comes from (and is cheaper) belongs to
+ * each world (WorldDef.origin). Coins are goods too: pennies, groats and ducats. */
 #ifndef GOODS_H
 #define GOODS_H
 
@@ -41,7 +41,6 @@ typedef struct Good {
     int value;          /* base value in pennies */
     float weight;       /* per unit; capacity is in the same units */
     uint32_t tags;      /* TAGBIT mask */
-    int origin;         /* realm index (see world.c), or NO_REALM if made everywhere */
     int carry;          /* extra capacity per unit (pack animals) */
     int upkeep;         /* pennies per day on the road (pack animals) */
 } Good;

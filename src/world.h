@@ -34,7 +34,8 @@ const char *terrain_name(Terrain t);
 Color       terrain_color(Terrain t);
 bool        terrain_is_water(Terrain t);
 
-/* Realms of the Earth world, c. 1300. Goods reference these as origins. */
+/* Realms of the Earth world, c. 1300, in world_earth.c's order. Each world
+ * numbers its own realms; these names are for Earth code and tests. */
 typedef enum RealmId {
     R_ENGLAND, R_FRANCE, R_HRE, R_ITALY, R_BYZANTIUM, R_MAMLUK,
     R_ILKHANATE, R_HORDE, R_CHAGATAI, R_YUAN, R_COUNT
@@ -67,8 +68,34 @@ typedef struct City {
 
 typedef struct Segment { Vector3 a, b; } Segment;
 
+/* ------------------------------------------------ world definitions
+ * Everything that differs between worlds (Earth c. 1300, the Hanse c. 1400):
+ * the realms, the cities, the laws and where each good comes from. */
+
+typedef struct RealmDef {
+    const char *name;
+    Color color;
+    struct { int tag, pct; } culture[3];   /* what the realm is short of (pays more for); tag -1 ends */
+    const char *names[12];                 /* names its traders are given */
+    int look;               /* portrait style: an index into looks.c's tables (Earth's realm order) */
+} RealmDef;
+
+typedef struct CityDef { const char *name; float lat, lon; int realm; bool capital; } CityDef;
+typedef struct BanDef { int realm, good; } BanDef;      /* a good a realm forbids */
+
+typedef struct WorldDef {
+    const char *name;
+    const RealmDef *realms; int realmCount;
+    const CityDef *cities;  int cityCount;
+    const BanDef *bans;     int banCount;
+    int8_t origin[GOOD_COUNT];   /* the realm each good comes from, or NO_REALM */
+} WorldDef;
+
+extern const WorldDef WORLD_EARTH_1300;     /* world_earth.c */
+
 typedef struct World {
     const char *name;
+    const WorldDef *def;    /* realms, cities, laws, origins (NULL for terrain-only maps) */
     uint32_t seed;          /* rebuilds the same world (and traders) */
     float radius;
     int subdivisions;
@@ -115,6 +142,9 @@ Terrain world_terrain_at(Vector3 dir, float cellDeg, uint32_t hash, float *lat, 
 /* Average distance between neighbouring tile centres (same units as radius). */
 float world_tile_spacing(const World *w);
 void world_free(World *w);
+
+/* The realm a good comes from in this world, or NO_REALM. */
+int world_good_origin(const World *w, int good);
 
 /* Tile whose centre is closest to the direction of p (any length). */
 int world_tile_nearest(const World *w, Vector3 p);

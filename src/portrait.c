@@ -677,7 +677,7 @@ const UiImage *portrait_frame(const struct World *w, int npcIndex, Expression e,
     }
     if (g_last.npc == npcIndex && g_last.e == (int)e && g_last.dx == dx && g_last.dy == dy) return &g_frameImage;
     Figure *f = figure_for(w, npcIndex);
-    compose(&g_out, f, w->npcs[npcIndex].realm, e, dx, dy);
+    compose(&g_out, f, w->npcs[npcIndex].look, e, dx, dy);
     UpdateTexture(g_frameTex, g_out.px);
     g_last.npc = npcIndex;
     g_last.e = (int)e;
@@ -694,7 +694,7 @@ const UiImage *portrait_thumb(const struct World *w, int npcIndex)
         if (t->valid && (!g_thumb[i].valid || g_thumb[i].used < t->used)) t = &g_thumb[i];
     }
     Figure *f = figure_for(w, npcIndex);
-    compose(&g_tmp, f, w->npcs[npcIndex].realm, EXPR_NEUTRAL, 0, 0);
+    compose(&g_tmp, f, w->npcs[npcIndex].look, EXPR_NEUTRAL, 0, 0);
     static Color crop[THUMB * THUMB];
     int x0 = HX - THUMB / 2, y0 = HY - 24;
     for (int y = 0; y < THUMB; y++)
