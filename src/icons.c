@@ -1,9 +1,18 @@
-/* icons.c - goods icon atlas (real art or generated placeholders) and the
- * goods tile widget. */
+/* icons.c - goods icon atlas and the goods tile widget.
+ *
+ * Each good's icon is assets/goods/<name>.png, the good's name in lower case
+ * with underscores ("Salted herring" -> salted_herring.png). Small pixel art
+ * is scaled up by a whole number so it stays crisp. A good with no file gets
+ * a generated placeholder, so art can arrive one good at a time.
+ * tools/import_goods_icons.sh builds the current set. */
 #include "icons.h"
 #include "goods.h"
+#include "rlgl.h"
+
+#include <math.h>
 
 #include <ctype.h>
+#include <stdio.h>
 #include <string.h>
 
 static Texture2D g_atlas;
@@ -73,16 +82,48 @@ static void draw_placeholder(int g, Rectangle cell)
     DrawTextEx(f, txt, (Vector2){ cell.x + (cell.width - m.x) / 2, cell.y + (cell.height - m.y) / 2 }, 58, 0, ColorAlpha(WHITE, 0.92f));
 }
 
+/* "Salted herring" -> "goods/salted_herring.png" */
+static void icon_file(int g, char *out, int len)
+{
+    char key[64];
+    int k = 0;
+    for (const char *c = GOODS[g].name; *c && k < (int)sizeof key - 1; c++)
+        key[k++] = *c == ' ' ? '_' : (char)tolower((unsigned char)*c);
+    key[k] = 0;
+    snprintf(out, (size_t)len, "goods/%s.png", key);
+}
+
+/* Draws the art into the cell, scaled by the largest whole number that fits
+ * (or down to fit, for big art), centred. False if there's no file. */
+static bool draw_art(int g, Rectangle cell)
+{
+    char file[96];
+    icon_file(g, file, sizeof file);
+    Texture2D t = ui_load_texture(file);
+    if (!t.id) return false;
+    SetTextureFilter(t, TEXTURE_FILTER_POINT);
+    float room = cell.width - 12, big = (float)(t.width > t.height ? t.width : t.height);
+    float scale = big <= room ? floorf(room / big) : room / big;
+    if (scale > 1) SetTextureFilter(t, TEXTURE_FILTER_POINT); else SetTextureFilter(t, TEXTURE_FILTER_BILINEAR);
+    float w = t.width * scale, h = t.height * scale;
+    DrawTexturePro(t, (Rectangle){ 0, 0, (float)t.width, (float)t.height },
+                   (Rectangle){ cell.x + (cell.width - w) / 2, cell.y + (cell.height - h) / 2, w, h }, (Vector2){ 0 }, 0, WHITE);
+    rlDrawRenderBatchActive();   /* draw before the texture goes */
+    UnloadTexture(t);
+    return true;
+}
+
 void icons_init(void)
 {
-    g_atlas = ui_load_texture("goods.png");
-    if (!g_atlas.id) {
+    {
         int rows = (GOOD_COUNT + ICON_COLUMNS - 1) / ICON_COLUMNS;
         RenderTexture2D rt = LoadRenderTexture(ICON_COLUMNS * ICON_CELL, rows * ICON_CELL);
         BeginTextureMode(rt);
         ClearBackground(BLANK);
-        for (int g = 0; g < GOOD_COUNT; g++)
-            draw_placeholder(g, (Rectangle){ (float)(g % ICON_COLUMNS * ICON_CELL), (float)(g / ICON_COLUMNS * ICON_CELL), ICON_CELL, ICON_CELL });
+        for (int g = 0; g < GOOD_COUNT; g++) {
+            Rectangle cell = { (float)(g % ICON_COLUMNS * ICON_CELL), (float)(g / ICON_COLUMNS * ICON_CELL), ICON_CELL, ICON_CELL };
+            if (!draw_art(g, cell)) draw_placeholder(g, cell);
+        }
         EndTextureMode();
         /* Render textures come out upside down; copy into a normal texture
          * (with mipmaps, since tiles are drawn at about half size). */

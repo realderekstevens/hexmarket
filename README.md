@@ -45,6 +45,9 @@ Milestone 1 in progress. Working now:
   say what's missing ("Add 6 pennies and it's yours"); Balance meets their new
   price. Lowball them and they're insulted; run out their patience and they stop
   haggling with you for the day. Priests keep fixed prices.
+- **Goods icons:** pixel art from a public-domain (CC0) icon set, one PNG per
+  good in `assets/goods/` (see its CREDITS.md). Goods without a file get a
+  generated placeholder tile, so art can be added one good at a time.
 - **Portraits and mood:** every trader has a bust built from parts chosen by
   their seed (head, skin tone weighted by realm, hair, headwear by realm or
   profession, clothing and a prop by profession) over a skyline for their realm.
@@ -147,7 +150,8 @@ save if `HEXMARKET_SAVE` points somewhere.
 | `src/dialogue.c` | What traders say: who they are, their needs, advice |
 | `src/looks.c` | Portrait part choices and trader mood |
 | `src/portrait.c` | Placeholder portrait art, cached per trader |
-| `src/icons.c` | Goods icon atlas and the goods tile |
+| `src/icons.c` | Goods icon atlas (from `assets/goods/`) and the goods tile |
+| `tools/import_goods_icons.sh` | Rebuilds `assets/goods/` from the CC0 icon set |
 | `src/law.c` | Contraband, fines, inspections |
 | `src/globe.c` | Globe mesh (chunked), shader-drawn hex grid, streaming LOD for huge maps, camera, picking |
 | `src/geogrid.c` | Implicit icosahedral hex grid: tile positions, outlines and lookup without storage |
