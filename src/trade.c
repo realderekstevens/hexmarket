@@ -3,6 +3,44 @@
 
 #include <string.h>
 
+int trade_spot_count(const Basket *b, const int *concealed, const Inventory *npcStock, const Inventory *player, int good, TradeSpot spot)
+{
+    switch (spot) {
+    case SPOT_THEIR_GOODS: return npcStock->count[good] - b->buy[good];
+    case SPOT_THEIR_OFFER: return b->buy[good];
+    case SPOT_YOUR_GOODS:  return player->count[good] - b->sell[good] - concealed[good];
+    case SPOT_YOUR_OFFER:  return b->sell[good];
+    case SPOT_CONCEALED:   return concealed[good];
+    default: return 0;
+    }
+}
+
+bool trade_move_allowed(int good, TradeSpot from, TradeSpot to)
+{
+    switch (from) {
+    case SPOT_THEIR_GOODS: return to == SPOT_THEIR_OFFER;
+    case SPOT_THEIR_OFFER: return to == SPOT_THEIR_GOODS;
+    case SPOT_YOUR_GOODS:  return to == SPOT_YOUR_OFFER || (to == SPOT_CONCEALED && !good_is_coin(good));
+    case SPOT_YOUR_OFFER:  return to == SPOT_YOUR_GOODS;
+    case SPOT_CONCEALED:   return to == SPOT_YOUR_GOODS;
+    default: return false;
+    }
+}
+
+int trade_move(Basket *b, int *concealed, const Inventory *npcStock, const Inventory *player, int good, TradeSpot from, TradeSpot to, int count)
+{
+    if (count <= 0 || !trade_move_allowed(good, from, to)) return 0;
+    int have = trade_spot_count(b, concealed, npcStock, player, good, from);
+    int n = count < have ? count : have;
+    if (n <= 0) return 0;
+    /* Each spot except the two inventories is a counter; the inventories are
+     * whatever the counters leave. */
+    int *slot[SPOT_COUNT] = { NULL, &b->buy[good], NULL, &b->sell[good], &concealed[good] };
+    if (slot[from]) *slot[from] -= n;
+    if (slot[to]) *slot[to] += n;
+    return n;
+}
+
 uint32_t trade_basket_sig(const Basket *b)
 {
     uint32_t h = 2166136261u;

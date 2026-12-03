@@ -6,6 +6,8 @@
 #include "trade.h"
 #include "law.h"
 
+#include "raymath.h"
+
 #include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -160,53 +162,153 @@ static void haggle_section(App *app, Npc *n, const DealQuote *q, int price)
 #define BOX_PAD   14
 #define SIDE_W    (GRID_W + 2 * BOX_PAD)
 
-/* Which tile the mouse is over, for the tooltip drawn on top at the end. */
-typedef enum { ZONE_THEIR_OFFER, ZONE_THEIR_GOODS, ZONE_YOUR_OFFER, ZONE_YOUR_GOODS, ZONE_COUNT } Zone;
-static const char *ZONE_IDS[ZONE_COUNT] = { "TheirOfferTile", "TheirGoodsTile", "YourOfferTile", "YourGoodsTile" };
-static struct { bool active; int good; Zone zone; } g_hover;
+/* Per spot: the id prefix of its tiles and the id of its drop zone. */
+static const char *TILE_IDS[SPOT_COUNT] = { "TheirGoodsTile", "TheirOfferTile", "YourGoodsTile", "YourOfferTile", "ConcealedTile" };
+static const char *ZONE_IDS[SPOT_COUNT] = { "TheirGoodsBox", "TheirOffer", "YourGoodsBox", "YourOffer", "Concealed" };
+/* Where a click sends a tile. */
+static const TradeSpot CLICK_TO[SPOT_COUNT] = { SPOT_THEIR_OFFER, SPOT_THEIR_GOODS, SPOT_YOUR_OFFER, SPOT_YOUR_GOODS, SPOT_YOUR_GOODS };
 
-typedef struct TileClick { int good; int delta; } TileClick;   /* delta: +n left, -n right */
+/* The tile under the mouse, for the tooltip drawn on top at the end. */
+static struct { bool active; int good; TradeSpot spot; } g_hover;
 
-static void tile(Zone zone, int g, int count, bool refused, TileClick *click)
+/* Drag and drop. Clay has none, so this keeps the state: a press on a tile
+ * arms it, moving 6 px picks the tile up, releasing over a drop zone moves
+ * the goods. A release without moving is a click. */
+static struct {
+    bool pressed, active;
+    TradeSpot from;
+    int good;
+    Vector2 pressPos;       /* screen px */
+    Vector2 grab;           /* mouse offset inside the tile, screen px (-1: centre) */
+    int target;             /* drop spot under the mouse, -1 none */
+    const char *refusal;    /* why the target won't take it, NULL if it will */
+} g_drag;
+
+static bool g_escUsed;      /* Esc cancelled a drag this frame, so don't leave */
+
+static Clay_ElementId tile_id(TradeSpot spot, int g) { return Clay_GetElementIdWithIndex(ui_str(TILE_IDS[spot]), (uint32_t)g); }
+static Clay_ElementId zone_id(TradeSpot spot) { return Clay_GetElementId(ui_str(ZONE_IDS[spot])); }
+
+static int spot_count(App *app, const Npc *n, int g, TradeSpot spot)
 {
-    Clay_ElementId id = Clay_GetElementIdWithIndex(ui_str(ZONE_IDS[zone]), (uint32_t)g);
-    bool hover = ui_hovered(id);
-    if (hover) { g_hover.active = true; g_hover.good = g; g_hover.zone = zone; }
-    ui_good_tile(id, g, count, TILE_CELL, TILE_GAP, refused ? TILE_REFUSED : (hover ? TILE_HOVER : TILE_NORMAL));
-    if (ui_clicked(id)) *click = (TileClick){ g, step_amount() };
-    else if (ui_right_clicked(id)) *click = (TileClick){ g, -step_amount() };
+    return trade_spot_count(&app->market.basket, app->market.concealed, &n->stock, &app->player.inv, g, spot);
+}
+
+/* How many a drag or click moves: Ctrl the whole stack, Shift five, else one. */
+static int move_amount(App *app, const Npc *n, int g, TradeSpot from)
+{
+    if (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL)) return spot_count(app, n, g, from);
+    return step_amount();
+}
+
+/* Why `to` won't take this good, in the trader's words; NULL if it will. */
+static const char *move_refusal(App *app, Npc *n, int g, TradeSpot from, TradeSpot to, int count)
+{
+    static char line[160];
+    World *w = &app->world;
+    if (to == SPOT_YOUR_OFFER && !good_is_coin(g) && !npc_will_buy(w, n, g)) {
+        if (n->lawful && law_is_contraband(g_marketRealm, g)) return "\"I don't deal in that. Not in this town.\"";
+        snprintf(line, sizeof line, "\"I've no use for %s.\"", GOODS[g].name);
+        return line;
+    }
+    if (to == SPOT_THEIR_OFFER && !good_is_coin(g) && GOODS[g].weight > 0) {
+        Basket b = app->market.basket;
+        int hidden[GOOD_COUNT];
+        memcpy(hidden, app->market.concealed, sizeof hidden);
+        trade_move(&b, hidden, &n->stock, &app->player.inv, g, from, to, count);
+        if (!trade_quote(w, n, &app->player.inv, &b).fits) return "\"You'll never carry all that. Get yourself a packhorse.\"";
+    }
+    return NULL;
+}
+
+static void do_move(App *app, Npc *n, int g, TradeSpot from, TradeSpot to, int count)
+{
+    const char *no = move_refusal(app, n, g, from, to, count);
+    if (no) { snprintf(app->market.npcLine, sizeof app->market.npcLine, "%s", no); return; }
+    trade_move(&app->market.basket, app->market.concealed, &n->stock, &app->player.inv, g, from, to, count);
+}
+
+static void drag_reset(void) { memset(&g_drag, 0, sizeof g_drag); g_drag.target = -1; }
+
+/* Runs before the layout, against last frame's boxes. */
+static void drag_update(App *app, Npc *n)
+{
+    float s = app->uiScale;
+    Vector2 mp = GetMousePosition();
+    g_escUsed = false;
+    if (!g_drag.pressed) return;
+    if (IsKeyPressed(KEY_ESCAPE)) { drag_reset(); g_escUsed = true; return; }
+    if (!g_drag.active && Vector2Distance(mp, g_drag.pressPos) > 6 * s) g_drag.active = true;
+
+    int amount = g_drag.active ? move_amount(app, n, g_drag.good, g_drag.from) : 0;
+    g_drag.target = -1;
+    g_drag.refusal = NULL;
+    if (g_drag.active) {
+        for (int sp = 0; sp < SPOT_COUNT; sp++)
+            if (trade_move_allowed(g_drag.good, g_drag.from, (TradeSpot)sp) && Clay_PointerOver(zone_id((TradeSpot)sp))) g_drag.target = sp;
+        if (g_drag.target >= 0) g_drag.refusal = move_refusal(app, n, g_drag.good, g_drag.from, (TradeSpot)g_drag.target, amount);
+    }
+    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+        if (!g_drag.active) do_move(app, n, g_drag.good, g_drag.from, CLICK_TO[g_drag.from], move_amount(app, n, g_drag.good, g_drag.from));
+        else if (g_drag.target >= 0) do_move(app, n, g_drag.good, g_drag.from, (TradeSpot)g_drag.target, amount);
+        drag_reset();
+    }
+}
+
+static void tile(App *app, Npc *n, TradeSpot spot, int g, int count, bool refused)
+{
+    Clay_ElementId id = tile_id(spot, g);
+    bool hover = ui_hovered(id) && !g_drag.active;
+    if (hover) { g_hover.active = true; g_hover.good = g; g_hover.spot = spot; }
+    bool lifted = g_drag.active && g_drag.from == spot && g_drag.good == g;
+    ui_good_tile(id, g, count, TILE_CELL, TILE_GAP, refused ? TILE_REFUSED : (hover || lifted ? TILE_HOVER : TILE_NORMAL));
+    if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !g_drag.pressed) {
+        float s = app->uiScale;
+        Clay_ElementData d = Clay_GetElementData(id);
+        Vector2 mp = GetMousePosition();
+        drag_reset();
+        g_drag.pressed = true;
+        g_drag.from = spot;
+        g_drag.good = g;
+        g_drag.pressPos = mp;
+        g_drag.grab = (Vector2){ mp.x - d.boundingBox.x * s, mp.y - d.boundingBox.y * s };
+    }
+    /* Right-click takes one (Shift: five) back out of an offer or Concealed. */
+    if (ui_right_clicked(id)) {
+        TradeSpot from = spot == SPOT_THEIR_GOODS ? SPOT_THEIR_OFFER : (spot == SPOT_YOUR_GOODS ? SPOT_YOUR_OFFER : spot);
+        do_move(app, n, g, from, CLICK_TO[from], step_amount());
+    }
 }
 
 /* A grid of goods tiles: 2x2 goods first, two to a row, then 1x1 goods in
- * rows of GRID_COLS (coins first). counts[g] > 0 shows the good. */
-static TileClick tile_grid(Zone zone, const int *counts, const bool *refused)
+ * rows of GRID_COLS (coins first). Shows every good the spot holds. */
+static void tile_grid(App *app, Npc *n, TradeSpot spot, const bool *refused)
 {
-    TileClick click = { -1, 0 };
-    int big[GOOD_COUNT], small[GOOD_COUNT], nb = 0, ns = 0;
+    int big[GOOD_COUNT], small[GOOD_COUNT], count[GOOD_COUNT], nb = 0, ns = 0;
     for (int g = 0; g < GOOD_COUNT; g++) {
-        if (counts[g] <= 0) continue;
+        count[g] = spot_count(app, n, g, spot);
+        if (count[g] <= 0) continue;
         if (icon_tile_cells(g) > 1) big[nb++] = g; else small[ns++] = g;
     }
     const int bigPerRow = GRID_COLS / 2;
     CLAY({ .layout = { .childGap = TILE_GAP, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
         for (int i = 0; i < nb; i += bigPerRow) {
             CLAY({ .layout = { .childGap = TILE_GAP } }) {
-                for (int j = i; j < nb && j < i + bigPerRow; j++) tile(zone, big[j], counts[big[j]], refused && refused[big[j]], &click);
+                for (int j = i; j < nb && j < i + bigPerRow; j++) tile(app, n, spot, big[j], count[big[j]], refused && refused[big[j]]);
             }
         }
         for (int i = 0; i < ns; i += GRID_COLS) {
             CLAY({ .layout = { .childGap = TILE_GAP } }) {
-                for (int j = i; j < ns && j < i + GRID_COLS; j++) tile(zone, small[j], counts[small[j]], refused && refused[small[j]], &click);
+                for (int j = i; j < ns && j < i + GRID_COLS; j++) tile(app, n, spot, small[j], count[small[j]], refused && refused[small[j]]);
             }
         }
     }
-    return click;
 }
 
-static bool any_goods(const int *counts)
+static bool spot_empty(App *app, const Npc *n, TradeSpot spot)
 {
-    for (int g = 0; g < GOOD_COUNT; g++) if (counts[g] > 0) return true;
-    return false;
+    for (int g = 0; g < GOOD_COUNT; g++) if (spot_count(app, n, g, spot) > 0) return false;
+    return true;
 }
 
 static void box_header(const char *title, Clay_String right, Color rightColor)
@@ -223,38 +325,94 @@ static void hint(const char *text)
     CLAY_TEXT(ui_str(text), ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 130)));
 }
 
-/* An offer box: a framed tray of tiles with its value in the trader's eyes. */
-static TileClick offer_box(const char *idName, const char *title, Zone zone, const int *counts, int value, const char *empty)
+/* Frame of a drop zone: normal, a possible target while dragging, the
+ * target under the mouse, or refusing what's held. */
+typedef struct { Clay_Color bg, edge; uint16_t width; } ZoneLook;
+static ZoneLook zone_look(TradeSpot spot, Color bg, Color edge, unsigned char bgAlpha)
 {
-    TileClick click = { -1, 0 };
-    CLAY({ .id = Clay_GetElementId(ui_str(idName)),
+    ZoneLook z = { cca(bg, bgAlpha), cc(edge), 1 };
+    if (!g_drag.active || !trade_move_allowed(g_drag.good, g_drag.from, spot)) return z;
+    if (g_drag.target == (int)spot) {
+        Color c = g_drag.refusal ? BAD_BADGE : NORD8;
+        return (ZoneLook){ cca(c, 45), cc(c), 2 };
+    }
+    return (ZoneLook){ cca(bg, bgAlpha), cca(NORD8, 150), 2 };
+}
+
+/* An offer box: a framed tray of tiles with its value in the trader's eyes. */
+static void offer_box(App *app, Npc *n, const char *title, TradeSpot spot, int value, const char *empty)
+{
+    ZoneLook z = zone_look(spot, NORD1, NORD3, 255);
+    CLAY({ .id = zone_id(spot),
            .layout = { .sizing = { CLAY_SIZING_FIXED(SIDE_W), CLAY_SIZING_FIT(2 * TILE_CELL + TILE_GAP + 2 * BOX_PAD + 30) },
                        .padding = CLAY_PADDING_ALL(BOX_PAD), .childGap = 10, .layoutDirection = CLAY_TOP_TO_BOTTOM },
-           .backgroundColor = cc(NORD1), .cornerRadius = CLAY_CORNER_RADIUS(10),
-           .border = { .color = cc(NORD3), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+           .backgroundColor = z.bg, .cornerRadius = CLAY_CORNER_RADIUS(10),
+           .border = { .color = z.edge, .width = CLAY_BORDER_OUTSIDE(z.width) } }) {
         box_header(title, ui_fmt("worth %s", ui_thousands(value, " d").chars), NORD13);
-        if (any_goods(counts)) click = tile_grid(zone, counts, NULL);
+        if (!spot_empty(app, n, spot)) tile_grid(app, n, spot, NULL);
         else hint(empty);
     }
-    return click;
 }
 
 /* An inventory: a scrolling grid. */
-static TileClick goods_box(const char *idName, const char *title, Clay_String right, Zone zone, const int *counts, const bool *refused,
-                           const char *empty)
+static void goods_box(App *app, Npc *n, const char *scrollId, const char *title, Clay_String right, TradeSpot spot, const bool *refused,
+                      const char *empty)
 {
-    TileClick click = { -1, 0 };
-    CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(SIDE_W), CLAY_SIZING_GROW(0) }, .padding = { BOX_PAD, BOX_PAD, 4, 0 }, .childGap = 10,
-                       .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+    ZoneLook z = zone_look(spot, NORD0, NORD0, 0);
+    CLAY({ .id = zone_id(spot),
+           .layout = { .sizing = { CLAY_SIZING_FIXED(SIDE_W), CLAY_SIZING_GROW(0) }, .padding = { BOX_PAD, BOX_PAD, 8, 0 }, .childGap = 10,
+                       .layoutDirection = CLAY_TOP_TO_BOTTOM },
+           .backgroundColor = z.bg, .cornerRadius = CLAY_CORNER_RADIUS(10),
+           .border = { .color = z.edge, .width = CLAY_BORDER_OUTSIDE(g_drag.active ? z.width : 0) } }) {
         box_header(title, right, dim(NORD4, 160));
-        CLAY({ .id = Clay_GetElementId(ui_str(idName)),
+        CLAY({ .id = Clay_GetElementId(ui_str(scrollId)),
                .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .padding = { 0, 0, 2, 8 }, .layoutDirection = CLAY_TOP_TO_BOTTOM },
                .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() } }) {
-            if (any_goods(counts)) click = tile_grid(zone, counts, refused);
+            if (!spot_empty(app, n, spot)) tile_grid(app, n, spot, refused);
             else hint(empty);
         }
     }
-    return click;
+}
+
+/* For screenshots: hold a tile as if picked up (HEXMARKET_DRAG). */
+void ui_market_fake_drag(App *app, int spot, int good)
+{
+    drag_reset();
+    g_drag.pressed = g_drag.active = true;
+    g_drag.from = (TradeSpot)spot;
+    g_drag.good = good;
+    g_drag.grab = (Vector2){ -1, -1 };   /* centred: the scale isn't known yet */
+    g_drag.pressPos = (Vector2){ -100, -100 };
+    (void)app;
+}
+
+/* The dragged tile follows the mouse, drawn with raylib after Clay so it
+ * floats over everything. */
+void ui_market_overlay(App *app)
+{
+    if (!app->market.open || !g_drag.active || app->market.npc < 0) return;
+    Npc *n = &app->world.npcs[app->market.npc];
+    float s = app->uiScale;
+    Vector2 mp = GetMousePosition();
+    int cells = icon_tile_cells(g_drag.good);
+    float size = (TILE_CELL * cells + TILE_GAP * (cells - 1)) * s;
+    Vector2 grab = g_drag.grab.x < 0 ? (Vector2){ size / 2, size / 2 } : g_drag.grab;
+    Rectangle r = { mp.x - grab.x, mp.y - grab.y, size, size };
+    Color edge = g_drag.refusal ? BAD_BADGE : NORD8;
+    DrawRectangleRounded(r, 0.18f, 8, dim(NORD1, 230));
+    DrawRectangleRoundedLinesEx(r, 0.18f, 8, 2 * s, edge);
+    const UiImage *img = icon_image(g_drag.good);
+    float pad = 3 * s;
+    DrawTexturePro(img->tex, img->src, (Rectangle){ r.x + pad, r.y + pad, r.width - 2 * pad, r.height - 2 * pad }, (Vector2){ 0, 0 }, 0, WHITE);
+    int amount = move_amount(app, n, g_drag.good, g_drag.from);
+    int have = spot_count(app, n, g_drag.good, g_drag.from);
+    if (amount > have) amount = have;
+    const char *txt = TextFormat("%d", amount);
+    float fs = 15 * UI_TEXT_SCALE * s;
+    Vector2 m = MeasureTextEx(ui_fonts[FONT_BOLD], txt, fs, 0);
+    Rectangle badge = { r.x + r.width - m.x - 12 * s, r.y + r.height - m.y - 6 * s, m.x + 10 * s, m.y + 2 * s };
+    DrawRectangleRounded(badge, 0.4f, 6, dim(NORD0, 230));
+    DrawTextEx(ui_fonts[FONT_BOLD], txt, (Vector2){ badge.x + 5 * s, badge.y + 1 * s }, fs, 0, NORD6);
 }
 
 /* ------------------------------------------------------------ deal state */
@@ -307,38 +465,22 @@ static Deal deal_state(App *app, Npc *n)
 
 static void their_column(App *app, Npc *n, const Deal *d)
 {
-    World *w = &app->world;
-    Basket *b = &app->market.basket;
-    int left[GOOD_COUNT];
-    for (int g = 0; g < GOOD_COUNT; g++) left[g] = n->stock.count[g] - b->buy[g];
-
     CLAY({ .layout = { .sizing = { CLAY_SIZING_FIT(0), CLAY_SIZING_GROW(0) }, .childGap = 14, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-        TileClick c = offer_box("TheirOffer", "THEIR OFFER", ZONE_THEIR_OFFER, b->buy, d->q.buyTotal + d->q.coinsOut, "Click their goods below to add them.");
-        if (c.good >= 0) { b->buy[c.good] -= abs(c.delta); if (b->buy[c.good] < 0) b->buy[c.good] = 0; }
-
-        c = goods_box("TheirGoods", "THEIR GOODS", ui_fmt("purse %s", ui_thousands(inv_purse(&n->stock), " d").chars),
-                      ZONE_THEIR_GOODS, left, NULL, "Sold out.");
-        if (c.good >= 0) {
-            b->buy[c.good] += c.delta;
-            if (b->buy[c.good] < 0) b->buy[c.good] = 0;
-            if (b->buy[c.good] > n->stock.count[c.good]) b->buy[c.good] = n->stock.count[c.good];
-        }
+        offer_box(app, n, "THEIR OFFER", SPOT_THEIR_OFFER, d->q.buyTotal + d->q.coinsOut, "Click or drag their goods here.");
+        goods_box(app, n, "TheirGoods", "THEIR GOODS", ui_fmt("purse %s", ui_thousands(inv_purse(&n->stock), " d").chars),
+                  SPOT_THEIR_GOODS, NULL, "Sold out.");
     }
-    (void)w;
 }
 
 static void your_column(App *app, Npc *n, const Deal *d)
 {
     World *w = &app->world;
-    Basket *b = &app->market.basket;
     Inventory *inv = &app->player.inv;
-    int left[GOOD_COUNT];
     bool refused[GOOD_COUNT];
-    for (int g = 0; g < GOOD_COUNT; g++) { left[g] = inv->count[g] - b->sell[g]; refused[g] = !good_is_coin(g) && !npc_will_buy(w, n, g); }
+    for (int g = 0; g < GOOD_COUNT; g++) refused[g] = !good_is_coin(g) && !npc_will_buy(w, n, g);
 
     CLAY({ .layout = { .sizing = { CLAY_SIZING_FIT(0), CLAY_SIZING_GROW(0) }, .childGap = 14, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-        TileClick c = offer_box("YourOffer", "YOUR OFFER", ZONE_YOUR_OFFER, b->sell, d->q.sellTotal + d->q.coinsIn, "Click your goods or coins below to offer them.");
-        if (c.good >= 0) { b->sell[c.good] -= abs(c.delta); if (b->sell[c.good] < 0) b->sell[c.good] = 0; }
+        offer_box(app, n, "YOUR OFFER", SPOT_YOUR_OFFER, d->q.sellTotal + d->q.coinsIn, "Click or drag your goods or coins here.");
 
         /* Load after the deal, as a bar. */
         float frac = d->q.capacityAfter > 0 ? d->q.weightAfter / d->q.capacityAfter : 0;
@@ -353,22 +495,19 @@ static void your_column(App *app, Npc *n, const Deal *d)
             }
         }
 
-        c = goods_box("YourGoods", "YOUR GOODS", ui_fmt("purse %s", ui_thousands(inv_purse(inv), " d").chars),
-                      ZONE_YOUR_GOODS, left, refused, "Your pack is empty.");
-        if (c.good >= 0 && (!refused[c.good] || c.delta < 0)) {
-            b->sell[c.good] += c.delta;
-            if (b->sell[c.good] < 0) b->sell[c.good] = 0;
-            if (b->sell[c.good] > inv->count[c.good]) b->sell[c.good] = inv->count[c.good];
-        }
+        goods_box(app, n, "YourGoods", "YOUR GOODS", ui_fmt("purse %s", ui_thousands(inv_purse(inv), " d").chars),
+                  SPOT_YOUR_GOODS, refused, "Your pack is empty.");
 
-        /* Concealed: goods kept out of the trader's sight (drag and drop, step 5). */
-        CLAY({ .id = CLAY_ID("Concealed"),
-               .layout = { .sizing = { CLAY_SIZING_FIXED(SIDE_W), CLAY_SIZING_FIXED(TILE_CELL + 2 * BOX_PAD + 30) },
+        /* Concealed: in your pack, out of the trader's sight, never offered. */
+        ZoneLook z = zone_look(SPOT_CONCEALED, NORD1, NORD3, 140);
+        CLAY({ .id = zone_id(SPOT_CONCEALED),
+               .layout = { .sizing = { CLAY_SIZING_FIXED(SIDE_W), CLAY_SIZING_FIT(TILE_CELL + 2 * BOX_PAD + 30) },
                            .padding = CLAY_PADDING_ALL(BOX_PAD), .childGap = 8, .layoutDirection = CLAY_TOP_TO_BOTTOM },
-               .backgroundColor = cca(NORD1, 140), .cornerRadius = CLAY_CORNER_RADIUS(10),
-               .border = { .color = cca(NORD3, 160), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+               .backgroundColor = z.bg, .cornerRadius = CLAY_CORNER_RADIUS(10),
+               .border = { .color = z.edge, .width = CLAY_BORDER_OUTSIDE(z.width) } }) {
             box_header("CONCEALED", CLAY_STRING("out of sight"), dim(NORD4, 130));
-            hint("Goods you hide here stay in your pack but out of the trader's view.");
+            if (!spot_empty(app, n, SPOT_CONCEALED)) tile_grid(app, n, SPOT_CONCEALED, NULL);
+            else hint("Drag goods here to keep them out of the trader's sight.");
         }
     }
 }
@@ -463,7 +602,7 @@ static void middle_column(App *app, Npc *n, Deal *d)
                 if (d->problem) CLAY_TEXT(ui_str(d->problem), ui_text(FONT_MEDIUM, 15, BAD_BADGE));
             } else if (d->q.empty) {
                 if (d->problem) CLAY_TEXT(ui_str(d->problem), ui_text(FONT_MEDIUM, 15, BAD_BADGE));
-                else hint("Click goods and coins to put them in the offers. Right-click puts one back; Shift moves five.");
+                else hint("Click or drag goods and coins into the offers. Right-click puts one back; Shift moves five, Ctrl the whole stack.");
             } else {
                 if (d->price >= 0)
                     total_row(d->haggling ? "Their price: you pay" : "You pay", ui_thousands(d->price, " d"), d->canPay ? NORD13 : BAD_BADGE, 20);
@@ -511,6 +650,7 @@ static void stall(App *app, int npcIndex)
     }
     if (ui_clicked(id) && !selected) {
         app->market.npc = npcIndex;
+        drag_reset();
         memset(&app->market.basket, 0, sizeof(app->market.basket));
         app->market.status[0] = 0;
         app->market.npcLine[0] = 0;
@@ -549,7 +689,7 @@ static void tooltip(App *app)
     World *w = &app->world;
     Npc *n = &w->npcs[app->market.npc];
     int g = g_hover.good;
-    bool theirs = g_hover.zone == ZONE_THEIR_OFFER || g_hover.zone == ZONE_THEIR_GOODS;
+    bool theirs = g_hover.spot == SPOT_THEIR_OFFER || g_hover.spot == SPOT_THEIR_GOODS;
     float s = app->uiScale;
     Vector2 mp = GetMousePosition();
     float x = mp.x / s + 18, y = mp.y / s + 18;
@@ -618,8 +758,11 @@ void ui_market_layout(App *app)
     float s = app->uiScale;
     float sw = GetScreenWidth() / s, sh = GetScreenHeight() / s;
     static bool doClose;
-    if (doClose || IsKeyPressed(KEY_ESCAPE)) {
+    if (app->market.npc >= 0) drag_update(app, &w->npcs[app->market.npc]);
+    else drag_reset();
+    if (doClose || (IsKeyPressed(KEY_ESCAPE) && !g_escUsed)) {
         doClose = false;
+        drag_reset();
         app_close_market(app);
         return;
     }

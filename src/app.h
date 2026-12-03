@@ -31,6 +31,7 @@ typedef struct Market {
     uint32_t basketSig;     /* haggling resets when the basket changes */
     int haggleNpc;
     char npcLine[160];      /* the trader's last words */
+    int concealed[GOOD_COUNT]; /* your goods kept out of sight this visit */
 } Market;
 
 typedef struct Journey {

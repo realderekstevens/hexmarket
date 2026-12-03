@@ -935,4 +935,5 @@ void ui_draw(App *app)
 
     ui_render_commands(cmds, s);
     draw_controls(s, app->market.open ? 1 : 0);
+    ui_market_overlay(app);
 }

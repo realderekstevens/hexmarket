@@ -98,9 +98,10 @@ instead of fetching it.
 
 Controls: drag or WASD to rotate, scroll or +/- to zoom, click to inspect,
 Tab toggles the details panel, F11 toggles borderless fullscreen. In a market:
-pick a trader at their stall, then click goods tiles to move them into the
-offers, right-click to put them back, Shift for five at a time; hover a tile
-for its price. With no coins in the offers the difference settles itself; put
+pick a trader at their stall, then drag goods tiles into the offers (or click
+them), drag them back or right-click to put one back; Shift moves five, Ctrl
+the whole stack, Esc drops nothing. Drag your goods into Concealed to keep them
+out of sight. Hover a tile for its price. With no coins in the offers the difference settles itself; put
 coins in (yours or theirs, as change) to pay by hand, or press Balance to fill
 them in. Esc to leave. Outside a market, Esc saves and returns to the title.
 
@@ -109,7 +110,7 @@ Tests: `ctest --test-dir build` (or `./build/test_economy --routes`).
 `HEXMARKET_SCREENSHOT=out.png HEXMARKET_LOOK=lat,lon,zoom[,tile]` renders a
 view, saves a screenshot and exits. Use tile `-2` to select the tile under
 lat,lon. Add `HEXMARKET_MARKET=1` to open the local market (and
-`HEXMARKET_HAGGLE=1` to open a haggle; `HEXMARKET_MOUSE=x,y` holds the mouse there for hover states; `HEXMARKET_BALANCE=1` or `short` puts coins in the sample deal), `HEXMARKET_TRAVEL=1` to set out for the
+`HEXMARKET_HAGGLE=1` to open a haggle; `HEXMARKET_MOUSE=x,y` holds the mouse there for hover states; `HEXMARKET_BALANCE=1` or `short` puts coins in the sample deal; `HEXMARKET_DRAG=spot,good` holds a tile as if dragged), `HEXMARKET_TRAVEL=1` to set out for the
 selected tile, `HEXMARKET_START=<city>` to begin elsewhere, or
 `HEXMARKET_GIVE=<good index>:<count>` to add goods, or `HEXMARKET_LEVEL=7` for the trading map's level, `HEXMARKET_OPTIONS=1` for the
 Options screen, `HEXMARKET_MAPS=1` for the map menu, `HEXMARKET_MAP=1..3` to explore

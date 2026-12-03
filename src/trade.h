@@ -49,6 +49,19 @@ bool trade_execute(const struct World *w, Npc *n, Inventory *player, Basket *b, 
  * basket, if the coins on hand can't do it. */
 bool trade_balance(const struct World *w, const Npc *n, const Inventory *player, Basket *b);
 
+/* The places a good can sit on the trading screen. */
+typedef enum TradeSpot { SPOT_THEIR_GOODS, SPOT_THEIR_OFFER, SPOT_YOUR_GOODS, SPOT_YOUR_OFFER, SPOT_CONCEALED, SPOT_COUNT } TradeSpot;
+
+/* How many of a good sit in a spot right now. concealed[] holds goods kept
+ * out of the trader's sight; they stay in your pack but can't be offered. */
+int trade_spot_count(const Basket *b, const int *concealed, const Inventory *npcStock, const Inventory *player, int good, TradeSpot spot);
+/* Whether goods may move from one spot to another: each inventory with its
+ * own offer, and your goods with Concealed (not coins). */
+bool trade_move_allowed(int good, TradeSpot from, TradeSpot to);
+/* Moves up to count of a good; returns how many moved. Clicks and drags both
+ * come through here. Prices, weight and the law are checked by trade_quote. */
+int trade_move(Basket *b, int *concealed, const Inventory *npcStock, const Inventory *player, int good, TradeSpot from, TradeSpot to, int count);
+
 /* Fingerprint of a basket, to notice when it changes. */
 uint32_t trade_basket_sig(const Basket *b);
 

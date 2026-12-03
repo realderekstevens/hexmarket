@@ -539,6 +539,12 @@ int main(void)
         for (int g = COIN_COUNT; g < GOOD_COUNT; g++)
             if (n->stock.count[g]) { app.market.basket.buy[g] = 1; break; }
         app.market.basket.sell[GOOD_RAW_WOOL] = 2;
+        /* HEXMARKET_DRAG=spot,good holds a tile as if dragged (with HEXMARKET_MOUSE). */
+        if (getenv("HEXMARKET_DRAG")) {
+            int spot = 0, good = 0;
+            sscanf(getenv("HEXMARKET_DRAG"), "%d,%d", &spot, &good);
+            ui_market_fake_drag(&app, spot, good);
+        }
         /* HEXMARKET_BALANCE=1 balances the sample deal with coins; =short then asks a penny too many. */
         if (getenv("HEXMARKET_BALANCE")) {
             trade_balance(&app.world, n, &app.player.inv, &app.market.basket);

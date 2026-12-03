@@ -235,6 +235,35 @@ int main(int argc, char **argv)
         CHECK(!trade_balance(&w, &m, &broke, &bb) && bb.sell[GOOD_PENNY] == 0, "balance fails cleanly without enough coin");
     }
 
+    /* Moving goods between the spots of the trading screen: a drag and a
+     * click are the same trade_move, capped by what each spot holds. */
+    {
+        Inventory stock = { 0 }, me = { 0 };
+        stock.count[GOOD_SILK] = 4;
+        me.count[GOOD_SALT] = 6;
+        me.count[GOOD_GROAT] = 3;
+        Basket b = { 0 };
+        int hidden[GOOD_COUNT] = { 0 };
+
+        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_SILK, SPOT_THEIR_GOODS, SPOT_THEIR_OFFER, 1) == 1 && b.buy[GOOD_SILK] == 1, "click adds one");
+        Basket viaDrag = { 0 };
+        int h2[GOOD_COUNT] = { 0 };
+        trade_move(&viaDrag, h2, &stock, &me, GOOD_SILK, SPOT_THEIR_GOODS, SPOT_THEIR_OFFER, 1);
+        CHECK(!memcmp(&b, &viaDrag, sizeof b), "a drag changes the basket exactly like a click");
+        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_SILK, SPOT_THEIR_GOODS, SPOT_THEIR_OFFER, 99) == 3 && b.buy[GOOD_SILK] == 4,
+              "a whole-stack move is capped by what's left");
+        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_SILK, SPOT_THEIR_OFFER, SPOT_THEIR_GOODS, 5) == 4 && b.buy[GOOD_SILK] == 0, "taking back");
+
+        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_SALT, SPOT_YOUR_GOODS, SPOT_CONCEALED, 4) == 4 && hidden[GOOD_SALT] == 4, "conceal");
+        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_SALT, SPOT_YOUR_GOODS, SPOT_YOUR_OFFER, 5) == 2 && b.sell[GOOD_SALT] == 2,
+              "concealed goods can't be offered");
+        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_SALT, SPOT_CONCEALED, SPOT_YOUR_OFFER, 1) == 0, "concealed goes back to your goods only");
+        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_SILK, SPOT_THEIR_GOODS, SPOT_YOUR_OFFER, 1) == 0, "their goods can't go in your offer");
+        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_GROAT, SPOT_YOUR_GOODS, SPOT_CONCEALED, 1) == 0, "coins aren't concealed");
+        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_SALT, SPOT_CONCEALED, SPOT_YOUR_GOODS, 9) == 4 && hidden[GOOD_SALT] == 0, "unconceal");
+        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_GROAT, SPOT_YOUR_GOODS, SPOT_YOUR_OFFER, 2) == 2 && b.sell[GOOD_GROAT] == 2, "coins move too");
+    }
+
     /* Every city can reach every other city from Constantinople over land or coast. */
     {
         int from = -1;
