@@ -15,6 +15,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include "raymath.h"
 
 static int failures = 0;
 #define CHECK(cond, ...) do { if (!(cond)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -629,6 +631,46 @@ int main(int argc, char **argv)
             route_free(&r7);
         }
         world_free(&w7);
+    }
+
+    /* Hanse map: an implicit level 9 grid with the region box stored as tiles. */
+    {
+        static World wh;
+        struct timespec ts0, ts1; clock_gettime(CLOCK_MONOTONIC, &ts0);
+        CHECK(world_build_implicit(&wh, 9, 1.0f, 1300u), "level 9 implicit builds");
+        CHECK(world_add_region_tiles(&wh, 50.5f, 61.5f, -2.0f, 34.0f), "Hanse box stored");
+        clock_gettime(CLOCK_MONOTONIC, &ts1); double secs = (ts1.tv_sec - ts0.tv_sec) + (ts1.tv_nsec - ts0.tv_nsec) / 1e9;
+        CHECK(wh.tileCount > 10000 && wh.tileCount < 25000, "Hanse tile count %d", wh.tileCount);
+        int asym = 0, edge = 0, water = 0;
+        for (int t = 0; t < wh.tileCount; t++) {
+            const Tile *tl = &wh.tiles[t];
+            water += terrain_is_water(wh.terrain[t]);
+            for (int k = 0; k < tl->cornerCount; k++) {
+                int nb = tl->neighbors[k];
+                if (nb == t) { edge++; continue; }
+                bool back = false;
+                for (int m = 0; m < wh.tiles[nb].cornerCount; m++) back |= wh.tiles[nb].neighbors[m] == t;
+                asym += !back;
+            }
+            /* The cell lookup round-trips. */
+            if (t % 97 == 0) {
+                GeoCell c = geogrid_locate(wh.grid, Vector3Normalize(tl->center));
+                if (world_tile_of_cell(&wh, c) != t) asym++;
+            }
+        }
+        CHECK(asym == 0, "Hanse neighbours symmetric and lookups round-trip (%d bad)", asym);
+        CHECK(edge > 0 && edge < wh.tileCount, "box edge stops walks (%d edge sides)", edge);
+        CHECK(water > wh.tileCount / 4 && water < wh.tileCount * 3 / 4, "Baltic and North Sea present (%d of %d water)", water, wh.tileCount);
+        int lub = world_tile_nearest(&wh, earth_latlon_to_unit(53.87f, 10.69f));
+        int ham = world_tile_nearest(&wh, earth_latlon_to_unit(53.55f, 9.99f));
+        CHECK(!terrain_is_water(wh.terrain[lub]) && !terrain_is_water(wh.terrain[ham]), "Lübeck and Hamburg on land");
+        Route r;
+        bool ok = travel_find_route(&wh, lub, ham, &r);
+        printf("  Lübeck-Hamburg: %d tiles, %.1f days\n", ok ? r.count - 1 : -1, ok ? r.days : 0);
+        CHECK(ok && r.count > 3 && r.days > 0.5f && r.days < 6.0f, "Lübeck-Hamburg route: %d tiles, %.1f days", ok ? r.count - 1 : -1, ok ? r.days : 0);
+        if (ok) route_free(&r);
+        printf("  Hanse box: %d tiles (%d water) in %.2f s\n", wh.tileCount, water, secs);
+        world_free(&wh);
     }
 
     world_free(&w);

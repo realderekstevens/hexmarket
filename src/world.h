@@ -101,8 +101,16 @@ typedef struct World {
     int subdivisions;
     WorldDetail detail;
     float travelScale;      /* days per tile relative to level 5 (tiles halve in width per level) */
-    GeoGrid *grid;          /* WORLD_IMPLICIT only; tiles and per-tile arrays are NULL */
+    GeoGrid *grid;          /* WORLD_IMPLICIT only; drawing and picking use it */
     int64_t cellCount;      /* tiles on the sphere (can exceed tileCount's range) */
+    /* A regional map (world_add_region_tiles) also stores the tiles inside
+     * its lat/lon box as ordinary tiles, for routes, cities and realms; this
+     * hash finds a grid cell's stored tile. Without it, tiles are NULL. */
+    bool regional;
+    float boxLat0, boxLat1, boxLon0, boxLon1;
+    int64_t *cellKeys;      /* open addressing, cellCap slots, -1 = empty */
+    int *cellTile;
+    int cellCap;
 
     int tileCount;
     Tile *tiles;            /* geometry: centre, corners, neighbours */
@@ -134,6 +142,13 @@ bool world_build_earth_ex(World *w, int subdivisions, float radius, uint32_t see
 
 /* A huge map with no stored tiles: terrain is sampled where it's drawn. */
 bool world_build_implicit(World *w, int level, float radius, uint32_t seed);
+
+/* Give an implicit map stored tiles inside a lat/lon box (degrees): terrain,
+ * neighbours and coast lines, like a small stored world. Neighbours outside
+ * the box point back at the tile itself, so walks and routes stop there. */
+bool world_add_region_tiles(World *w, float lat0, float lat1, float lon0, float lon1);
+/* The stored tile of a grid cell on a regional map, or -1 outside the box. */
+int  world_tile_of_cell(const World *w, GeoCell c);
 
 /* Terrain at a direction on the Earth (one sample), for implicit maps.
  * cellDeg is the tile size, so the finest data that helps gets used. */

@@ -173,7 +173,7 @@ MapDef MAPS[] = {
     { "Holy Roman Empire: level 11", "The same region on ~3.4 km hexes: 4x the detail, valleys and coasts in finer steps.",
       11, WORLD_IMPLICIT, &REGION_HRE },
     { "Hanseatic League: level 9", "The Baltic and North Sea, c. 1400, on ~14 km hexes. Lübeck, Hamburg, Danzig, Riga and the Kontore from London to Novgorod.",
-      9, WORLD_IMPLICIT, &REGION_HANSE },
+      9, WORLD_IMPLICIT, &REGION_HANSE, true },
 };
 
 static const float TEXT_SCALES[3] = { 1.0f, 1.18f, 1.3f };
@@ -279,7 +279,11 @@ void app_load_map(App *app, int index)
         world_free(&app->world);
     }
     double t0 = GetTime();
-    if (m->detail == WORLD_IMPLICIT) world_build_implicit(&app->world, m->level, 1.0f, 1300u);
+    if (m->detail == WORLD_IMPLICIT) {
+        world_build_implicit(&app->world, m->level, 1.0f, 1300u);
+        if (m->storeTiles && m->region)
+            world_add_region_tiles(&app->world, m->region->lat0, m->region->lat1, m->region->lon0, m->region->lon1);
+    }
     else world_build_earth_ex(&app->world, m->level, 1.0f, 1300u, m->detail);
     app->world.name = m->name;
     double t1 = GetTime();
@@ -512,6 +516,18 @@ int main(void)
         if (tile == -2) tile = world_tile_nearest(&app.world, earth_latlon_to_unit(la, lo));
         if (tile >= 0 && tile < app.world.tileCount) { app.globe.selectedTile = tile; on_selection(&app); }
     }
+    /* HEXMARKET_ROUTE=lat,lon,lat,lon plans a route on a stored-tile map and
+     * draws it (testing regional tiles before the map has towns). */
+    Route testRoute = { 0 };
+    if (getenv("HEXMARKET_ROUTE") && app.world.tiles) {
+        float a, b, c, d;
+        if (sscanf(getenv("HEXMARKET_ROUTE"), "%f,%f,%f,%f", &a, &b, &c, &d) == 4) {
+            int from = world_tile_nearest(&app.world, earth_latlon_to_unit(a, b));
+            int to = world_tile_nearest(&app.world, earth_latlon_to_unit(c, d));
+            if (travel_find_route(&app.world, from, to, &testRoute))
+                app_log(&app, "Test route: %d tiles, %.1f days.", testRoute.count - 1, testRoute.days);
+        }
+    }
     /* HEXMARKET_MARKET=1 opens the market where the caravan stands, with a
      * sample basket, for screenshots. */
     if (getenv("HEXMARKET_MARKET") && app_player_city(&app) >= 0) {
@@ -627,6 +643,9 @@ int main(void)
         globe_draw_caravan(&app.globe, &app.world, app_caravan_position(&app), app.uiScale);
         }
         if (app.screen == SCREEN_GAME && app.world.grid) globe_draw_rivers(&app.globe, &app.world, app.uiScale);
+        if (testRoute.count)
+            globe_draw_route(&app.globe, &app.world, testRoute.tiles, testRoute.count, 0,
+                             app.world.tiles[testRoute.tiles[0]].center, app.uiScale, NORD13);
         if (app.screen == SCREEN_GAME && app.globe.region)
             globe_draw_region(&app.globe, &app.world, app.fontMedium, app.fontBold, app.uiScale);
         ui_draw(&app);

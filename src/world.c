@@ -386,8 +386,125 @@ int world_good_origin(const World *w, int good)
     return w->def && good >= 0 && good < GOOD_COUNT ? w->def->origin[good] : NO_REALM;
 }
 
+/* ------------------------------------------------------------ regions */
+
+static int64_t cell_key(const GeoGrid *g, int f, int i, int j)
+{
+    return ((int64_t)f * (g->N + 2) + i) * (g->N + 2) + j;
+}
+
+static uint32_t key_hash(int64_t k)
+{
+    uint64_t x = (uint64_t)k * 0x9E3779B97F4A7C15ull;
+    return (uint32_t)(x >> 32);
+}
+
+static void cell_insert(World *w, int64_t key, int tile)
+{
+    uint32_t s = key_hash(key) & (uint32_t)(w->cellCap - 1);
+    while (w->cellKeys[s] != -1) s = (s + 1) & (uint32_t)(w->cellCap - 1);
+    w->cellKeys[s] = key;
+    w->cellTile[s] = tile;
+}
+
+int world_tile_of_cell(const World *w, GeoCell c)
+{
+    if (!w->regional || !w->cellCap) return -1;
+    int64_t key = cell_key(w->grid, c.f, c.i, c.j);
+    uint32_t s = key_hash(key) & (uint32_t)(w->cellCap - 1);
+    while (w->cellKeys[s] != -1) {
+        if (w->cellKeys[s] == key) return w->cellTile[s];
+        s = (s + 1) & (uint32_t)(w->cellCap - 1);
+    }
+    return -1;
+}
+
+static bool in_box(const World *w, float lat, float lon)
+{
+    return lat >= w->boxLat0 && lat <= w->boxLat1 && lon >= w->boxLon0 && lon <= w->boxLon1;
+}
+
+bool world_add_region_tiles(World *w, float lat0, float lat1, float lon0, float lon1)
+{
+    if (!w->grid || w->regional) return false;
+    const GeoGrid *g = w->grid;
+    int N = g->N;
+    w->boxLat0 = lat0; w->boxLat1 = lat1; w->boxLon0 = lon0; w->boxLon1 = lon1;
+
+    /* Pass 1: the owned cells inside the box, face by face (faces far from
+     * the box are skipped). */
+    Vector3 mid = earth_latlon_to_unit((lat0 + lat1) / 2, (lon0 + lon1) / 2);
+    float reach = (fmaxf(lat1 - lat0, lon1 - lon0) * 0.5f + 40.0f) * DEG2RAD;   /* box half-size + a face's radius */
+    GeoCell *cells = NULL;
+    int count = 0, cap = 0;
+    for (int f = 0; f < 20; f++) {
+        if (acosf(Clamp(Vector3DotProduct(g->center[f], mid), -1, 1)) > reach) continue;
+        for (int i = 0; i <= N; i++)
+            for (int j = 0; i + j <= N; j++) {
+                if (!geogrid_owns(g, f, i, j)) continue;
+                float lat, lon;
+                earth_unit_to_latlon(geogrid_pos(g, f, i, j), &lat, &lon);
+                if (!in_box(w, lat, lon)) continue;
+                if (count == cap) { cap = cap ? cap * 2 : 4096; cells = realloc(cells, sizeof(GeoCell) * cap); }
+                cells[count++] = (GeoCell){ f, i, j };
+            }
+    }
+    if (!count) { free(cells); return false; }
+
+    w->cellCap = 1;
+    while (w->cellCap < count * 2) w->cellCap <<= 1;
+    w->cellKeys = malloc(sizeof(int64_t) * w->cellCap);
+    w->cellTile = malloc(sizeof(int) * w->cellCap);
+    for (int s = 0; s < w->cellCap; s++) w->cellKeys[s] = -1;
+    w->regional = true;
+    for (int t = 0; t < count; t++) cell_insert(w, cell_key(g, cells[t].f, cells[t].i, cells[t].j), t);
+
+    int n = w->tileCount = count;
+    w->tiles     = calloc(n, sizeof(Tile));
+    w->terrain   = calloc(n, sizeof(Terrain));
+    w->lat       = calloc(n, sizeof(float));
+    w->lon       = calloc(n, sizeof(float));
+    w->elevation = calloc(n, sizeof(float));
+    w->precip    = calloc(n, sizeof(float));
+    w->realm     = malloc(n * sizeof(int8_t));
+    w->city      = malloc(n * sizeof(int16_t));
+    memset(w->realm, -1, n * sizeof(int8_t));
+    for (int i = 0; i < n; i++) w->city[i] = -1;
+
+    /* Pass 2: geometry, neighbours (across each edge, in corner order, as
+     * the line work expects) and the terrain the map draws. */
+    float cellDeg = 63.43f / N;
+    #pragma omp parallel for schedule(dynamic, 256)
+    for (int t = 0; t < n; t++) {
+        Tile *tile = &w->tiles[t];
+        Vector3 c = geogrid_pos(g, cells[t].f, cells[t].i, cells[t].j), corners[6];
+        int k = geogrid_corners(g, cells[t], corners);
+        tile->id = t;
+        tile->center = Vector3Scale(c, w->radius);
+        tile->cornerCount = k;
+        for (int e = 0; e < k; e++) {
+            tile->corners[e] = Vector3Scale(corners[e], w->radius);
+            Vector3 edgeMid = Vector3Normalize(Vector3Add(corners[e], corners[(e + 1) % k]));
+            Vector3 across = Vector3Normalize(Vector3Subtract(Vector3Scale(edgeMid, 2.0f), c));
+            int nb = world_tile_of_cell(w, geogrid_locate(g, across));
+            tile->neighbors[e] = nb >= 0 ? nb : t;
+        }
+        w->terrain[t] = world_terrain_at(c, cellDeg, 0, &w->lat[t], &w->lon[t], &w->elevation[t], &w->precip[t]);
+    }
+    free(cells);
+    /* Open water touching land reads as shallows (coastal boats). */
+    for (int t = 0; t < n; t++) {
+        Terrain tt = w->terrain[t];
+        if (tt != TERRAIN_SEA && tt != TERRAIN_DEEP_SEA) continue;
+        for (int e = 0; e < w->tiles[t].cornerCount; e++)
+            if (!terrain_is_water(w->terrain[w->tiles[t].neighbors[e]])) { w->terrain[t] = TERRAIN_SHALLOWS; break; }
+    }
+    return true;
+}
+
 void world_free(World *w)
 {
+    free(w->cellKeys); free(w->cellTile);
     free(w->grid);
     free(w->tiles); free(w->terrain); free(w->lat); free(w->lon);
     free(w->elevation); free(w->precip); free(w->realm); free(w->city);
