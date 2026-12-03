@@ -88,10 +88,14 @@ typedef struct WorldDef {
     const RealmDef *realms; int realmCount;
     const CityDef *cities;  int cityCount;
     const BanDef *bans;     int banCount;
+    float realmReachDeg;    /* land joins the nearest city's realm within this */
+    int level;              /* regional worlds: grid level, and the lat/lon box */
+    float box[4];           /* lat0, lat1, lon0, lon1 (level 0 = the whole Earth) */
     int8_t origin[GOOD_COUNT];   /* the realm each good comes from, NO_REALM, or NOT_IN_WORLD */
 } WorldDef;
 
 extern const WorldDef WORLD_EARTH_1300;     /* world_earth.c */
+extern const WorldDef WORLD_HANSE_1400;     /* world_hanse.c */
 
 typedef struct World {
     const char *name;
@@ -156,6 +160,9 @@ Terrain world_terrain_at(Vector3 dir, float cellDeg, uint32_t hash, float *lat, 
 
 /* Average distance between neighbouring tile centres (same units as radius). */
 float world_tile_spacing(const World *w);
+/* A regional world (def->level > 0): the implicit grid, its box stored as
+ * tiles, then the definition's realms, cities and traders on them. */
+bool world_build_regional(World *w, const WorldDef *def, float radius, uint32_t seed);
 void world_free(World *w);
 
 #define NOT_IN_WORLD (-2)       /* WorldDef.origin: nobody trades this good here */

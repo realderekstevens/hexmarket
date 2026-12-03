@@ -680,6 +680,62 @@ int main(int argc, char **argv)
         CHECK(world_has_good(&w, GOOD_SALT_FISH) && world_good_origin(&w, GOOD_SALT_FISH) == R_HRE, "Earth goods unchanged");
     }
 
+    /* The Hanse world: realms, towns and traders on the regional tiles. */
+    {
+        static World hw;
+        CHECK(world_build_regional(&hw, &WORLD_HANSE_1400, 1.0f, 1300u), "Hanse world builds");
+        CHECK(hw.realmCount == 7 && hw.cityCount == 27, "7 realms (%d), 27 towns (%d)", hw.realmCount, hw.cityCount);
+        int capitals = 0;
+        for (int r = 0; r < hw.realmCount; r++) capitals += hw.realms[r].capital >= 0;
+        CHECK(capitals == 7, "every realm has a capital");
+        for (int c = 0; c < hw.cityCount; c++) {
+            const City *city = &hw.cities[c];
+            CHECK(city->tile >= 0 && !terrain_is_water(hw.terrain[city->tile]), "%s on land", city->name);
+            CHECK(hw.realm[city->tile] == city->realm, "%s inside its own realm", city->name);
+            CHECK(city->npcCount >= 4, "%s has traders", city->name);
+            float lat = hw.lat[city->tile], lon = hw.lon[city->tile];
+            CHECK(fabsf(lat - WORLD_HANSE_1400.cities[c].lat) < 0.3f && fabsf(lon - WORLD_HANSE_1400.cities[c].lon) < 0.5f,
+                  "%s placed near its real position (%.2f, %.2f)", city->name, lat, lon);
+            for (int d = 0; d < c; d++) CHECK(hw.cities[d].tile != city->tile, "%s and %s share a tile", city->name, hw.cities[d].name);
+        }
+        /* Every good the world trades turns up in some trader's stock within a month. */
+        int seen[GOOD_COUNT] = { 0 };
+        for (int day = 1; day <= 30; day++)
+            for (int i = 0; i < hw.npcCount; i++) {
+                Npc *n = &hw.npcs[i];
+                npc_restock(&hw, n, day);
+                for (int g = COIN_COUNT; g < GOOD_COUNT; g++) {
+                    seen[g] += n->stock.count[g];
+                    if (n->stock.count[g] && !world_has_good(&hw, g)) CHECK(0, "%s stocked in the Hanse", GOODS[g].name);
+                }
+            }
+        for (int g = COIN_COUNT; g < GOOD_COUNT; g++)
+            if (world_has_good(&hw, g)) CHECK(seen[g] > 0, "%s sold somewhere in the Hanse", GOODS[g].name);
+        CHECK(!world_has_good(&hw, GOOD_CAMEL) && world_has_good(&hw, GOOD_STOCKFISH) &&
+              world_good_origin(&hw, GOOD_STOCKFISH) == hw.cities[20].realm, "Hanse goods list (stockfish from Bergen's realm)");
+        /* Routes between towns, and how far the coastal boats reach before ships. */
+        const char *names[][2] = { { "Lübeck", "Hamburg" }, { "Lübeck", "Danzig" }, { "Danzig", "Riga" }, { "Riga", "Novgorod" },
+                                   { "Cologne", "Lübeck" }, { "Lübeck", "Visby" }, { "Bruges", "London" }, { "Lübeck", "Bergen" } };
+        for (int k = 0; k < 8; k++) {
+            int a = -1, b = -1;
+            for (int c = 0; c < hw.cityCount; c++) {
+                if (!strcmp(hw.cities[c].name, names[k][0])) a = c;
+                if (!strcmp(hw.cities[c].name, names[k][1])) b = c;
+            }
+            Route r;
+            bool ok = a >= 0 && b >= 0 && travel_find_route(&hw, hw.cities[a].tile, hw.cities[b].tile, &r);
+            if (k < 5) CHECK(ok, "%s-%s route", names[k][0], names[k][1]);
+            if (argc > 1 && !strcmp(argv[1], "--routes")) {
+                if (ok) printf("  Hanse %s -> %s: %d tiles, %.1f days\n", names[k][0], names[k][1], r.count - 1, r.days);
+                else printf("  Hanse %s -> %s: no route\n", names[k][0], names[k][1]);
+            }
+            if (ok) route_free(&r);
+        }
+        if (argc > 2 && !strcmp(argv[1], "--hanse"))
+            for (int c = 0; c < hw.cityCount; c++) if (!strcmp(hw.cities[c].name, argv[2])) dump_city(&hw, c);
+        world_free(&hw);
+    }
+
     /* Hanse map: an implicit level 9 grid with the region box stored as tiles. */
     {
         static World wh;

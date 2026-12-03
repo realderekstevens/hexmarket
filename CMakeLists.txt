@@ -30,6 +30,7 @@ endif()
 add_library(hexcore STATIC
   src/world.c
   src/world_earth.c
+  src/world_hanse.c
   src/earth.c
   src/hexsphere.c
   src/goods.c

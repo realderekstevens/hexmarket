@@ -1,0 +1,133 @@
+/* world_hanse.c - the Hanse world, c. 1400: the Baltic and North Sea on the
+ * level 9 regional map, its realms, trading towns and where goods come from.
+ *
+ * Simplifications: the Wendish towns were all within the Empire, but they
+ * acted together as the League's core, so here they are their own realm;
+ * Riga and Reval belonged to the Order's Livonian branch; Pskov had broken
+ * away from Novgorod by 1348 but trades under it here. */
+#include "world.h"
+
+#include <stddef.h>
+
+#define B(t, p) { TAG_##t, p }
+#define END_BIAS { -1, 0 }
+
+enum { H_WENDISH, H_EMPIRE, H_ORDER, H_KALMAR, H_NOVGOROD, H_ENGLAND, H_FLANDERS, H_COUNT };
+
+/* look: the portrait style (looks.c's tables, in Earth's realm order). */
+static const RealmDef REALMS[H_COUNT] = {
+    [H_WENDISH] = { "Lübeck and the Wendish towns", { 214, 120, 104, 255 },
+        { B(SPICE, 20), B(CLOTH, 15), B(FUR, 10) },
+        { "Hinrik", "Gesche", "Johann", "Taleke", "Hermen", "Wobbeke", "Bertolt", "Grete", "Godeke", "Abelke", "Tidemann", "Mette" },
+        R_HRE },
+    [H_EMPIRE] = { "Holy Roman Empire", { 235, 203, 139, 255 },
+        { B(FOOD, 15), B(FUR, 20), END_BIAS },
+        { "Gerhard", "Fygen", "Heinrich", "Bela", "Werner", "Druitgin", "Arnold", "Grietgin", "Konrad", "Lysbeth", "Everhard", "Katharina" },
+        R_HRE },
+    [H_ORDER] = { "Teutonic Order", { 196, 200, 210, 255 },
+        { B(CLOTH, 20), B(SPICE, 15), B(DRINK, 10) },
+        { "Niclos", "Dorothea", "Hannus", "Barbara", "Mattis", "Gertrud", "Peter", "Margaretha", "Jorge", "Ursula", "Kunz", "Anna" },
+        R_HRE },
+    [H_KALMAR] = { "Kalmar Union", { 110, 150, 196, 255 },
+        { B(FOOD, 20), B(DRINK, 20), B(CLOTH, 15) },
+        { "Erik", "Kristin", "Olav", "Ingeborg", "Niels", "Margrete", "Sven", "Cecilie", "Magnus", "Birgitta", "Peder", "Karin" },
+        R_ENGLAND },
+    [H_NOVGOROD] = { "Novgorod", { 163, 190, 140, 255 },
+        { B(CLOTH, 25), B(METAL, 20), B(DRINK, 10) },
+        { "Ivan", "Marfa", "Fyodor", "Anastasia", "Grigory", "Evfimia", "Onisifor", "Ulyana", "Yakov", "Fevronia", "Dmitry", "Agafya" },
+        R_HORDE },
+    [H_ENGLAND] = { "Kingdom of England", { 191, 97, 106, 255 },
+        { B(FUR, 20), B(TIMBER, 15), B(SPICE, 15) },
+        { "John", "Alice", "William", "Joan", "Thomas", "Agnes", "Richard", "Margery", "Robert", "Isabel", "Henry", "Matilda" },
+        R_ENGLAND },
+    [H_FLANDERS] = { "County of Flanders", { 180, 142, 173, 255 },
+        { B(FOOD, 20), B(FUR, 15), B(TIMBER, 10) },
+        { "Jan", "Margriete", "Pieter", "Kateline", "Gillis", "Lysbette", "Boudin", "Beatrijs", "Willem", "Aechte", "Jacob", "Marie" },
+        R_FRANCE },
+};
+
+static const CityDef CITIES[] = {
+    { "Lübeck",      53.87f, 10.69f, H_WENDISH,  true },
+    { "Hamburg",     53.55f,  9.99f, H_WENDISH,  false },
+    { "Wismar",      53.89f, 11.47f, H_WENDISH,  false },
+    { "Rostock",     54.09f, 12.13f, H_WENDISH,  false },
+    { "Stralsund",   54.31f, 13.09f, H_WENDISH,  false },
+    { "Lüneburg",    53.25f, 10.41f, H_WENDISH,  false },
+    { "Cologne",     50.94f,  6.96f, H_EMPIRE,   true },
+    { "Bremen",      53.08f,  8.80f, H_EMPIRE,   false },
+    { "Dortmund",    51.51f,  7.47f, H_EMPIRE,   false },
+    { "Magdeburg",   52.13f, 11.63f, H_EMPIRE,   false },
+    { "Stettin",     53.43f, 14.55f, H_EMPIRE,   false },
+    { "Danzig",      54.35f, 18.65f, H_ORDER,    true },
+    { "Elbing",      54.16f, 19.40f, H_ORDER,    false },
+    { "Königsberg",  54.71f, 20.51f, H_ORDER,    false },
+    { "Thorn",       53.01f, 18.60f, H_ORDER,    false },
+    { "Riga",        56.95f, 24.11f, H_ORDER,    false },
+    { "Reval",       59.44f, 24.75f, H_ORDER,    false },
+    { "Visby",       57.64f, 18.30f, H_ORDER,    false },
+    { "Copenhagen",  55.68f, 12.57f, H_KALMAR,   true },
+    { "Skanör",      55.42f, 12.85f, H_KALMAR,   false },
+    { "Bergen",      60.39f,  5.32f, H_KALMAR,   false },
+    { "Stockholm",   59.33f, 18.07f, H_KALMAR,   false },
+    { "Novgorod",    58.52f, 31.27f, H_NOVGOROD, true },
+    { "Pskov",       57.82f, 28.33f, H_NOVGOROD, false },
+    { "London",      51.51f, -0.13f, H_ENGLAND,  true },
+    { "Boston",      52.98f, -0.03f, H_ENGLAND,  false },
+    { "Bruges",      51.21f,  3.22f, H_FLANDERS, true },
+};
+
+const WorldDef WORLD_HANSE_1400 = {
+    "The Hanse, Anno 1400",
+    REALMS, H_COUNT,
+    CITIES, (int)(sizeof CITIES / sizeof CITIES[0]),
+    NULL, 0,                     /* no banned goods yet (an open question) */
+    .realmReachDeg = 2.5f,
+    .level = 9,
+    .box = { 50.5f, 61.5f, -2.0f, 34.0f },
+    .origin = {
+        [GOOD_PENNY] = NO_REALM, [GOOD_GROAT] = NO_REALM, [GOOD_DUCAT] = NO_REALM,
+        [GOOD_GRAIN] = H_ORDER,         /* Prussian grain through Danzig */
+        [GOOD_BREAD] = NO_REALM,
+        [GOOD_SALT] = H_WENDISH,        /* Lüneburg */
+        [GOOD_SALT_FISH] = H_KALMAR,    /* the Scania herring market */
+        [GOOD_OLIVE_OIL] = H_FLANDERS,  /* southern goods bought at Bruges */
+        [GOOD_SUGAR] = H_FLANDERS,
+        [GOOD_WINE] = H_EMPIRE,         /* Rhine wine from Cologne */
+        [GOOD_ALE] = NOT_IN_WORLD,      /* beer has taken over */
+        [GOOD_TEA] = NOT_IN_WORLD,
+        [GOOD_PEPPER] = H_FLANDERS,
+        [GOOD_CINNAMON] = H_FLANDERS,
+        [GOOD_SAFFRON] = H_FLANDERS,
+        [GOOD_INCENSE] = H_FLANDERS,
+        [GOOD_RAW_WOOL] = H_ENGLAND,
+        [GOOD_WOOL_CLOTH] = H_FLANDERS,
+        [GOOD_LINEN] = H_EMPIRE,        /* Westphalian linen */
+        [GOOD_COTTON] = NOT_IN_WORLD,
+        [GOOD_SILK] = H_FLANDERS,
+        [GOOD_INDIGO] = NOT_IN_WORLD,   /* woad dyed the north's cloth */
+        [GOOD_ALUM] = H_FLANDERS,
+        [GOOD_FURS] = H_NOVGOROD,
+        [GOOD_AMBER] = H_ORDER,         /* the Order's amber monopoly */
+        [GOOD_PEARLS] = NOT_IN_WORLD,
+        [GOOD_IRON] = H_EMPIRE,         /* Westphalian iron */
+        [GOOD_COPPER] = H_KALMAR,       /* Swedish copper */
+        [GOOD_TOOLS] = H_EMPIRE,
+        [GOOD_SWORDS] = H_EMPIRE,       /* Cologne blades */
+        [GOOD_MAIL] = H_EMPIRE,
+        [GOOD_TIMBER] = H_ORDER,
+        [GOOD_GLASS] = H_EMPIRE,
+        [GOOD_PORCELAIN] = NOT_IN_WORLD,
+        [GOOD_PAPER] = NO_REALM,
+        [GOOD_BOOKS] = NO_REALM,
+        [GOOD_CANDLES] = NO_REALM,
+        [GOOD_HERBS] = NO_REALM,
+        [GOOD_PACKHORSE] = NO_REALM,
+        [GOOD_CAMEL] = NOT_IN_WORLD,
+        [GOOD_STOCKFISH] = H_KALMAR,    /* Bergen */
+        [GOOD_WAX] = H_NOVGOROD,
+        [GOOD_PITCH] = H_ORDER,
+        [GOOD_BEER] = H_WENDISH,        /* Hamburg and Wismar */
+        [GOOD_FLAX] = H_NOVGOROD,       /* Pskov */
+        [GOOD_TIN] = H_ENGLAND,
+    },
+};

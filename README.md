@@ -98,7 +98,13 @@ Milestone 1 in progress. Working now:
   all. `HEXMARKET_MAP=6`. Unlike the other streamed maps, its region box is
   also stored as ordinary tiles (13,795 of them, built in 0.05 s), so routes
   work there: Lübeck to Hamburg is 0.8 days, to Danzig 7.9 along the coast.
-  This is the base for the playable Hanse world.
+  On it sits the Hanse world, c. 1400 (`src/world_hanse.c`): 7 realms (Lübeck
+  and the Wendish towns, the Empire, the Teutonic Order, the Kalmar Union,
+  Novgorod, England, Flanders), 27 trading towns with traders and market days,
+  and its own goods list and origins (stockfish from Bergen's Kalmar Union, wax
+  and furs from Novgorod, amber and pitch from the Order, Flemish cloth and
+  southern spices through Bruges). Coastal boats already reach Visby (10 days
+  from Lübeck), London and Bergen. It becomes a New game choice next.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth
@@ -152,6 +158,7 @@ save if `HEXMARKET_SAVE` points somewhere.
 | `src/earth.c` | Lookups into the baked Earth data |
 | `src/world.c` | `World` struct: terrain, realms, cities, border lines (no globals) |
 | `src/world_earth.c` | The Earth world c. 1300: realms, cities, bans, where goods come from |
+| `src/world_hanse.c` | The Hanse world c. 1400: realms, towns and goods origins on the level 9 map |
 | `src/goods.c` | Goods catalogue, tags, inventories, coins |
 | `src/npc.c` | Professions, NPC generation, preferences, stock, prices |
 | `src/trade.c` | Deal quotes and settlement |

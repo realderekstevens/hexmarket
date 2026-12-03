@@ -97,6 +97,7 @@ const WorldDef WORLD_EARTH_1300 = {
     REALMS, R_COUNT,
     CITIES, (int)(sizeof CITIES / sizeof CITIES[0]),
     BANS, (int)(sizeof BANS / sizeof BANS[0]),
+    .realmReachDeg = 15.0f,
     .origin = {
         [GOOD_PENNY] = NO_REALM,
         [GOOD_GROAT] = NO_REALM,

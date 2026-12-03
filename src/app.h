@@ -68,7 +68,7 @@ typedef struct MapDef {
     int level;
     WorldDetail detail;
     const MapRegion *region;    /* regional map: camera stays over this area */
-    bool storeTiles;            /* also store the region's tiles (routes, towns, realms) */
+    const struct WorldDef *world;   /* a regional world to build on this map (towns, realms, traders) */
 } MapDef;
 
 extern MapDef MAPS[];

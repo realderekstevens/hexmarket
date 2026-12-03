@@ -173,7 +173,7 @@ MapDef MAPS[] = {
     { "Holy Roman Empire: level 11", "The same region on ~3.4 km hexes: 4x the detail, valleys and coasts in finer steps.",
       11, WORLD_IMPLICIT, &REGION_HRE },
     { "Hanseatic League: level 9", "The Baltic and North Sea, c. 1400, on ~14 km hexes. Lübeck, Hamburg, Danzig, Riga and the Kontore from London to Novgorod.",
-      9, WORLD_IMPLICIT, &REGION_HANSE, true },
+      9, WORLD_IMPLICIT, &REGION_HANSE, &WORLD_HANSE_1400 },
 };
 
 static const float TEXT_SCALES[3] = { 1.0f, 1.18f, 1.3f };
@@ -279,11 +279,8 @@ void app_load_map(App *app, int index)
         world_free(&app->world);
     }
     double t0 = GetTime();
-    if (m->detail == WORLD_IMPLICIT) {
-        world_build_implicit(&app->world, m->level, 1.0f, 1300u);
-        if (m->storeTiles && m->region)
-            world_add_region_tiles(&app->world, m->region->lat0, m->region->lat1, m->region->lon0, m->region->lon1);
-    }
+    if (m->world) world_build_regional(&app->world, m->world, 1.0f, 1300u);
+    else if (m->detail == WORLD_IMPLICIT) world_build_implicit(&app->world, m->level, 1.0f, 1300u);
     else world_build_earth_ex(&app->world, m->level, 1.0f, 1300u, m->detail);
     app->world.name = m->name;
     double t1 = GetTime();

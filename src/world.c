@@ -14,7 +14,6 @@
 #define EARTH_GRID_ROTATION (Quaternion){ -0.277617f, -0.425228f, 0.684979f, 0.522412f }
 
 /* Land tiles further than this from every city are unclaimed. */
-#define REALM_REACH_DEG 15.0f
 
 /* ---------------------------------------------------------------- terrain */
 
@@ -195,6 +194,85 @@ static Segment tile_edge(const Tile *t, int k)
 
 /* ------------------------------------------------------------------- build */
 
+/* Realms, cities, traders and line work from a world definition, on a
+ * world whose tiles and terrain are already built. */
+static void world_populate(World *w, const WorldDef *def, uint32_t seed)
+{
+    int n = w->tileCount;
+    w->def = def;
+    w->realmCount = def->realmCount;
+    for (int r = 0; r < def->realmCount; r++) w->realms[r] = (Realm){ def->realms[r].name, def->realms[r].color, -1 };
+
+    w->cityCount = def->cityCount;
+    for (int c = 0; c < def->cityCount; c++) {
+        const CityDef *d = &def->cities[c];
+        City *city = &w->cities[c];
+        *city = (City){ d->name, d->lat, d->lon, d->realm, d->capital, -1, 0, 0 };
+        if (d->capital) w->realms[d->realm].capital = c;
+
+        Vector3 pos = earth_latlon_to_unit(d->lat, d->lon);
+        int tile = world_tile_nearest(w, pos);
+        if (terrain_is_water(w->terrain[tile])) {
+            /* Coastal city landed on a sea tile: move to the closest land neighbour. */
+            int best = -1;
+            float bestDot = -2;
+            for (int k = 0; k < w->tiles[tile].cornerCount; k++) {
+                int nb = w->tiles[tile].neighbors[k];
+                if (terrain_is_water(w->terrain[nb])) continue;
+                float dot = Vector3DotProduct(pos, Vector3Normalize(w->tiles[nb].center));
+                if (dot > bestDot) { bestDot = dot; best = nb; }
+            }
+            if (best >= 0) tile = best;
+        }
+        if (terrain_is_water(w->terrain[tile])) {
+            /* Still at sea (fine maps): the nearest land tile within about 30 km. */
+            int best = -1;
+            float bestA = 0.3f;
+            for (int i = 0; i < n; i++) {
+                if (terrain_is_water(w->terrain[i])) continue;
+                float a = angle_deg(pos, w->tiles[i].center);
+                if (a < bestA) { bestA = a; best = i; }
+            }
+            if (best >= 0) tile = best;
+        }
+        city->tile = tile;
+        w->city[tile] = (int16_t)c;
+    }
+
+    /* Each land tile joins the realm of its nearest city, within reach. */
+    for (int i = 0; i < n; i++) {
+        if (terrain_is_water(w->terrain[i])) continue;
+        float best = def->realmReachDeg;
+        for (int c = 0; c < w->cityCount; c++) {
+            float a = angle_deg(w->tiles[i].center, w->tiles[w->cities[c].tile].center);
+            if (a < best) { best = a; w->realm[i] = (int8_t)w->cities[c].realm; }
+        }
+    }
+
+    npcs_generate(w, seed);
+    travellers_generate(w, seed);
+
+    /* Line work: coastlines and realm borders. Count first, then allocate. */
+    for (int pass = 0; pass < 2; pass++) {
+    if (pass == 1) {
+        w->coast = malloc(sizeof(Segment) * (w->coastCount + 1));
+        w->borders = malloc(sizeof(Segment) * (w->borderCount + 1));
+        w->coastCount = w->borderCount = 0;
+    }
+    for (int i = 0; i < n; i++) {
+        Tile *t = &w->tiles[i];
+        bool water = terrain_is_water(w->terrain[i]);
+        for (int k = 0; k < t->cornerCount; k++) {
+            int nb = t->neighbors[k];
+            if (nb < i) continue; /* each shared edge once */
+            bool nbWater = terrain_is_water(w->terrain[nb]);
+            if (water != nbWater) { if (pass) w->coast[w->coastCount] = tile_edge(t, k); w->coastCount++; }
+            else if (!water && w->realm[i] != w->realm[nb]) { if (pass) w->borders[w->borderCount] = tile_edge(t, k); w->borderCount++; }
+        }
+    }
+    }
+}
+
 bool world_build_earth(World *w, int subdivisions, float radius, uint32_t seed)
 {
     return world_build_earth_ex(w, subdivisions, radius, seed, WORLD_FULL);
@@ -277,69 +355,7 @@ bool world_build_earth_ex(World *w, int subdivisions, float radius, uint32_t see
 
     if (detail == WORLD_TERRAIN_ONLY) return true;
 
-    /* Realms and cities. */
-    const WorldDef *def = &WORLD_EARTH_1300;
-    w->def = def;
-    w->realmCount = def->realmCount;
-    for (int r = 0; r < def->realmCount; r++) w->realms[r] = (Realm){ def->realms[r].name, def->realms[r].color, -1 };
-
-    w->cityCount = def->cityCount;
-    for (int c = 0; c < def->cityCount; c++) {
-        const CityDef *d = &def->cities[c];
-        City *city = &w->cities[c];
-        *city = (City){ d->name, d->lat, d->lon, d->realm, d->capital, -1, 0, 0 };
-        if (d->capital) w->realms[d->realm].capital = c;
-
-        Vector3 pos = earth_latlon_to_unit(d->lat, d->lon);
-        int tile = world_tile_nearest(w, pos);
-        if (terrain_is_water(w->terrain[tile])) {
-            /* Coastal city landed on a sea tile: move to the closest land neighbour. */
-            int best = -1;
-            float bestDot = -2;
-            for (int k = 0; k < w->tiles[tile].cornerCount; k++) {
-                int nb = w->tiles[tile].neighbors[k];
-                if (terrain_is_water(w->terrain[nb])) continue;
-                float dot = Vector3DotProduct(pos, Vector3Normalize(w->tiles[nb].center));
-                if (dot > bestDot) { bestDot = dot; best = nb; }
-            }
-            if (best >= 0) tile = best;
-        }
-        city->tile = tile;
-        w->city[tile] = (int16_t)c;
-    }
-
-    /* Each land tile joins the realm of its nearest city, within reach. */
-    for (int i = 0; i < n; i++) {
-        if (terrain_is_water(w->terrain[i])) continue;
-        float best = REALM_REACH_DEG;
-        for (int c = 0; c < w->cityCount; c++) {
-            float a = angle_deg(w->tiles[i].center, w->tiles[w->cities[c].tile].center);
-            if (a < best) { best = a; w->realm[i] = (int8_t)w->cities[c].realm; }
-        }
-    }
-
-    npcs_generate(w, seed);
-    travellers_generate(w, seed);
-
-    /* Line work: coastlines and realm borders. Count first, then allocate. */
-    for (int pass = 0; pass < 2; pass++) {
-    if (pass == 1) {
-        w->coast = malloc(sizeof(Segment) * (w->coastCount + 1));
-        w->borders = malloc(sizeof(Segment) * (w->borderCount + 1));
-        w->coastCount = w->borderCount = 0;
-    }
-    for (int i = 0; i < n; i++) {
-        Tile *t = &w->tiles[i];
-        bool water = terrain_is_water(w->terrain[i]);
-        for (int k = 0; k < t->cornerCount; k++) {
-            int nb = t->neighbors[k];
-            if (nb < i) continue; /* each shared edge once */
-            bool nbWater = terrain_is_water(w->terrain[nb]);
-            if (water != nbWater) { if (pass) w->coast[w->coastCount] = tile_edge(t, k); w->coastCount++; }
-            else if (!water && w->realm[i] != w->realm[nb]) { if (pass) w->borders[w->borderCount] = tile_edge(t, k); w->borderCount++; }
-        }
-    }
-    }
+    world_populate(w, &WORLD_EARTH_1300, seed);
     return true;
 }
 
@@ -505,6 +521,16 @@ bool world_add_region_tiles(World *w, float lat0, float lat1, float lon0, float 
         for (int e = 0; e < w->tiles[t].cornerCount; e++)
             if (!terrain_is_water(w->terrain[w->tiles[t].neighbors[e]])) { w->terrain[t] = TERRAIN_SHALLOWS; break; }
     }
+    return true;
+}
+
+bool world_build_regional(World *w, const WorldDef *def, float radius, uint32_t seed)
+{
+    if (!def->level) return false;
+    world_build_implicit(w, def->level, radius, seed);
+    w->name = def->name;
+    if (!world_add_region_tiles(w, def->box[0], def->box[1], def->box[2], def->box[3])) return false;
+    world_populate(w, def, seed);
     return true;
 }
 
