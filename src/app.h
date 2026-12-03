@@ -24,13 +24,13 @@ typedef struct Market {
     int city;               /* index into World.cities */
     int npc;                /* index into World.npcs, -1 = none chosen */
     Basket basket;
-    char status[160];       /* last deal result / hint */
+    char status[320];       /* last deal result / hint */
 
     Haggle haggle;          /* haggling over the current basket */
     int offer;              /* what you'd pay (negative = receive) */
     uint32_t basketSig;     /* haggling resets when the basket changes */
     int haggleNpc;
-    char npcLine[160];      /* the trader's last words */
+    char npcLine[320];      /* the trader's last words */
     int concealed[GOOD_COUNT]; /* your goods kept out of sight this visit */
 } Market;
 

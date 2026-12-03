@@ -1,5 +1,6 @@
 /* main.c - Hexmarket entry point: window, main loop, frame order. */
 #include "app.h"
+#include "dialogue.h"
 #include "ui.h"
 #include "theme.h"
 #include "earth.h"
@@ -539,6 +540,12 @@ int main(void)
         for (int g = COIN_COUNT; g < GOOD_COUNT; g++)
             if (n->stock.count[g]) { app.market.basket.buy[g] = 1; break; }
         app.market.basket.sell[GOOD_RAW_WOOL] = 2;
+        /* HEXMARKET_TALK=0..3 asks the trader something (who, needs, advice, goodbye). */
+        if (getenv("HEXMARKET_TALK")) {
+            n->reputation = getenv("HEXMARKET_REP") ? atoi(getenv("HEXMARKET_REP")) : n->reputation;
+            dialogue_say(&app.world, n, &app.player.inv, app.market.city, app.player.day, (TalkTopic)atoi(getenv("HEXMARKET_TALK")),
+                         app.market.npcLine, sizeof app.market.npcLine);
+        }
         /* HEXMARKET_DRAG=spot,good holds a tile as if dragged (with HEXMARKET_MOUSE). */
         if (getenv("HEXMARKET_DRAG")) {
             int spot = 0, good = 0;

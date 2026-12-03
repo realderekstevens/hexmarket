@@ -5,6 +5,7 @@
 #include "npc.h"
 #include "trade.h"
 #include "law.h"
+#include "dialogue.h"
 
 #include "raymath.h"
 
@@ -535,7 +536,21 @@ static void middle_column(App *app, Npc *n, Deal *d)
 {
     World *w = &app->world;
     Market *m = &app->market;
-    static bool doDeal, doClear, doBalance;
+    static bool doDeal, doClear, doBalance, talk[4];
+    for (int t = 0; t < 4; t++) {
+        if (!talk[t]) continue;
+        talk[t] = false;
+        char line[256];
+        dialogue_say(w, n, &app->player.inv, m->city, app->player.day, (TalkTopic)t, line, sizeof line);
+        if (t == TALK_GOODBYE) {   /* back to the stalls */
+            snprintf(m->status, sizeof m->status, "%s: %s", n->name, line);
+            m->npc = -1;
+            memset(&m->basket, 0, sizeof m->basket);
+            m->npcLine[0] = 0;
+            return;
+        }
+        snprintf(m->npcLine, sizeof m->npcLine, "%s", line);
+    }
     if (doClear) { doClear = false; memset(&m->basket, 0, sizeof(m->basket)); m->status[0] = 0; m->npcLine[0] = 0; }
     if (doBalance) {
         doBalance = false;
@@ -580,6 +595,16 @@ static void middle_column(App *app, Npc *n, Deal *d)
                 if (dislikes[0]) CLAY_TEXT(ui_fmt("No %s, mind.", dislikes), ui_text_wrap(FONT_REGULAR, 15, dim(NORD4, 170)));
             }
             if (n->lawful) CLAY_TEXT(CLAY_STRING("Law-abiding: won't touch banned goods."), ui_text_wrap(FONT_REGULAR, 14, NORD9));
+        }
+
+        /* Things to say. */
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 8, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+            static const char *TALK[4] = { "Who are you?", "What do you need?", "Any advice?", "Goodbye" };
+            for (int row = 0; row < 2; row++) {
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 8 } }) {
+                    for (int t = row * 2; t < row * 2 + 2; t++) ui_control("Talk", t, CTRL_BUTTON, TALK[t], &talk[t], 0, 38, false);
+                }
+            }
         }
 
         /* The balance and the deal buttons. */

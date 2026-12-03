@@ -37,6 +37,7 @@ add_library(hexcore STATIC
   src/travel.c
   src/save.c
   src/haggle.c
+  src/dialogue.c
   src/law.c
   src/geogrid.c
   src/hydro.c)

@@ -9,6 +9,7 @@
 #include "haggle.h"
 #include "law.h"
 #include "earth.h"
+#include "dialogue.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -325,6 +326,50 @@ int main(int argc, char **argv)
             CHECK(trade_offer(&w, &n, &p, &b, &h, 7, NULL) == OFFER_TIRED, "no more haggling today");
             trade_balance(&w, &n, &p, &b);
             CHECK(trade_offer(&w, &n, &p, &b, &h, 7, NULL) == OFFER_ACCEPTED, "but the full price still buys");
+        }
+    }
+
+    /* Talking to traders: answers come from their own data, and advice is
+     * given once per trader per day, better with reputation. */
+    {
+        Npc n = *vm;
+        n.adviceDay = -1;
+        npc_restock(&w, &n, 1);
+        Inventory p = { 0 };
+        p.count[GOOD_SALT] = 5;
+        p.count[GOOD_IRON] = 3;
+        char line[256];
+        dialogue_say(&w, &n, &p, venice, 1, TALK_WHO, line, sizeof line);
+        CHECK(strstr(line, n.name) && strstr(line, "Venice"), "who: name and city (%s)", line);
+        dialogue_say(&w, &n, &p, venice, 1, TALK_NEEDS, line, sizeof line);
+        char likes[96], dislikes[96];
+        npc_likes_text(&w, &n, likes, sizeof likes, dislikes, sizeof dislikes);
+        char firstLike[32] = "";
+        sscanf(likes, "%31[^,]", firstLike);
+        CHECK(!likes[0] || (strstr(line, "always after") && strstr(line, firstLike[0] == 'l' && !strcmp(firstLike, "luxury") ? "luxuries" : firstLike)),
+              "needs: says what they like (%s)", line);
+
+        n.reputation = 5;
+        CHECK(dialogue_say(&w, &n, &p, venice, 1, TALK_ADVICE, line, sizeof line), "advice given");
+        bool namesCity = false;
+        for (int c = 0; c < w.cityCount; c++) if (c != venice && strstr(line, w.cities[c].name)) namesCity = true;
+        CHECK(namesCity && strstr(line, " d"), "a good friend's tip names a town and a price (%s)", line);
+        CHECK(!dialogue_say(&w, &n, &p, venice, 1, TALK_ADVICE, line, sizeof line), "only once a day");
+        CHECK(dialogue_say(&w, &n, &p, venice, 2, TALK_ADVICE, line, sizeof line), "again the next day");
+
+        n.reputation = 0;
+        CHECK(dialogue_say(&w, &n, &p, venice, 3, TALK_ADVICE, line, sizeof line) && !strstr(line, " d."), "a newcomer gets no prices (%s)", line);
+        CHECK(dialogue_say(&w, &n, &p, venice, 3, TALK_GOODBYE, line, sizeof line) && line[0], "goodbye");
+
+        /* Travellers say where they go next. */
+        for (int i = 0; i < w.npcCount; i++) {
+            if (!w.npcs[i].traveller) continue;
+            Npc t = w.npcs[i];
+            int left, next;
+            npc_city_on(&w, &t, 1, &left, &next);
+            dialogue_say(&w, &t, &p, venice, 1, TALK_WHO, line, sizeof line);
+            CHECK(strstr(line, w.cities[next].name), "traveller names the next stop (%s)", line);
+            break;
         }
     }
 

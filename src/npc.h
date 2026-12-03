@@ -41,6 +41,7 @@ typedef struct Npc {
      *   turnover     - how quickly their stock sells through and refreshes */
     uint8_t frugal, haggle, closeToDeal, reachingDeal, turnover;
     int haggleLockDay;      /* walked away from haggling on this day; -1 = none */
+    int adviceDay;          /* gave you advice on this day; -1 = none (not saved) */
     uint8_t daysMask;       /* weekdays at their stall, bit 0 = Monday */
 
     /* Travelling traders tour a loop of cities: `stay` days in each, then
