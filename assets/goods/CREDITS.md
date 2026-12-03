@@ -6,7 +6,10 @@ https://github.com/Allexio/Pixel-RPG-icons (CC0-1.0 licence file included).
 Copper pennies, salt, Flemish cloth, silk, iron bars and copper ingots are
 recoloured. `tools/import_goods_icons.sh` rebuilds the set from the source.
 
-No art yet (generated placeholders): grain, cane sugar, cinnamon, saffron,
-frankincense, raw wool, cotton, timber, porcelain, beeswax candles, packhorse,
-camel. Drop a PNG named after the good (lower case, spaces as underscores) in
-this folder to replace a placeholder.
+Grain, cane sugar, cinnamon, saffron, frankincense, raw wool, cotton, timber,
+porcelain, beeswax candles, packhorse and camel are drawn in the same style by
+`tools/draw_goods_icons.c` (this project's own art; rebuild with
+`build/draw_goods_icons assets/goods`).
+
+To use your own art for any good, drop a PNG named after it (lower case,
+spaces as underscores) in this folder.

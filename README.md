@@ -45,9 +45,10 @@ Milestone 1 in progress. Working now:
   say what's missing ("Add 6 pennies and it's yours"); Balance meets their new
   price. Lowball them and they're insulted; run out their patience and they stop
   haggling with you for the day. Priests keep fixed prices.
-- **Goods icons:** pixel art from a public-domain (CC0) icon set, one PNG per
-  good in `assets/goods/` (see its CREDITS.md). Goods without a file get a
-  generated placeholder tile, so art can be added one good at a time.
+- **Goods icons:** pixel art, one PNG per good in `assets/goods/`: most from a
+  public-domain (CC0) icon set, the rest drawn in the same style by
+  `tools/draw_goods_icons.c` (see CREDITS.md there). Drop in a PNG to replace
+  any of them; a good without a file gets a generated placeholder tile.
 - **Portraits and mood:** every trader has a pixel art bust, drawn in code to
   match the goods icons (dark outlines, highlights and shading, dithered fur
   and mail). The parts are chosen by their seed: head, skin tone weighted by
@@ -153,6 +154,7 @@ save if `HEXMARKET_SAVE` points somewhere.
 | `src/portrait.c` | Pixel art portraits drawn in code, cached per trader |
 | `src/icons.c` | Goods icon atlas (from `assets/goods/`) and the goods tile |
 | `tools/import_goods_icons.sh` | Rebuilds `assets/goods/` from the CC0 icon set |
+| `tools/draw_goods_icons.c` | Draws the goods icons the CC0 set lacks |
 | `src/law.c` | Contraband and fines |
 | `src/globe.c` | Globe mesh (chunked), shader-drawn hex grid, streaming LOD for huge maps, camera, picking |
 | `src/geogrid.c` | Implicit icosahedral hex grid: tile positions, outlines and lookup without storage |

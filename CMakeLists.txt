@@ -88,5 +88,9 @@ target_link_libraries(test_geogrid PRIVATE hexcore)
 add_test(NAME geogrid COMMAND test_geogrid)
 
 # Offline tool: builds terrain data from tools/fetch_earth.py downloads.
+# Draws the goods icons the CC0 set lacks into assets/goods/ (run by hand).
+add_executable(draw_goods_icons tools/draw_goods_icons.c)
+target_link_libraries(draw_goods_icons PRIVATE raylib m)
+
 add_executable(bake_earth tools/bake_earth.c)
 target_link_libraries(bake_earth PRIVATE m)
