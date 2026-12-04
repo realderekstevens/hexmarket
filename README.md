@@ -294,6 +294,17 @@ Milestone 1 in progress. Working now:
   grain and beer, with plenty of salt), the market header has a "Made
   here" badge for its works' goods, and the year news names the work: "a
   fine year for the Novgorod trappers; sable furs will be cheap there".
+- **Balance:** a ten-year run of the towns' economy (works, seasons, good
+  and poor years, townsfolk at table, traders restocking) is in the tests.
+  Staples stay between x0.35 and x1.39 everywhere; every town of 2,000 or
+  more always has something dear; in the leanest month some staple is
+  still 2.2x dearer in one town than another; about four remarkable years
+  at the works make the news each year; residents' staple prices stay
+  within 0.33 to 2.38 of value. Herring at the Scania fair and stockfish
+  at Bergen in summer reach the floor (x0.35), as cheap as goods get. A
+  good or poor year changes prices only in the work's own town: the towns
+  don't trade with each other, so a poor Vistula harvest doesn't reach
+  London.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth

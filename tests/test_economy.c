@@ -1413,6 +1413,74 @@ int main(int argc, char **argv)
                 supply_reset(&hw, 1);
             }
 
+            /* Ten years of the towns' economy: works, seasons, good and poor years,
+             * townsfolk at table and traders restocking. Nothing runs away; every
+             * town keeps something to sell into; there's always a trade worth making. */
+            {
+                static const int STAPLES[] = { GOOD_GRAIN, GOOD_BEER, GOOD_SALT_FISH, GOOD_SALT, GOOD_STOCKFISH,
+                                               GOOD_WOOL_CLOTH, GOOD_TIMBER, GOOD_WINE, GOOD_LINEN };
+                const int NS = (int)(sizeof STAPLES / sizeof STAPLES[0]);
+                mint_reset(&hw); travel_roads_reset(&hw); supply_reset(&hw, 1);
+                hw.workYearOf = 0;
+                float lvlMin = 9, lvlMax = 0, spreadMin = 99, npcMin = 9, npcMax = 0, herMin = 9, herMax = 0;
+                int monthsNoDear = 0, news = 0, years = 0, lastYear = 0;
+                int sko = -1;
+                for (int c = 0; c < hw.cityCount; c++) if (!strcmp(hw.cities[c].name, "Skanör")) sko = c;
+                for (int day = 2; day <= 3651; day++) {
+                    supply_settle(&hw, day);
+                    for (const char *nw; (nw = mint_policy(&hw)); ) {}
+                    int y = world_year(&hw, day);
+                    if (y != lastYear) {
+                        lastYear = y; years++;
+                        char t[200];
+                        for (int i = 0; i < hw.def->workCount; i++) { works_year_news(&hw, i, t, sizeof t); news += t[0] != 0; }
+                    }
+                    float h = supply_level(&hw, sko, GOOD_SALT_FISH);
+                    if (h < herMin) herMin = h;
+                    if (h > herMax) herMax = h;
+                    if (day % 30) continue;
+                    float best = 0;
+                    for (int k = 0; k < NS; k++) {
+                        float mn = 9, mx = 0;
+                        for (int c = 0; c < hw.cityCount; c++) {
+                            float l = supply_level(&hw, c, STAPLES[k]);
+                            if (l < mn) mn = l;
+                            if (l > mx) mx = l;
+                            if (l < lvlMin) lvlMin = l;
+                            if (l > lvlMax) lvlMax = l;
+                        }
+                        if (mx / mn > best) best = mx / mn;
+                    }
+                    if (best < spreadMin) spreadMin = best;
+                    for (int c = 0; c < hw.cityCount; c++) {
+                        int d1[1], c1[1];
+                        if (hw.cities[c].population >= 2000 && !town_extremes(&hw, c, d1, c1, 1, NULL)) monthsNoDear++;
+                    }
+                    if (day % 90) continue;
+                    for (int i = 0; i < hw.npcCount; i++) {
+                        Npc *t = &hw.npcs[i];
+                        if (t->traveller) continue;
+                        t->stockDay = -1;
+                        npc_restock(&hw, t, day);
+                        for (int k = 0; k < NS; k++) {
+                            if (!npc_will_buy(&hw, t, STAPLES[k])) continue;
+                            float r = (float)npc_sell_price(&hw, t, STAPLES[k]) / GOODS[STAPLES[k]].value;
+                            if (r < npcMin) npcMin = r;
+                            if (r > npcMax) npcMax = r;
+                        }
+                    }
+                }
+                CHECK(lvlMin >= SUPPLY_MIN_LEVEL && lvlMax <= 1.6f, "ten years: staples stay x%.2f..x%.2f", lvlMin, lvlMax);
+                CHECK(monthsNoDear == 0, "every town of 2,000+ always has something dear (%d months without)", monthsNoDear);
+                CHECK(spreadMin >= 1.4f, "every month some staple is %.2fx dearer in one town than another", spreadMin);
+                CHECK(news >= years && news <= years * 7, "gentle news: %d remarkable years at the works in %d years", news, years);
+                CHECK(npcMin >= 0.25f && npcMax <= 3.0f, "traders' staple prices stay %.2f..%.2f x value", npcMin, npcMax);
+                CHECK(herMin < 0.5f && herMax > 0.9f, "the Scania fair comes and goes (herring x%.2f..x%.2f)", herMin, herMax);
+                mint_reset(&hw); travel_roads_reset(&hw); supply_reset(&hw, 1);
+                hw.workYearOf = 0;
+                for (int i = 0; i < hw.npcCount; i++) hw.npcs[i].stockDay = -1;
+            }
+
             /* Ten years of the Hanse with nobody trading: mints, the drain on coin,
              * mining policy and road upkeep should settle into cycles, not run away. */
             {
