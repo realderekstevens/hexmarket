@@ -46,8 +46,9 @@ static const RealmDef REALMS[H_COUNT] = {
         R_FRANCE },
 };
 
-/* The last field: which vessels the town's shipyard builds (cogs at the
- * Baltic and North Sea ports, barges on the rivers). */
+/* The last fields: which vessels the town's shipyard builds (cogs at the
+ * Baltic and North Sea ports, barges on the rivers), and the four Kontore,
+ * the League's privileged trading posts abroad. */
 static const CityDef CITIES[] = {
     { "Lübeck",      53.87f, 10.69f, H_WENDISH,  true,  YARD_COG | YARD_BARGE },
     { "Hamburg",     53.55f,  9.99f, H_WENDISH,  false, YARD_COG | YARD_BARGE },
@@ -69,13 +70,31 @@ static const CityDef CITIES[] = {
     { "Visby",       57.64f, 18.30f, H_ORDER,    false, 0 },
     { "Copenhagen",  55.68f, 12.57f, H_KALMAR,   true,  YARD_COG },
     { "Skanör",      55.42f, 12.85f, H_KALMAR,   false, 0 },
-    { "Bergen",      60.39f,  5.32f, H_KALMAR,   false, 0 },
+    { "Bergen",      60.39f,  5.32f, H_KALMAR,   false, 0, true },
     { "Stockholm",   59.33f, 18.07f, H_KALMAR,   false, YARD_COG },
-    { "Novgorod",    58.52f, 31.27f, H_NOVGOROD, true,  YARD_BARGE },
+    { "Novgorod",    58.52f, 31.27f, H_NOVGOROD, true,  YARD_BARGE, true },
     { "Pskov",       57.82f, 28.33f, H_NOVGOROD, false, YARD_BARGE },
-    { "London",      51.51f, -0.13f, H_ENGLAND,  true,  YARD_COG },
+    { "London",      51.51f, -0.13f, H_ENGLAND,  true,  YARD_COG, true },
     { "Boston",      52.98f, -0.03f, H_ENGLAND,  false, 0 },
-    { "Bruges",      51.21f,  3.22f, H_FLANDERS, true,  0 },
+    { "Bruges",      51.21f,  3.22f, H_FLANDERS, true,  0, true },
+};
+
+/* The year's trade. Days of the year: 1 Jan = 1, 1 May = 121, 15 Aug = 227. */
+static const SeasonDef SEASONS[] = {
+    /* The Scania market: the herring shoals off Skanör and Falsterbo from
+     * mid-August, salted on the beach and shipped all over the Baltic. */
+    { "Skanör",   GOOD_SALT_FISH, 227, 288, -45, 35, "the Scania herring market", "herring" },
+    /* Stockfish dried over the winter in the north reaches Bergen with the
+     * Nordfahrer in summer. */
+    { "Bergen",   GOOD_STOCKFISH, 152, 258, -35, 15, "the stockfish fleets from the north", "stockfish" },
+    /* Winter's furs come in to the Peterhof after the hunting season; the
+     * winter voyagers buy wax. */
+    { "Novgorod", GOOD_FURS,        1, 120, -30, 10, "the winter furs", "furs" },
+    { "Novgorod", GOOD_WAX,       274, 365, -25, 10, "the winter voyage's wax", "wax" },
+    /* The clip: wool after the shearing. */
+    { "London",   GOOD_RAW_WOOL,  166, 243, -30, 10, "the wool clip", "wool" },
+    /* Flemish looms work through the winter; the spring fairs sell the cloth. */
+    { "Bruges",   GOOD_WOOL_CLOTH, 60, 151, -20,  5, "the spring cloth fairs", "Flemish cloth" },
 };
 
 const WorldDef WORLD_HANSE_1400 = {
@@ -85,6 +104,10 @@ const WorldDef WORLD_HANSE_1400 = {
     NULL, 0,                     /* no banned goods yet (an open question) */
     .realmReachDeg = 2.5f,
     .id = WORLD_ID_HANSE, .key = "hanse", .start = "Lübeck",
+    .startDay = 121, .startYear = 1400,   /* 1 May 1400 */
+    .seasons = SEASONS, .seasonCount = (int)(sizeof SEASONS / sizeof SEASONS[0]),
+    .shipOnlySea = true,                  /* no hired coastal boats: Visby, London, Bergen by ship */
+    .kontorPct = 10,                      /* you trade as a League merchant */
     .level = 9,
     .box = { 50.5f, 61.5f, -2.0f, 34.0f },
     .origin = {

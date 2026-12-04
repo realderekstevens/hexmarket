@@ -143,6 +143,19 @@ Milestone 1 in progress. Working now:
   ship lying in the town: buy straight into a cog's 1,200 hold and sell from
   it, paying from your purse. A cog loaded in Lübeck, sailed to Danzig and
   unloaded there sends the goods on inland by caravan.
+- **The League's year:** the Hanse keeps a calendar from 1 May 1400 (the top
+  bar shows the date). Goods follow their seasons at the towns that live by
+  them: Scania herring at Skanör (cheap and plentiful from mid-August to
+  mid-October, scarce and dear the rest of the year), Bergen stockfish in
+  summer, Novgorod furs after the winter and wax for the winter voyage,
+  London wool after the clip, Bruges cloth at the spring fairs. The log
+  brings news when a season opens or closes; the town panel, the market
+  header and the price tooltips show what's in season.
+- **Kontore:** you trade as a merchant of the League, so at the four Kontore
+  (Bergen, Novgorod, Bruges, London) traders give you 10% better terms.
+- **Ship-only sea:** in the Hanse there are no coastal boats for hire, so
+  Visby, Copenhagen, Skanör, Bergen, Stockholm, London and Boston are
+  reached only by your own ships.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth
@@ -186,7 +199,7 @@ selected tile, `HEXMARKET_START=<city>` to begin elsewhere, `HEXMARKET_WORLD=6` 
 Hanse instead of Earth, `HEXMARKET_BUY=cb` to buy a cog and a barge there, `HEXMARKET_SAIL=<ship>` to sail
 it to the selected town, `HEXMARKET_LOAD=<good>:<n>` to fill ship 0's hold,
 `HEXMARKET_CARGO=<ship>` to open the Cargo window (after any voyage),
-`HEXMARKET_FROM=<ship>` to trade from a hold, `HEXMARKET_NEWGAME=1` for the world picker, or
+`HEXMARKET_FROM=<ship>` to trade from a hold, `HEXMARKET_DAY=<n>` to set the day, `HEXMARKET_NEWGAME=1` for the world picker, or
 `HEXMARKET_GIVE=<good index>:<count>` to add goods, `HEXMARKET_ROUTE=lat,lon,lat,lon` to draw a route on the Hanse map, or `HEXMARKET_LEVEL=7` for the trading map's level, `HEXMARKET_OPTIONS=1` for the
 Options screen, `HEXMARKET_MAPS=1` for the map menu, `HEXMARKET_MAP=1..3` to explore
 the level 10 map (`HEXMARKET_FRAMES=n` sets the screenshot frame and logs FPS). Screenshot runs only write a

@@ -34,6 +34,7 @@ int travel_provisions(float days, int perDay)
 
 float travel_step_days(const World *w, Terrain t)
 {
+    if (t == TERRAIN_SHALLOWS && !world_caravan_boats(w)) return -1.0f;   /* the sea is for your ships */
     float d = travel_tile_days(t);
     return d < 0 ? d : d * w->travelScale;
 }

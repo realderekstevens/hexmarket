@@ -327,7 +327,10 @@ static void top_bar(App *app)
         stat_chip("Location", ui_str(city >= 0 ? w->cities[city].name : (atSea ? "At sea" : "On the road")), NORD8);
         stat_chip("Purse", ui_thousands(inv_purse(inv), " d"), NORD13);
         if (app->settings.showFps) stat_chip("FPS", ui_fmt("%d", GetFPS()), GetFPS() >= 50 ? NORD14 : NORD13);
-        stat_chip("Day", ui_fmt("%d · %.3s", app->player.day, weekday_name(world_weekday(app->player.day))), NORD6);
+        char date[24];
+        world_date_text(w, app->player.day, false, date, sizeof date);
+        if (date[0]) stat_chip("Date", ui_fmt("%s · %.3s", date, weekday_name(world_weekday(app->player.day))), NORD6);
+        else stat_chip("Day", ui_fmt("%d · %.3s", app->player.day, weekday_name(world_weekday(app->player.day))), NORD6);
         stat_chip("Load", ui_fmt("%.0f / %d", inv_weight(inv), inv_capacity(inv)), NORD14);
         if (app->player.shipCount) stat_chip("Ships", ui_fmt("%d", app->player.shipCount), NORD9);
         ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, 116, 40, false);
@@ -559,6 +562,21 @@ static void side_panel(App *app)
                 info_row("Market day", toMarket == 0 ? ui_fmt("today (%s)", weekday_name(w->cities[ci].marketDay))
                                                      : ui_fmt("%s, in %d day%s", weekday_name(w->cities[ci].marketDay), toMarket, toMarket == 1 ? "" : "s"),
                          BLANK, false);
+                if (w->cities[ci].kontor && w->def && w->def->kontorPct)
+                    info_row("Hanse Kontor", ui_fmt("%d%% better terms for you", w->def->kontorPct), NORD8, true);
+                /* Goods that follow the year here. */
+                int doy = world_day_of_year(w, app->player.day);
+                for (int si = 0; doy && w->def && si < w->def->seasonCount; si++) {
+                    const SeasonDef *sd = &w->def->seasons[si];
+                    if (strcmp(sd->city, w->cities[ci].name)) continue;
+                    char from[16], to[16];
+                    world_doy_text(sd->from, from, sizeof from);
+                    world_doy_text(sd->to, to, sizeof to);
+                    bool in = world_in_season(sd, doy);
+                    info_row(GOODS[sd->good].name, in ? ui_fmt("in season to %s (%+d%%)", to, sd->inPct)
+                                                      : ui_fmt("season %s to %s (now %+d%%)", from, to, sd->outPct),
+                             in ? NORD14 : NORD12, true);
+                }
             }
 
             const Journey *j = &app->journey;

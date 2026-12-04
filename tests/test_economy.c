@@ -813,13 +813,69 @@ int main(int argc, char **argv)
                            ok ? "" : "no route", ok ? r.days : 0.0f);
                 if (ok) route_free(&r);
             }
-            Route byCog, byLand;
-            CHECK(vessel_find_route(&hw, VESSEL_COG, hw.cities[city[LUB]].tile, hw.cities[city[VIS]].tile, &byCog) &&
-                  travel_find_route(&hw, hw.cities[city[LUB]].tile, hw.cities[city[VIS]].tile, &byLand) &&
-                  byCog.days < byLand.days / 2, "a cog reaches Visby in under half the coastal boats' time (%.1f vs %.1f days)",
-                  byCog.days, byLand.days);
-            route_free(&byCog);
-            route_free(&byLand);
+            /* No hired coastal boats in the Hanse: Visby, London and Bergen are
+             * reached by ship, and the continent's towns still by road. */
+            {
+                Route rr;
+                int shipOnly[] = { VIS, LON, BER };
+                for (int k = 0; k < 3; k++) {
+                    CHECK(!travel_find_route(&hw, hw.cities[city[LUB]].tile, hw.cities[city[shipOnly[k]]].tile, &rr),
+                          "no caravan route from Lübeck to %s", want[shipOnly[k]]);
+                    bool ok = vessel_find_route(&hw, VESSEL_COG, hw.cities[city[LUB]].tile, hw.cities[city[shipOnly[k]]].tile, &rr);
+                    CHECK(ok, "but a cog sails there (%s)", want[shipOnly[k]]);
+                    if (ok) route_free(&rr);
+                }
+                int reach = 0;
+                for (int c = 0; c < hw.cityCount; c++) {
+                    bool ok = travel_find_route(&hw, hw.cities[city[LUB]].tile, hw.cities[c].tile, &rr);
+                    reach += ok;
+                    if (ok) route_free(&rr);
+                    if (argc > 1 && !strcmp(argv[1], "--routes")) printf("  by road from Lübeck to %s: %s\n", hw.cities[c].name, ok ? "yes" : "ship only");
+                }
+                CHECK(reach >= 15, "most towns still have a road from Lübeck (%d of %d)", reach, hw.cityCount);
+                CHECK(travel_step_days(&w, TERRAIN_SHALLOWS) > 0 && travel_step_days(&hw, TERRAIN_SHALLOWS) < 0,
+                      "Earth keeps its coastal boats; the Hanse has none for hire");
+            }
+
+            /* The League's trade: the Scania herring season and the Kontore. */
+            {
+                int sk = city[0];
+                for (int c = 0; c < hw.cityCount; c++) if (!strcmp(hw.cities[c].name, "Skanör")) sk = c;
+                CHECK(world_day_of_year(&hw, 1) == 121 && world_day_of_year(&w, 1) == 0, "the Hanse begins on 1 May; Earth keeps no calendar");
+                char date[32];
+                world_date_text(&hw, 1, true, date, sizeof date);
+                CHECK(!strcmp(date, "1 May 1400"), "day 1 is %s", date);
+                world_date_text(&hw, 246, true, date, sizeof date);
+                CHECK(!strcmp(date, "1 Jan 1401"), "day 246 is %s", date);
+                int inSeason = world_next_doy(&hw, 1, 240);     /* 28 August */
+                int outSeason = world_next_doy(&hw, 1, 140);    /* 20 May */
+                Npc *fisher = NULL;
+                for (int i = 0; i < hw.cities[sk].npcCount && !fisher; i++) {
+                    Npc *t = &hw.npcs[hw.cities[sk].firstNpc + i];
+                    if (npc_will_buy(&hw, t, GOOD_SALT_FISH)) fisher = t;
+                }
+                CHECK(fisher != NULL, "a Skanör trader deals in herring");
+                fisher->stockDay = -1;
+                npc_restock(&hw, fisher, inSeason);
+                int priceIn = npc_sell_price(&hw, fisher, GOOD_SALT_FISH), stockIn = fisher->stock.count[GOOD_SALT_FISH];
+                fisher->stockDay = -1;
+                npc_restock(&hw, fisher, outSeason);
+                int priceOut = npc_sell_price(&hw, fisher, GOOD_SALT_FISH), stockOut = fisher->stock.count[GOOD_SALT_FISH];
+                CHECK(priceIn * 2 < priceOut, "herring is cheap at Skanör in season and dear out of it (%d d vs %d d)", priceIn, priceOut);
+                CHECK(stockIn >= 6 && stockOut <= 1, "the season floods the market (%d in stock vs %d)", stockIn, stockOut);
+                CHECK(world_season_pct(&hw, city[HAM], GOOD_SALT_FISH, inSeason) == 0, "the season is Skanör's alone");
+
+                /* Kontore: a League merchant's terms at Bergen, Novgorod, Bruges and London. */
+                CHECK(hw.cities[city[BER]].kontor && hw.cities[city[NOV]].kontor && hw.cities[city[BRU]].kontor && hw.cities[city[LON]].kontor &&
+                      !hw.cities[city[LUB]].kontor, "the four Kontore");
+                Npc *kt = &hw.npcs[hw.cities[city[BRU]].firstNpc];
+                npc_restock(&hw, kt, 3);
+                int buyK = npc_sell_price(&hw, kt, GOOD_WOOL_CLOTH), sellK = npc_buy_price(&hw, kt, GOOD_WOOL_CLOTH);
+                hw.cities[city[BRU]].kontor = false;
+                int buyO = npc_sell_price(&hw, kt, GOOD_WOOL_CLOTH), sellO = npc_buy_price(&hw, kt, GOOD_WOOL_CLOTH);
+                hw.cities[city[BRU]].kontor = true;
+                CHECK(buyK < buyO && sellK > sellO, "Bruges Kontor: cloth bought at %d d (not %d), sold at %d d (not %d)", buyK, buyO, sellK, sellO);
+            }
 
             /* Buying. */
             Player p = { .day = 1, .tile = hw.cities[city[LUB]].tile };

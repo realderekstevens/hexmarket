@@ -104,6 +104,7 @@ typedef struct App {
     Market market;
     Journey journey;
     int cargoShip;          /* the Cargo window is open for this ship, -1 = closed */
+    int seasonDay;          /* seasons announced up to this day */
 
     bool sidePanelOpen;
     bool logOpen;

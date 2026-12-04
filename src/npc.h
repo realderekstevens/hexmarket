@@ -98,6 +98,8 @@ int  npc_bias(const struct World *w, const Npc *n, int good);  /* percent */
 bool npc_will_buy(const struct World *w, const Npc *n, int good);
 int  npc_sell_price(const struct World *w, const Npc *n, int good); /* NPC sells to you */
 int  npc_buy_price(const struct World *w, const Npc *n, int good);  /* NPC buys from you */
+/* Percent better terms you get from a trader at a Hanse Kontor (0 elsewhere). */
+int  npc_kontor_bonus(const struct World *w, const Npc *n);
 
 /* "Loves spices, dyes" / "Dislikes weapons" style summaries. */
 void npc_likes_text(const struct World *w, const Npc *n, char *likes, int likesLen, char *dislikes, int dislikesLen);

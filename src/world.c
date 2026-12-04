@@ -6,6 +6,7 @@
 #include "raymath.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -207,7 +208,7 @@ static void world_populate(World *w, const WorldDef *def, uint32_t seed)
     for (int c = 0; c < def->cityCount; c++) {
         const CityDef *d = &def->cities[c];
         City *city = &w->cities[c];
-        *city = (City){ d->name, d->lat, d->lon, d->realm, d->capital, d->yard, -1, 0, 0 };
+        *city = (City){ d->name, d->lat, d->lon, d->realm, d->capital, d->yard, d->kontor, -1, 0, 0 };
         if (d->capital) w->realms[d->realm].capital = c;
 
         Vector3 pos = earth_latlon_to_unit(d->lat, d->lon);
@@ -636,4 +637,72 @@ void world_free(World *w)
     free(w->elevation); free(w->precip); free(w->realm); free(w->city); free(w->river); free(w->estuary);
     free(w->coast); free(w->borders); free(w->npcs);
     memset(w, 0, sizeof(*w));
+}
+
+/* ------------------------------------------------ the year */
+
+static const int MONTH_DAYS[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+static const char *const MONTH_NAMES[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+
+int world_day_of_year(const World *w, int day)
+{
+    if (!w->def || w->def->startDay <= 0) return 0;
+    int d = (w->def->startDay - 1 + (day - 1)) % 365;
+    if (d < 0) d += 365;
+    return d + 1;
+}
+
+void world_doy_text(int doy, char *out, int len)
+{
+    int m = 0, d = doy;
+    while (m < 11 && d > MONTH_DAYS[m]) d -= MONTH_DAYS[m++];
+    snprintf(out, (size_t)len, "%d %s", d, MONTH_NAMES[m]);
+}
+
+void world_date_text(const World *w, int day, bool withYear, char *out, int len)
+{
+    int doy = world_day_of_year(w, day);
+    if (!doy) { if (len) out[0] = 0; return; }
+    char dm[16];
+    world_doy_text(doy, dm, sizeof dm);
+    int year = w->def->startYear + (w->def->startDay - 1 + (day - 1)) / 365;
+    if (withYear) snprintf(out, (size_t)len, "%s %d", dm, year);
+    else snprintf(out, (size_t)len, "%s", dm);
+}
+
+int world_next_doy(const World *w, int day, int doy)
+{
+    int now = world_day_of_year(w, day);
+    if (!now) return day;
+    int ahead = doy - now;
+    if (ahead < 0) ahead += 365;
+    return day + ahead;
+}
+
+bool world_in_season(const SeasonDef *s, int doy)
+{
+    return s->from <= s->to ? (doy >= s->from && doy <= s->to) : (doy >= s->from || doy <= s->to);
+}
+
+const SeasonDef *world_season(const World *w, int city, int good)
+{
+    if (!w->def || city < 0 || city >= w->cityCount) return NULL;
+    for (int i = 0; i < w->def->seasonCount; i++) {
+        const SeasonDef *s = &w->def->seasons[i];
+        if (s->good == good && !strcmp(s->city, w->cities[city].name)) return s;
+    }
+    return NULL;
+}
+
+int world_season_pct(const World *w, int city, int good, int day)
+{
+    const SeasonDef *s = world_season(w, city, good);
+    int doy = world_day_of_year(w, day);
+    if (!s || !doy) return 0;
+    return world_in_season(s, doy) ? s->inPct : s->outPct;
+}
+
+bool world_caravan_boats(const World *w)
+{
+    return !(w->def && w->def->shipOnlySea);
 }

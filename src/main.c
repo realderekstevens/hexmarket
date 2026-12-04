@@ -485,10 +485,33 @@ static void reset_session(App *app)
     memset(&app->log, 0, sizeof(app->log));
 }
 
+/* News of the year: a season opening or closing somewhere is told in the
+ * log on the day it happens. */
+static void announce_seasons(App *app)
+{
+    const World *w = &app->world;
+    if (!w->def || !w->def->seasonCount) return;
+    for (int d = app->seasonDay + 1; d <= app->player.day; d++) {
+        int doy = world_day_of_year(w, d);
+        for (int i = 0; i < w->def->seasonCount; i++) {
+            const SeasonDef *s = &w->def->seasons[i];
+            char date[16];
+            if (doy == s->from) {
+                world_doy_text(s->to, date, sizeof date);
+                app_log(app, "News from %s: the season for %s has begun (%s). Cheap there until %s.", s->city, s->what, s->about, date);
+            } else if (doy == s->to % 365 + 1) {
+                app_log(app, "News from %s: the season for %s is over, and prices are up again.", s->city, s->what);
+            }
+        }
+    }
+    app->seasonDay = app->player.day;
+}
+
 /* Enter the game view at the caravan's position. */
 static void begin_play(App *app)
 {
     World *w = &app->world;
+    app->seasonDay = app->player.day;
     globe_select_tile(&app->globe, &app->world, app->player.tile); /* so "Enter market" is right there */
     app->sidePanelOpen = true;
     app->logOpen = true;
@@ -668,6 +691,8 @@ int main(void)
         int g = -1, cnt = 0;
         if (sscanf(getenv("HEXMARKET_LOAD"), "%d:%d", &g, &cnt) == 2 && g >= 0 && g < GOOD_COUNT) app.player.ships[0].hold.count[g] += cnt;
     }
+    /* HEXMARKET_DAY=<n> sets the day (testing seasons). */
+    if (getenv("HEXMARKET_DAY") && app.screen == SCREEN_GAME) app.player.day = atoi(getenv("HEXMARKET_DAY"));
     bool cargoHook = getenv("HEXMARKET_CARGO") != NULL;   /* opened once any voyage is over */
     /* The intro plays on a normal start (HEXMARKET_SPLASH=<seconds> shows one frame of it). */
     if (app.screen == SCREEN_TITLE && ((app.settings.intro && !shotRun) || getenv("HEXMARKET_SPLASH"))) {
@@ -823,6 +848,7 @@ int main(void)
                 if (app.globe.selectionChanged) on_selection(&app);
                 update_plan(&app);
                 update_journey(&app, dt);
+                announce_seasons(&app);
                 if (cargoHook && !app.journey.active) { cargoHook = false; app_open_cargo(&app, atoi(getenv("HEXMARKET_CARGO"))); }
             }
         }

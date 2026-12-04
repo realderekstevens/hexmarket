@@ -836,6 +836,12 @@ static void tooltip(App *app)
         if (!good_is_coin(g))
             CLAY_TEXT(ui_fmt("Base %d d · weight %g", GOODS[g].value, GOODS[g].weight), ui_text(FONT_REGULAR, 14, dim(NORD4, 170)));
         if (GOODS[g].carry) CLAY_TEXT(ui_fmt("Carries %d more · eats %d d a day", GOODS[g].carry, GOODS[g].upkeep), ui_text(FONT_REGULAR, 14, NORD8));
+        if (!n->traveller) {   /* the year's trade and the Kontor's terms */
+            const SeasonDef *sd = world_season(w, n->city, g);
+            int pct = world_season_pct(w, n->city, g, n->stockDay >= 0 ? n->stockDay : app->player.day);
+            if (sd && pct) CLAY_TEXT(ui_fmt("%s here: %+d%%", pct < 0 ? "In season" : "Out of season", pct), ui_text(FONT_MEDIUM, 14, pct < 0 ? NORD14 : NORD12));
+            if (!good_is_coin(g) && npc_kontor_bonus(w, n)) CLAY_TEXT(ui_fmt("Kontor terms: %d%% better", npc_kontor_bonus(w, n)), ui_text(FONT_MEDIUM, 14, NORD8));
+        }
         if (law_is_contraband(&app->world, g_marketRealm, g)) {
             CLAY({ .layout = { .padding = { 6, 6, 1, 1 } }, .backgroundColor = cca(BAD_BADGE, 70), .cornerRadius = CLAY_CORNER_RADIUS(4) }) {
                 CLAY_TEXT(CLAY_STRING("BANNED HERE"), ui_text(FONT_BOLD, 12, NORD6));
@@ -916,7 +922,24 @@ void ui_market_layout(App *app)
                         CLAY_TEXT(CLAY_STRING("Market day"), ui_text(FONT_BOLD, 15, NORD13));
                     }
                 }
-                CLAY_TEXT(ui_fmt("%s, day %d", weekday_name(world_weekday(app->player.day)), app->player.day), ui_text(FONT_MEDIUM, 17, NORD4));
+                /* Kontor terms and goods in season here, as badges. */
+                if (city->kontor && w->def && w->def->kontorPct) {
+                    CLAY({ .layout = { .padding = { 10, 10, 4, 4 } }, .backgroundColor = cca(NORD8, 40), .cornerRadius = CLAY_CORNER_RADIUS(6) }) {
+                        CLAY_TEXT(ui_fmt("Kontor: %d%% better terms", w->def->kontorPct), ui_text(FONT_BOLD, 15, NORD8));
+                    }
+                }
+                int doy = world_day_of_year(w, app->player.day);
+                for (int si = 0; doy && w->def && si < w->def->seasonCount; si++) {
+                    const SeasonDef *sd = &w->def->seasons[si];
+                    if (strcmp(sd->city, city->name) || !world_in_season(sd, doy)) continue;
+                    CLAY({ .layout = { .padding = { 10, 10, 4, 4 } }, .backgroundColor = cca(NORD14, 40), .cornerRadius = CLAY_CORNER_RADIUS(6) }) {
+                        CLAY_TEXT(ui_fmt("%s in season", GOODS[sd->good].name), ui_text(FONT_BOLD, 15, NORD14));
+                    }
+                }
+                char date[24];
+                world_date_text(w, app->player.day, true, date, sizeof date);
+                if (date[0]) CLAY_TEXT(ui_fmt("%s, %s", weekday_name(world_weekday(app->player.day)), date), ui_text(FONT_MEDIUM, 17, NORD4));
+                else CLAY_TEXT(ui_fmt("%s, day %d", weekday_name(world_weekday(app->player.day)), app->player.day), ui_text(FONT_MEDIUM, 17, NORD4));
                 ui_control("MarketClose", 0, CTRL_BUTTON, "Leave market", &doClose, 170, 44, false);
             }
             stall_row(app);

@@ -62,6 +62,7 @@ typedef struct City {
     int realm;              /* index into World.realms */
     bool capital;
     uint8_t yard;           /* shipyard: YARD_COG | YARD_BARGE bits (0 = none) */
+    bool kontor;            /* a Hanse Kontor: League merchants trade on better terms */
     int tile;               /* tile the city sits on */
     int firstNpc, npcCount; /* range in World.npcs */
     int marketDay;          /* weekday of the weekly market, 0 = Monday */
@@ -82,7 +83,19 @@ typedef struct RealmDef {
 } RealmDef;
 
 enum { YARD_COG = 1, YARD_BARGE = 2 };   /* bits: which vessels a town's shipyard builds */
-typedef struct CityDef { const char *name; float lat, lon; int realm; bool capital; uint8_t yard; } CityDef;
+typedef struct CityDef { const char *name; float lat, lon; int realm; bool capital; uint8_t yard; bool kontor; } CityDef;
+
+/* A good whose price at one town follows the year: cheap in its season
+ * (herring at Skanör from mid-August), dear out of it. Days of the year
+ * run 1..365. */
+typedef struct SeasonDef {
+    const char *city;
+    int good;
+    int from, to;           /* in season from day `from` to day `to` of the year */
+    int inPct, outPct;      /* price change in and out of season */
+    const char *about;      /* "the Scania herring market" */
+    const char *what;       /* the good in a sentence: "herring" */
+} SeasonDef;
 typedef struct BanDef { int realm, good; } BanDef;      /* a good a realm forbids */
 
 typedef struct WorldDef {
@@ -97,6 +110,10 @@ typedef struct WorldDef {
     int id;                 /* recorded in saves: WORLD_ID_EARTH, WORLD_ID_HANSE */
     const char *key;        /* short name for files: "earth", "hanse" */
     const char *start;      /* the town a new game begins in */
+    int startDay, startYear;    /* calendar: day of the year the game begins (0 = no calendar) */
+    const SeasonDef *seasons; int seasonCount;
+    bool shipOnlySea;       /* caravans hire no coastal boats: the sea is for your ships */
+    int kontorPct;          /* better prices for you at Kontor towns (you're a League merchant) */
 } WorldDef;
 
 enum { WORLD_ID_EARTH = 0, WORLD_ID_HANSE = 1 };
@@ -174,6 +191,25 @@ float world_tile_spacing(const World *w);
 /* A regional world (def->level > 0): the implicit grid, its box stored as
  * tiles, then the definition's realms, cities and traders on them. */
 bool world_build_regional(World *w, const WorldDef *def, float radius, uint32_t seed);
+
+/* ------------------------------------------------ the year */
+
+/* Day of the year (1..365) of game day `day`, or 0 if this world keeps no
+ * calendar (Earth counts days only). */
+int  world_day_of_year(const World *w, int day);
+/* "4 May 1400" ("" without a calendar); short drops the year. */
+void world_date_text(const World *w, int day, bool withYear, char *out, int len);
+/* "15 Aug" for a day of the year. */
+void world_doy_text(int doy, char *out, int len);
+/* The game day on which day-of-year `doy` next comes, on or after `day`. */
+int  world_next_doy(const World *w, int day, int doy);
+/* Price change (percent) of a good at a town on a day, from its season. */
+int  world_season_pct(const World *w, int city, int good, int day);
+/* The season of a good at a town, or NULL. */
+const SeasonDef *world_season(const World *w, int city, int good);
+bool world_in_season(const SeasonDef *s, int doy);
+/* Whether caravans can enter a tile by hired boat here. */
+bool world_caravan_boats(const World *w);
 void world_free(World *w);
 
 #define NOT_IN_WORLD (-2)       /* WorldDef.origin: nobody trades this good here */

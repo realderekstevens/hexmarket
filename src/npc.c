@@ -163,9 +163,23 @@ bool npc_will_buy(const struct World *w, const Npc *n, int good)
     return !good_is_coin(good) && npc_bias(w, n, good) > -50;
 }
 
+/* A town's traders price a seasonal good by the day they last restocked
+ * (saved with them), so prices follow the year without new state. */
+static int season_pct(const struct World *w, const Npc *n, int good)
+{
+    if (n->traveller || !w->def || !w->def->seasonCount) return 0;
+    return world_season_pct(w, n->city, good, n->stockDay >= 0 ? n->stockDay : 1);
+}
+
 static float npc_value(const struct World *w, const Npc *n, int good)
 {
-    return GOODS[good].value * (1.0f + npc_bias(w, n, good) / 100.0f);
+    return GOODS[good].value * (1.0f + npc_bias(w, n, good) / 100.0f) * (1.0f + season_pct(w, n, good) / 100.0f);
+}
+
+int npc_kontor_bonus(const struct World *w, const Npc *n)
+{
+    if (n->traveller || !w->def || n->city < 0 || n->city >= w->cityCount || !w->cities[n->city].kontor) return 0;
+    return w->def->kontorPct;
 }
 
 int npc_rate_bonus(const Npc *n)
@@ -176,14 +190,14 @@ int npc_rate_bonus(const Npc *n)
 int npc_sell_price(const struct World *w, const Npc *n, int good)
 {
     if (good_is_coin(good)) return GOODS[good].value;
-    int p = (int)ceilf(npc_value(w, n, good) * (1.15f - npc_rate_bonus(n) / 100.0f));
+    int p = (int)ceilf(npc_value(w, n, good) * (1.15f - (npc_rate_bonus(n) + npc_kontor_bonus(w, n)) / 100.0f));
     return p < 1 ? 1 : p;
 }
 
 int npc_buy_price(const struct World *w, const Npc *n, int good)
 {
     if (good_is_coin(good)) return GOODS[good].value;
-    int p = (int)floorf(npc_value(w, n, good) * (0.85f + npc_rate_bonus(n) / 100.0f));
+    int p = (int)floorf(npc_value(w, n, good) * (0.85f + (npc_rate_bonus(n) + npc_kontor_bonus(w, n)) / 100.0f));
     return p < 1 ? 1 : p;
 }
 
@@ -486,6 +500,15 @@ void npc_restock(const struct World *w, Npc *n, int day)
                 n->stock.count[g]++;
                 budget -= GOODS[g].value;
             }
+        }
+    }
+    /* A good in season floods its town's market; out of season it's scarce. */
+    if (!n->traveller && w->def && w->def->seasonCount) {
+        for (int i = 0; i < w->def->seasonCount; i++) {
+            const SeasonDef *s = &w->def->seasons[i];
+            if (strcmp(s->city, w->cities[n->city].name)) continue;
+            if (world_in_season(s, world_day_of_year(w, day))) n->stock.count[s->good] += rng_range(&r, 6, 14);
+            else if (n->stock.count[s->good] > 1) n->stock.count[s->good] = 1;
         }
     }
     if (inv_purse(&n->stock) < 10) n->stock.count[GOOD_PENNY] += 10; /* never flat broke */
