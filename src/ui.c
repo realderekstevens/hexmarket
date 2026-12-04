@@ -625,6 +625,12 @@ static void side_panel(App *app)
                     info_row(wk->mine ? "Mine" : "Works", ui_fmt("%s · %s %s%s", wk->name, ui_thousands_text(wk->workers), wk->rural ? "up country" : "at work", year),
                              yr <= 0.9f ? NORD12 : NORD14, true);
                 }
+                if (w->cities[ci].population > 0) {   /* what the town wants, and what it has to spare */
+                    int dear[2], cheap[2], nc;
+                    int nd = town_extremes(w, ci, dear, cheap, 2, &nc);
+                    if (nd) info_row("Short of", nd > 1 ? ui_fmt("%s, %s", GOODS[dear[0]].name, GOODS[dear[1]].name) : ui_str(GOODS[dear[0]].name), NORD12, true);
+                    if (nc) info_row("Plenty of", nc > 1 ? ui_fmt("%s, %s", GOODS[cheap[0]].name, GOODS[cheap[1]].name) : ui_str(GOODS[cheap[0]].name), NORD14, true);
+                }
                 for (int ei = 0; w->def && ei < w->def->exportCount; ei++) {   /* what may leave the realm */
                     const ExportDef *ed = &w->def->exports[ei];
                     if (ed->realm != w->cities[ci].realm) continue;

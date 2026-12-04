@@ -91,10 +91,8 @@ void works_year_news(const World *w, int i, char *out, int len)
     char good[40];
     snprintf(good, sizeof good, "%s", GOODS[wk->good].name);
     if (wk->good != GOOD_WOOL_CLOTH) good[0] = (char)tolower((unsigned char)good[0]);
-    size_t n = strlen(good);
-    bool pl = n > 2 && good[n - 1] == 's' && good[n - 2] != 's';     /* "sable furs" */
-    if (y >= 1.1f) snprintf(out, len, "News from %s: a fine year for %s at %s; %s will be cheap there.", wk->town, good, wk->about, pl ? "they" : "it");
-    else if (y <= 0.9f) snprintf(out, len, "News from %s: a poor year for %s at %s, and less of %s about.", wk->town, good, wk->about, pl ? "them" : "it");
+    if (y >= 1.1f) snprintf(out, len, "News from %s: a fine year for the %s; %s will be cheap there.", wk->town, wk->name, good);
+    else if (y <= 0.9f) snprintf(out, len, "News from %s: a poor year for the %s, and less %s about.", wk->town, wk->name, good);
 }
 
 void works_day(World *w, int day)
@@ -156,4 +154,24 @@ const WorkDef *town_work(const World *w, int city, int good)
     for (int i = 0; w->def && i < w->def->workCount; i++)
         if (w->def->works[i].good == good && work_city(w, &w->def->works[i]) == city) return &w->def->works[i];
     return NULL;
+}
+
+int town_extremes(const World *w, int city, int *dear, int *cheap, int n, int *cheapCount)
+{
+    int nd = 0, nc = 0;
+    for (int g = 0; g < GOOD_COUNT; g++) {
+        if (good_is_coin(g) || !world_has_good(w, g) || good_has_tag(g, TAG_ANIMAL)) continue;
+        float l = supply_level(w, city, g);
+        if (l > 1.05f) {   /* insert, dearest first */
+            int k = nd < n ? nd++ : n;
+            while (k > 0 && supply_level(w, city, dear[k - 1]) < l) { if (k < n) dear[k] = dear[k - 1]; k--; }
+            if (k < n) dear[k] = g;
+        } else if (l < 0.95f) {
+            int k = nc < n ? nc++ : n;
+            while (k > 0 && supply_level(w, city, cheap[k - 1]) > l) { if (k < n) cheap[k] = cheap[k - 1]; k--; }
+            if (k < n) cheap[k] = g;
+        }
+    }
+    if (cheapCount) *cheapCount = nc;
+    return nd;
 }

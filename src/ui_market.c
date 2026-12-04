@@ -965,6 +965,20 @@ void ui_market_layout(App *app)
                         CLAY_TEXT(ui_fmt("Kontor: %d%% better terms", w->def->kontorPct), ui_text(FONT_BOLD, 15, NORD8));
                     }
                 }
+                {   /* what the town's works make */
+                    char made[96] = "";
+                    for (int wi = 0; w->def && wi < w->def->workCount; wi++) {
+                        const WorkDef *wk = &w->def->works[wi];
+                        if (work_city(w, wk) != app->market.city || strstr(made, GOODS[wk->good].name)) continue;
+                        size_t len = strlen(made);
+                        snprintf(made + len, sizeof made - len, "%s%s", len ? ", " : "", GOODS[wk->good].name);
+                    }
+                    if (made[0]) {
+                        CLAY({ .layout = { .padding = { 10, 10, 4, 4 } }, .backgroundColor = cca(NORD14, 40), .cornerRadius = CLAY_CORNER_RADIUS(6) }) {
+                            CLAY_TEXT(ui_fmt("Made here: %s", made), ui_text(FONT_BOLD, 15, NORD14));
+                        }
+                    }
+                }
                 int doy = world_day_of_year(w, app->player.day);
                 for (int si = 0; doy && w->def && si < w->def->seasonCount; si++) {
                     const SeasonDef *sd = &w->def->seasons[si];

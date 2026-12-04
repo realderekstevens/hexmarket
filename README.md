@@ -287,8 +287,13 @@ Milestone 1 in progress. Working now:
   Novgorod wax) keep their price rule. Every year is fine or poor at each
   work, up to 20% either way for fields and fisheries and 5% for mines,
   the same years for the same world. The news reports them at New Year
-  ("News from Bruges: a poor year for Flemish cloth at the looms, and less
-  of it about"), the town panel marks them, and traders mention them.
+  ("News from Bruges: a poor year for the Bruges looms, and less Flemish
+  cloth about"), the town panel marks them, and traders mention them.
+- **Small touches:** the town panel says what a town is "Short of" and has
+  "Plenty of" (its two dearest and cheapest goods: Lüneburg is short of
+  grain and beer, with plenty of salt), the market header has a "Made
+  here" badge for its works' goods, and the year news names the work: "a
+  fine year for the Novgorod trappers; sable furs will be cheap there".
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth

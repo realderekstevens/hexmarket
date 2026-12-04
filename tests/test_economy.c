@@ -1388,6 +1388,31 @@ int main(int argc, char **argv)
                 supply_reset(&hw, 1);
             }
 
+            /* The town panel's "Short of" and "Plenty of". */
+            {
+                for (int i = 0; i < hw.def->workCount; i++) hw.workYear[i] = 1.0f;
+                hw.workYearOf = 1400;
+                supply_reset(&hw, 1); supply_settle(&hw, 61);
+                int dear[2], cheap[2];
+                int nd = town_extremes(&hw, city[LON], dear, cheap, 2, NULL);
+                CHECK(nd >= 1 && dear[0] == GOOD_GRAIN, "London is short of grain first");
+                town_extremes(&hw, city[LUN], dear, cheap, 2, &nd);
+                CHECK(nd >= 1 && cheap[0] == GOOD_SALT, "Lüneburg has plenty of salt");
+                int nc;
+                int ndv = town_extremes(&hw, city[VIS], dear, cheap, 2, &nc);
+                CHECK(ndv == 2 && nc == 0, "Visby is short of two things and has plenty of nothing (%d, %d)", ndv, nc);
+                bool ordered = supply_level(&hw, city[VIS], dear[0]) >= supply_level(&hw, city[VIS], dear[1]);
+                CHECK(ordered, "dearest first");
+                char news[200];
+                int trap = -1;
+                for (int i = 0; i < hw.def->workCount; i++) if (!strcmp(hw.def->works[i].name, "Novgorod trappers")) trap = i;
+                hw.workYear[trap] = 1.15f;
+                works_year_news(&hw, trap, news, sizeof news);
+                CHECK(strstr(news, "the Novgorod trappers") && strstr(news, "sable furs will be cheap"), "news: %s", news);
+                hw.workYearOf = 0;
+                supply_reset(&hw, 1);
+            }
+
             /* Ten years of the Hanse with nobody trading: mints, the drain on coin,
              * mining policy and road upkeep should settle into cycles, not run away. */
             {

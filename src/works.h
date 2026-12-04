@@ -49,6 +49,10 @@ void  works_roll_year(struct World *w, int year);
 float work_year(const struct World *w, int i);
 /* News of a remarkable year at work i ("" if ordinary). */
 void  works_year_news(const struct World *w, int i, char *out, int len);
+/* A town's dearest and cheapest goods (up to n of each, dearest and
+ * cheapest first; above 1.05 / below 0.95, no coins or animals). Returns
+ * the number of dear goods; *cheapCount (if given) gets the cheap ones. */
+int   town_extremes(const struct World *w, int city, int *dear, int *cheap, int n, int *cheapCount);
 /* One day of every work's output, and of every town's needs. */
 void  works_day(struct World *w, int day);
 
