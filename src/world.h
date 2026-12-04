@@ -104,6 +104,9 @@ typedef struct BanDef { int realm, good; } BanDef;
 /* What a realm does about a good leaving its lands: dutyPct of its worth
  * paid to customs on the way out, or LAW_EXPORT_BANNED (-1). */
 typedef struct ExportDef { int realm, good, dutyPct; } ExportDef;
+/* A road: the towns it joins, in order (NULL ends the list). The way
+ * between each pair is laid over the land when the world is built. */
+typedef struct RoadDef { const char *name; const char *towns[8]; } RoadDef;
 typedef struct MineDef { const char *name; int good; float perDay; const char *town; } MineDef;      /* a good a realm forbids */
 
 typedef struct WorldDef {
@@ -124,6 +127,7 @@ typedef struct WorldDef {
     int kontorPct;          /* better prices for you at Kontor towns (you're a League merchant) */
     const MineDef *mines; int mineCount;
     const ExportDef *exports; int exportCount;
+    const RoadDef *roads; int roadCount;
     float moneyStock;       /* d of each realm's coin in circulation at the start (0 = no minting) */
 } WorldDef;
 
@@ -131,6 +135,8 @@ enum { WORLD_ID_EARTH = 0, WORLD_ID_HANSE = 1 };
 
 extern const WorldDef WORLD_EARTH_1300;     /* world_earth.c */
 extern const WorldDef WORLD_HANSE_1400;     /* world_hanse.c */
+
+typedef struct WorldRoad { int road; int *tiles; int count; } WorldRoad;   /* road: index into def->roads */
 
 typedef struct World {
     const char *name;
@@ -165,6 +171,10 @@ typedef struct World {
                              * (regional worlds with river data; NULL otherwise) */
     uint8_t *estuary;       /* river tiles: steps up the river from the sea (0 = sea water,
                              * 255 = farther or not a river); for sea ships on estuaries */
+
+    uint8_t *road;          /* 1 on a road tile (NULL: no roads in this world) */
+    /* Each stretch of road between two towns, as tiles, for drawing. */
+    struct WorldRoad *roadPaths; int roadPathCount;
 
     Realm realms[WORLD_MAX_REALMS];
     int realmCount;

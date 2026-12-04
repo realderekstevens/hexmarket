@@ -110,6 +110,8 @@ void globe_look_at(Globe *g, float lat, float lon);
 void globe_set_region(Globe *g, const World *w, const MapRegion *r);
 /* Rivers as smooth screen-space ribbons (needs hydro data). */
 void globe_draw_rivers(Globe *g, const World *w, float uiScale);
+/* The world's roads, as dashed lines (under the rivers' bridges, over the land). */
+void globe_draw_roads(Globe *g, const World *w, float uiScale);
 /* Region outline and place labels (2D/3D overlay). */
 /* places: draw the region's own place markers (explore mode; in play the world's towns label themselves). */
 void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float uiScale, bool places);

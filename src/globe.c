@@ -1193,3 +1193,55 @@ void globe_draw_rivers(Globe *g, const World *w, float s)
         draw_river_run(pts, wid, n, alpha);
     }
 }
+
+/* ------------------------------------------------------------ roads */
+
+/* A road as a smoothed dashed line: a dark verge, then tan dashes. */
+static void draw_road_run(const Vector2 *pts, int n, float width, float alpha)
+{
+    if (n < 2) return;
+    static Vector2 *sp; static int cap;
+    int need = n * 9 + 1;
+    if (need > cap) { cap = need * 2; sp = realloc(sp, sizeof(Vector2) * cap); }
+    int m = 0;
+    for (int k = 0; k + 1 < n; k++) {
+        Vector2 a = pts[k > 0 ? k - 1 : k], d = pts[k + 2 < n ? k + 2 : k + 1];
+        int sub = (int)Clamp(Vector2Distance(pts[k], pts[k + 1]) / 5.0f, 1, 8);
+        for (int q = 0; q < sub; q++) sp[m++] = sub > 1 ? catmull(a, pts[k], pts[k + 1], d, (float)q / sub) : pts[k];
+    }
+    sp[m++] = pts[n - 1];
+    unsigned char A = (unsigned char)(255 * alpha);
+    Color verge = { 46, 52, 64, (unsigned char)(A * 0.6f) }, dash = { 222, 190, 140, A };
+    for (int k = 0; k + 1 < m; k++) DrawLineEx(sp[k], sp[k + 1], width + 2.0f, verge);
+    float dashLen = 7.0f * width, run = 0;
+    for (int k = 0; k + 1 < m; k++) {
+        float len = Vector2Distance(sp[k], sp[k + 1]);
+        if (fmodf(run, dashLen * 1.6f) < dashLen) DrawLineEx(sp[k], sp[k + 1], width, dash);
+        run += len;
+    }
+}
+
+void globe_draw_roads(Globe *g, const World *w, float s)
+{
+    if (!w->roadPathCount) return;
+    Vector3 cam = g->camera.position;
+    Vector3 fwd = Vector3Normalize(Vector3Subtract(g->camera.target, cam));
+    float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
+    float width = fmaxf(2.0f, 3.4f * s);
+    static Vector2 *pts; static int cap;
+    for (int i = 0; i < w->roadPathCount; i++) {
+        const WorldRoad *r = &w->roadPaths[i];
+        if (r->count + 1 > cap) { cap = r->count * 2 + 2; pts = realloc(pts, sizeof(Vector2) * cap); }
+        int n = 0;
+        for (int k = 0; k < r->count; k++) {
+            Vector3 p = w->tiles[r->tiles[k]].center;
+            Vector3 toP = Vector3Subtract(p, cam);
+            float dist = Vector3Length(toP);
+            bool vis = Vector3DotProduct(toP, fwd) > 0 && Vector3DotProduct(Vector3Normalize(p), Vector3Scale(toP, -1.0f / dist)) > 0.01f;
+            Vector2 q = vis ? GetWorldToScreen(p, g->camera) : (Vector2){ 0 };
+            if (!vis || q.x < -200 || q.y < -200 || q.x > sw + 200 || q.y > sh + 200) { draw_road_run(pts, n, width, 0.9f); n = 0; continue; }
+            pts[n++] = q;
+        }
+        draw_road_run(pts, n, width, 0.9f);
+    }
+}

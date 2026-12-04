@@ -2,6 +2,7 @@
 #include "world.h"
 #include "earth.h"
 #include "hydro.h"
+#include "travel.h"
 #include "theme.h"
 #include "raymath.h"
 
@@ -626,6 +627,7 @@ bool world_build_regional(World *w, const WorldDef *def, float radius, uint32_t 
     if (!world_add_region_tiles(w, def->box[0], def->box[1], def->box[2], def->box[3])) return false;
     world_populate(w, def, seed);
     mark_rivers(w);
+    travel_build_roads(w);
     return true;
 }
 
@@ -636,6 +638,8 @@ void world_free(World *w)
     free(w->tiles); free(w->terrain); free(w->lat); free(w->lon);
     free(w->elevation); free(w->precip); free(w->realm); free(w->city); free(w->river); free(w->estuary);
     free(w->coast); free(w->borders); free(w->npcs);
+    for (int i = 0; i < w->roadPathCount; i++) free(w->roadPaths[i].tiles);
+    free(w->roadPaths); free(w->road);
     memset(w, 0, sizeof(*w));
 }
 

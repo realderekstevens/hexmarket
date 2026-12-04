@@ -3,6 +3,7 @@
 #include "raymath.h"
 
 #include <float.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -23,6 +24,15 @@ float travel_tile_days(Terrain t)
     case TERRAIN_LAKE:      return 4.0f;   /* river and lake boats */
     default:                return -1.0f;  /* snow, sea ice, open sea */
     }
+}
+
+const char *travel_days_text(float days)
+{
+    static char buf[32];
+    if (days < 0.75f) return "half a day";
+    if (days < 1.5f) return "a day";
+    snprintf(buf, sizeof buf, "about %.0f days", days);
+    return buf;
 }
 
 int travel_provisions(float days, int perDay)
@@ -71,7 +81,19 @@ static HeapItem heap_pop(Heap *h)
     return top;
 }
 
+float travel_tile_step(const World *w, int tile)
+{
+    float d = travel_step_days(w, w->terrain[tile]);
+    if (d > 0 && w->road && w->road[tile] && !terrain_is_water(w->terrain[tile])) d *= TRAVEL_ROAD_FACTOR;
+    return d;
+}
+
 bool travel_find_route(const World *w, int from, int to, Route *out)
+{
+    return travel_find_route_ex(w, from, to, 0, out);
+}
+
+bool travel_find_route_ex(const World *w, int from, int to, int flags, Route *out)
 {
     memset(out, 0, sizeof(*out));
     if (from < 0 || to < 0 || travel_tile_days(w->terrain[to]) < 0) return false;
@@ -92,6 +114,7 @@ bool travel_find_route(const World *w, int from, int to, Route *out)
     /* Admissible heuristic: straight-line tiles remaining x cheapest tile. */
     float spacing = Vector3Distance(w->tiles[0].center, w->tiles[w->tiles[0].neighbors[0]].center);
     Vector3 goal = w->tiles[to].center;
+    float cheapest = 3.0f * (w->road && !(flags & TRAVEL_NO_ROADS) ? TRAVEL_ROAD_FACTOR : 1.0f);   /* days per tile at best */
 
     g[from] = 0;
     heap_push(&heap, 0, from);
@@ -105,13 +128,14 @@ bool travel_find_route(const World *w, int from, int to, Route *out)
         for (int k = 0; k < t->cornerCount; k++) {
             int nb = t->neighbors[k];
             if (closed[nb]) continue;
-            float cost = travel_step_days(w, w->terrain[nb]);
+            if ((flags & TRAVEL_LAND_ONLY) && terrain_is_water(w->terrain[nb])) continue;
+            float cost = (flags & TRAVEL_NO_ROADS) ? travel_step_days(w, w->terrain[nb]) : travel_tile_step(w, nb);
             if (cost < 0) continue;
             float ng = g[cur] + cost;
             if (ng < g[nb]) {
                 g[nb] = ng;
                 prev[nb] = cur;
-                float h = Vector3Distance(w->tiles[nb].center, goal) / spacing * 3.0f * w->travelScale * 0.95f;
+                float h = Vector3Distance(w->tiles[nb].center, goal) / spacing * cheapest * w->travelScale * 0.95f;
                 heap_push(&heap, ng + h, nb);
             }
         }
@@ -134,4 +158,30 @@ void route_free(Route *r)
 {
     free(r->tiles);
     memset(r, 0, sizeof(*r));
+}
+
+/* ------------------------------------------------ roads */
+
+void travel_build_roads(World *w)
+{
+    if (!w->def || !w->def->roadCount || !w->tileCount) return;
+    w->road = calloc((size_t)w->tileCount, 1);
+    int cap = 0;
+    for (int r = 0; r < w->def->roadCount; r++)
+        for (int k = 0; k + 1 < 8 && w->def->roads[r].towns[k + 1]; k++) cap++;
+    w->roadPaths = calloc((size_t)(cap ? cap : 1), sizeof(WorldRoad));
+    for (int r = 0; r < w->def->roadCount; r++) {
+        const RoadDef *rd = &w->def->roads[r];
+        for (int k = 0; k + 1 < 8 && rd->towns[k + 1]; k++) {
+            int a = -1, b = -1;
+            for (int c = 0; c < w->cityCount; c++) {
+                if (!strcmp(w->cities[c].name, rd->towns[k])) a = w->cities[c].tile;
+                if (!strcmp(w->cities[c].name, rd->towns[k + 1])) b = w->cities[c].tile;
+            }
+            Route route;
+            if (a < 0 || b < 0 || !travel_find_route_ex(w, a, b, TRAVEL_NO_ROADS | TRAVEL_LAND_ONLY, &route)) continue;
+            for (int i = 0; i < route.count; i++) w->road[route.tiles[i]] = 1;
+            w->roadPaths[w->roadPathCount++] = (WorldRoad){ r, route.tiles, route.count };   /* keeps the tiles */
+        }
+    }
 }

@@ -130,7 +130,7 @@ static float trip_step_days(const App *app, int tile)
     const World *w = &app->world;
     int s = app->journey.ship;
     if (s >= 0 && s < app->player.shipCount) return voyage_step_days(w, (VesselType)app->player.ships[s].type, tile);
-    return travel_step_days(w, w->terrain[tile]);
+    return travel_tile_step(w, tile);
 }
 
 Customs app_customs(const App *app, int dest, int ship)
@@ -224,8 +224,8 @@ void app_start_journey(App *app)
 
     int dest = j->trip.tiles[j->trip.count - 1];
     int city = app->world.city[dest];
-    if (city >= 0) app_log(app, "The caravan sets out for %s, about %.0f days away.", app->world.cities[city].name, j->trip.days);
-    else app_log(app, "The caravan sets out into the %s, about %.0f days away.", TextToLower(terrain_name(app->world.terrain[dest])), j->trip.days);
+    if (city >= 0) app_log(app, "The caravan sets out for %s, %s away.", app->world.cities[city].name, travel_days_text(j->trip.days));
+    else app_log(app, "The caravan sets out into the %s, %s away.", TextToLower(terrain_name(app->world.terrain[dest])), travel_days_text(j->trip.days));
 }
 
 /* Ships in the port where the caravan is get their crews paid (as far as
@@ -952,6 +952,7 @@ int main(void)
         else
             globe_draw_caravan(&app.globe, &app.world, app_caravan_position(&app), app.uiScale);
         }
+        if (app.screen == SCREEN_GAME) globe_draw_roads(&app.globe, &app.world, app.uiScale);
         if (app.screen == SCREEN_GAME && app.world.grid) globe_draw_rivers(&app.globe, &app.world, app.uiScale);
         if (testRoute.count)
             globe_draw_route(&app.globe, &app.world, testRoute.tiles, testRoute.count, 0,

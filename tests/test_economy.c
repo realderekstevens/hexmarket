@@ -1147,6 +1147,39 @@ int main(int argc, char **argv)
                 mint_reset(&hw);
             }
 
+            /* Historic roads: drawn town to town over the land, and twice as quick. */
+            {
+                int lub = city[LUB], lun = city[LUN], ham = city[HAM], dan = city[DAN], tho = city[THO];
+                CHECK(hw.road && hw.roadPathCount >= 8 && w.road == NULL, "the Hanse has roads (%d stretches); Earth none yet", hw.roadPathCount);
+                const WorldRoad *salt = NULL;
+                for (int i = 0; i < hw.roadPathCount; i++)
+                    if (!strcmp(hw.def->roads[hw.roadPaths[i].road].name, "Old Salt Road")) salt = &hw.roadPaths[i];
+                CHECK(salt && salt->count >= 2 &&
+                      ((salt->tiles[0] == hw.cities[lun].tile && salt->tiles[salt->count - 1] == hw.cities[lub].tile) ||
+                       (salt->tiles[0] == hw.cities[lub].tile && salt->tiles[salt->count - 1] == hw.cities[lun].tile)),
+                      "the Old Salt Road runs from Lüneburg to Lübeck");
+                bool linked = salt != NULL;
+                for (int k = 0; salt && k + 1 < salt->count; k++) {
+                    bool nb = false;
+                    for (int e = 0; e < hw.tiles[salt->tiles[k]].cornerCount; e++) nb |= hw.tiles[salt->tiles[k]].neighbors[e] == salt->tiles[k + 1];
+                    linked &= nb && hw.road[salt->tiles[k]] && !terrain_is_water(hw.terrain[salt->tiles[k]]);
+                }
+                CHECK(linked, "a road is a chain of neighbouring land tiles");
+
+                Route byRoad, across;
+                CHECK(travel_find_route(&hw, hw.cities[lub].tile, hw.cities[lun].tile, &byRoad) &&
+                      travel_find_route_ex(&hw, hw.cities[lub].tile, hw.cities[lun].tile, TRAVEL_NO_ROADS, &across), "Lübeck to Lüneburg both ways");
+                CHECK(byRoad.days <= across.days * 0.65f, "by the Old Salt Road %.1f days, across country %.1f", byRoad.days, across.days);
+                route_free(&byRoad); route_free(&across);
+                CHECK(travel_tile_step(&hw, hw.cities[ham].tile) < travel_step_days(&hw, hw.terrain[hw.cities[ham].tile]), "a road tile is quicker to cross");
+                Route vistula;
+                CHECK(travel_find_route(&hw, hw.cities[dan].tile, hw.cities[tho].tile, &vistula), "Danzig to Thorn");
+                int onRoad = 0;
+                for (int k = 1; k < vistula.count; k++) onRoad += hw.road[vistula.tiles[k]] != 0;
+                CHECK(onRoad * 10 >= (vistula.count - 1) * 7, "the trip to Thorn keeps to the road (%d of %d tiles)", onRoad, vistula.count - 1);
+                route_free(&vistula);
+            }
+
             /* Buying. */
             Player p = { .day = 1, .tile = hw.cities[city[LUB]].tile };
             inv_set_purse(&p.inv, 2100);

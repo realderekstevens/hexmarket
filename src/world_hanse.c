@@ -118,6 +118,24 @@ static const ExportDef EXPORTS[] = {
     { H_ORDER,   GOOD_AMBER,          LAW_EXPORT_BANNED },
 };
 
+/* Roads of c. 1400. The Old Salt Road carried Lüneburg salt to Lübeck for
+ * the herring; Lübeck and Hamburg were joined by the League's busiest
+ * land route; the Hellweg ran from the Rhine through Dortmund toward the
+ * Elbe; the Order kept roads along the Vistula and the Prussian coast; the
+ * coast road linked the Wendish towns; Livonian merchants went overland
+ * by Pskov to Novgorod. */
+static const RoadDef ROADS[] = {
+    { "Old Salt Road",        { "Lüneburg", "Lübeck", NULL } },
+    { "Lübeck–Hamburg road",  { "Lübeck", "Hamburg", NULL } },
+    { "Bremen road",          { "Hamburg", "Bremen", NULL } },
+    { "Hellweg",              { "Cologne", "Dortmund", "Magdeburg", NULL } },
+    { "Elbe road",            { "Magdeburg", "Lüneburg", NULL } },
+    { "Wendish coast road",   { "Lübeck", "Wismar", "Rostock", "Stralsund", "Stettin", NULL } },
+    { "Vistula road",         { "Danzig", "Thorn", NULL } },
+    { "Prussian coast road",  { "Danzig", "Elbing", "Königsberg", NULL } },
+    { "Novgorod road",        { "Riga", "Pskov", "Novgorod", NULL } },
+};
+
 const WorldDef WORLD_HANSE_1400 = {
     "The Hanse, Anno 1400",
     REALMS, H_COUNT,
@@ -131,6 +149,7 @@ const WorldDef WORLD_HANSE_1400 = {
     .kontorPct = 10,                      /* you trade as a League merchant */
     .mines = MINES, .mineCount = (int)(sizeof MINES / sizeof MINES[0]),
     .exports = EXPORTS, .exportCount = (int)(sizeof EXPORTS / sizeof EXPORTS[0]),
+    .roads = ROADS, .roadCount = (int)(sizeof ROADS / sizeof ROADS[0]),
     .moneyStock = 200000.0f,              /* each realm's coin in circulation in 1400, in d */
     .level = 9,
     .box = { 50.5f, 61.5f, -2.0f, 34.0f },

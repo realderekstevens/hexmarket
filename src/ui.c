@@ -549,6 +549,12 @@ static void side_panel(App *app)
             }
             ui_divider();
             info_row("Terrain", ui_str(terrain_name(w->terrain[t])), terrain_color(w->terrain[t]), true);
+            if (w->road && w->road[t]) {   /* which road (the first that passes) */
+                const char *rn = NULL;
+                for (int ri = 0; ri < w->roadPathCount && !rn; ri++)
+                    for (int k = 0; k < w->roadPaths[ri].count; k++) if (w->roadPaths[ri].tiles[k] == t) { rn = w->def->roads[w->roadPaths[ri].road].name; break; }
+                if (rn) info_row("Road", ui_fmt("%s, twice as quick", rn), (Color){ 222, 190, 140, 255 }, true);
+            }
             info_row("Latitude", fmt_lat(w->lat[t]), BLANK, false);
             info_row("Longitude", fmt_lon(w->lon[t]), BLANK, false);
             if (terrain_is_water(w->terrain[t]))
@@ -632,7 +638,7 @@ static void side_panel(App *app)
             } else if (here) {
                 CLAY_TEXT(CLAY_STRING("Your caravan is here."), ui_text(FONT_MEDIUM, 16, NORD13));
             } else if (j->planOk && j->planTarget == t) {
-                info_row("Journey", ui_fmt("%.0f days", j->plan.days), BLANK, false);
+                info_row("Journey", ui_fmt("%s", travel_days_text(j->plan.days)), BLANK, false);
                 info_row("Distance", ui_fmt("%d tiles", j->plan.count - 1), BLANK, false);
                 info_row("Arrive", ui_fmt("day %d", app->player.day + (int)roundf(j->plan.days)), BLANK, false);
                 int perDay = inv_upkeep_per_day(&app->player.inv);

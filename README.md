@@ -195,6 +195,16 @@ Milestone 1 in progress. Working now:
   list a realm's export rules, and market tooltips the rule for each good.
   Realms also run their mines: when prices counted in their coin pass 115,
   they shut their silver mine to steady it, and open it again at 105.
+- **Historic roads:** nine roads of c. 1400 are laid over the land town to
+  town when the world is built, drawn as tan dashed lines, and halve the
+  days to cross a tile: the Old Salt Road (Lüneburg to Lübeck), the
+  Lübeck–Hamburg road, the Bremen road, the Hellweg (Cologne, Dortmund,
+  Magdeburg), the Elbe road, the Wendish coast road (Lübeck to Stettin),
+  the Vistula road (Danzig to Thorn), the Prussian coast road (to
+  Königsberg) and the Novgorod road (Riga, Pskov, Novgorod). Lübeck to
+  Lüneburg takes half a day by the Old Salt Road instead of most of a day
+  across country; Cologne to Magdeburg 2.7 days instead of 5.1. Routes
+  find the roads by themselves, and the panel names the road a hex is on.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth

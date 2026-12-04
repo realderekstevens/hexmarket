@@ -20,7 +20,20 @@ float travel_tile_days(Terrain t);  /* days per level-5 tile; < 0 = impassable *
 float travel_step_days(const World *w, Terrain t);
 /* Provisions for a journey of `days` at `perDay` pennies a day. */
 int   travel_provisions(float days, int perDay);
+/* "half a day", "a day", "about 3 days" (static text). */
+const char *travel_days_text(float days);
 bool  travel_find_route(const World *w, int from, int to, Route *out);
+
+/* Roads halve the days to cross a tile. */
+#define TRAVEL_ROAD_FACTOR 0.5f
+/* Days to enter a tile, its road included. */
+float travel_tile_step(const World *w, int tile);
+enum { TRAVEL_NO_ROADS = 1, TRAVEL_LAND_ONLY = 2 };
+/* travel_find_route with flags: ignore roads, or keep off the water (for
+ * laying roads). */
+bool  travel_find_route_ex(const World *w, int from, int to, int flags, Route *out);
+/* Lay the world's roads (WorldDef.roads) over the land. */
+void  travel_build_roads(World *w);
 void  route_free(Route *r);
 
 #endif
