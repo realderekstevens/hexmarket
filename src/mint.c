@@ -34,6 +34,7 @@ int mint_index(const World *w, int realm)
 void mint_day(World *w)
 {
     if (!w->def) return;
+    for (int r = 0; r < w->realmCount; r++) w->realms[r].minted -= w->realms[r].minted / MINT_DRAIN_DAYS;
     for (int i = 0; i < w->def->mineCount; i++) {
         const MineDef *m = &w->def->mines[i];
         int c = mine_city(w, m);

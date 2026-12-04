@@ -222,6 +222,15 @@ Milestone 1 in progress. Working now:
   it taxes or forbids at the border, its road toll and the state of its
   roads. The news reports a realm's roads wearing (or mended), from its
   capital: "News from Novgorod: the roads hereabouts are rutted now".
+- **Balance over the years:** new coin drains away (worn, clipped, hoarded,
+  carried abroad: 1/1200 of it a day), so a mine running steadily holds
+  prices at a level instead of pushing them up for ever, and a realm whose
+  roads fall to ruin mends them for a season. A ten-year run with nobody
+  trading (in the tests) settles into cycles: the Rammelsberg pushes gulden
+  prices to 115 by year 4.3, the Empire shuts it, prices sink back to 105
+  and it opens again in year 7.5; Novgorod's road sinks to rutted and is
+  mended about every two years. Indices stay 100 to 117, the gulden at
+  Lübeck between 0.65 and 1 of face, and town supply within its bounds.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth

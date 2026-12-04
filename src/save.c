@@ -188,6 +188,11 @@ bool save_write_version(const char *path, const World *w, const Player *p, int v
         for (int t = 0; ok && w->road && t < w->tileCount; t++)
             if (w->road[t]) ok = fwrite(&w->roadCond[t], sizeof(float), 1, f) == 1;
     }
+    if (ok && version >= 10) {  /* road mending: realm count, then each realm's days left */
+        int32_t n = w->realmCount;
+        ok = fwrite(&n, sizeof n, 1, f) == 1;
+        for (int r = 0; ok && r < n; r++) { int32_t d = w->realms[r].mendDays; ok = fwrite(&d, sizeof d, 1, f) == 1; }
+    }
     ok = (fclose(f) == 0) && ok;
     if (!ok) { remove(tmp); return false; }
 #ifdef _WIN32
@@ -344,9 +349,16 @@ bool save_read(const char *path, World *w, Player *p)
         ok = fread(&n, sizeof n, 1, f) == 1 && n == roadTiles;
         for (int i = 0; ok && i < n; i++) ok = fread(&cond[i], sizeof(float), 1, f) == 1 && isfinite(cond[i]) && cond[i] >= 0 && cond[i] <= 1;
     }
+    int32_t mend[WORLD_MAX_REALMS] = { 0 };
+    if (ok && version >= 10) {
+        int32_t n = 0;
+        ok = fread(&n, sizeof n, 1, f) == 1 && n == w->realmCount && n <= WORLD_MAX_REALMS;
+        for (int r = 0; ok && r < n; r++) ok = fread(&mend[r], sizeof mend[r], 1, f) == 1 && mend[r] >= 0 && mend[r] <= 10000;
+    }
     fclose(f);
     if (ok) {
         for (int r = 0; r < w->realmCount; r++) w->realms[r].minted = minted[r];
+        for (int r = 0; r < w->realmCount; r++) w->realms[r].mendDays = mend[r];
         for (int i = 0; i < WORLD_MAX_MINES; i++) w->mineShut[i] = shut[i] != 0;
         for (int t = 0, i = 0; w->road && t < w->tileCount; t++) if (w->road[t]) w->roadCond[t] = cond[i++];
         p->day = sp.day;

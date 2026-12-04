@@ -7,7 +7,11 @@
  * minted on top of it makes each one buy a little less:
  *     power = stock / (stock + minted)
  * so prices counted in that coin rise (inflation). The price index is
- * 100 / power: 100 when the game begins. */
+ * 100 / power: 100 when the game begins. New coin also drains away (worn,
+ * clipped, hoarded, carried abroad): `minted` shrinks by 1/MINT_DRAIN_DAYS
+ * a day, so a mine running steadily holds prices at a level rather than
+ * pushing them up for ever. */
+#define MINT_DRAIN_DAYS 1200.0f
 #ifndef MINT_H
 #define MINT_H
 

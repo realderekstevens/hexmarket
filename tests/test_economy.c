@@ -1127,7 +1127,7 @@ int main(int argc, char **argv)
                 CHECK(!mine_open(&hw, ram) && news && strstr(news, "Rammelsberg"), "at index %d the Emperor shuts Rammelsberg (%s)", mint_index(&hw, emp), news ? news : "no news");
                 float before = hw.realms[emp].minted;
                 mint_day(&hw);
-                CHECK(hw.realms[emp].minted == before, "a shut mine mints nothing");
+                CHECK(hw.realms[emp].minted < before && hw.realms[emp].minted > before * 0.99f, "a shut mine mints nothing; the coin only drains");
                 hw.realms[emp].minted = 200000.0f * 0.04f;   /* index 104 */
                 news = mint_policy(&hw);
                 CHECK(mine_open(&hw, ram) && news, "back at %d it opens again", mint_index(&hw, emp));
@@ -1178,6 +1178,47 @@ int main(int argc, char **argv)
                 for (int k = 1; k < vistula.count; k++) onRoad += hw.road[vistula.tiles[k]] != 0;
                 CHECK(onRoad * 10 >= (vistula.count - 1) * 7, "the trip to Thorn keeps to the road (%d of %d tiles)", onRoad, vistula.count - 1);
                 route_free(&vistula);
+            }
+
+            /* Ten years of the Hanse with nobody trading: mints, the drain on coin,
+             * mining policy and road upkeep should settle into cycles, not run away. */
+            {
+                mint_reset(&hw); travel_roads_reset(&hw); supply_reset(&hw, 1);
+                int ram = -1;
+                for (int m = 0; m < hw.def->mineCount; m++) if (!strcmp(hw.def->mines[m].name, "Rammelsberg")) ram = m;
+                int emp = mine_realm(&hw, &hw.def->mines[ram]), novR = hw.cities[city[NOV]].realm;
+                int shuts = 0, opens = 0, mends = 0, idxMax = 0, idxMin = 1000;
+                float worthMin = 1e9f, worthMax = 0, condMin = 1, levelMin = 10, levelMax = 0;
+                bool wasMending = false;
+                for (int day = 2; day <= 1 + 3650; day++) {
+                    supply_settle(&hw, day);
+                    for (const char *news; (news = mint_policy(&hw)); ) { if (strstr(news, "shuts")) shuts++; else opens++; }
+                    bool mending = hw.realms[novR].mendDays > 0;
+                    if (mending && !wasMending) mends++;
+                    wasMending = mending;
+                    for (int r = 0; r < hw.realmCount; r++) {
+                        int idx = mint_index(&hw, r);
+                        if (idx > idxMax) idxMax = idx;
+                        if (idx < idxMin) idxMin = idx;
+                    }
+                    float wv = (float)coin_worth(&hw, city[LUB], GOOD_RHENISH_GULDEN) / GOODS[GOOD_RHENISH_GULDEN].value;
+                    if (wv < worthMin) worthMin = wv;
+                    if (wv > worthMax) worthMax = wv;
+                    for (int t = 0; t < hw.tileCount; t++) if (hw.road[t] && hw.roadCond[t] < condMin) condMin = hw.roadCond[t];
+                    for (int c = 0; c < hw.cityCount; c++)
+                        for (int g = 40; g < GOOD_COUNT; g++) {
+                            float l = supply_level(&hw, c, g);
+                            if (l < levelMin) levelMin = l;
+                            if (l > levelMax) levelMax = l;
+                        }
+                }
+                CHECK(emp >= 0 && idxMin >= 100 && idxMax <= MINT_SHUT_INDEX + 2, "ten years: price indices stay %d..%d", idxMin, idxMax);
+                CHECK(shuts >= 1 && opens >= 1, "the Rammelsberg is shut and opened again (%d shut, %d opened)", shuts, opens);
+                CHECK(mint_index(&hw, emp) < MINT_SHUT_INDEX && hw.realms[emp].minted > 0, "the gulden ends the run steady (index %d)", mint_index(&hw, emp));
+                CHECK(worthMin > 0.65f && worthMax <= 1.0f, "the gulden at Lübeck stays %.2f..%.2f of face", worthMin, worthMax);
+                CHECK(mends >= 2 && condMin >= 0.3f, "Novgorod mends its road (%d times); no road falls below %.2f", mends, condMin);
+                CHECK(levelMin >= 0.35f && levelMax <= 2.5f, "town supply stays within %.2f..%.2f", levelMin, levelMax);
+                mint_reset(&hw); travel_roads_reset(&hw); supply_reset(&hw, 1);
             }
 
             /* Tolls and upkeep: each realm tolls its roads and keeps them up, or doesn't. */
@@ -1233,6 +1274,9 @@ int main(int argc, char **argv)
                 Player rback = { 0 };
                 CHECK(save_read(rpath, &hw, &rback) && hw.roadCond[novTile] == cond, "road repair restored");
                 CHECK(save_write_version(rpath, &hw, &rp, 8) && save_read(rpath, &hw, &rback) && hw.roadCond[novTile] == 1.0f, "v8 saves start with sound roads");
+                hw.realms[novR].mendDays = 77;
+                CHECK(save_write(rpath, &hw, &rp) && (hw.realms[novR].mendDays = 0, save_read(rpath, &hw, &rback)) && hw.realms[novR].mendDays == 77, "road mending saved");
+                CHECK(save_write_version(rpath, &hw, &rp, 9) && save_read(rpath, &hw, &rback) && hw.realms[novR].mendDays == 0, "v9 saves: nobody mending");
                 remove(rpath);
                 travel_roads_reset(&hw);
 

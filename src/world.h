@@ -54,7 +54,8 @@ typedef struct Realm {
     const char *name;
     Color color;
     int capital;            /* index into World.cities */
-    float minted;           /* d of new coin minted since the start (mint.h) */
+    float minted;           /* d of new coin minted since the start, less what has drained away (mint.h) */
+    int mendDays;           /* days left of mending its roads (travel.h), 0 = not mending */
 } Realm;
 
 typedef struct City {

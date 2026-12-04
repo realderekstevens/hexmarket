@@ -39,6 +39,12 @@ void  travel_build_roads(World *w);
 int   travel_route_tolls(const World *w, const Route *r);
 /* A day of upkeep: each road tile drifts toward its realm's road care. */
 #define TRAVEL_ROAD_DRIFT_DAYS 240.0f
+/* A realm whose roads (on average) fall to ruin mends them: for
+ * TRAVEL_MEND_DAYS they head back to sound, TRAVEL_MEND_RATE days to close
+ * the gap; then neglect sets in again. */
+#define TRAVEL_MEND_DAYS 120
+#define TRAVEL_MEND_RATE 60.0f
+#define TRAVEL_MEND_BELOW 0.35f
 void  travel_roads_day(World *w);
 void  travel_roads_reset(World *w);   /* every road sound again */
 /* The average repair of a realm's road tiles, or -1 if it has none. */

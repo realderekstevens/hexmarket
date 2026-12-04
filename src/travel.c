@@ -208,16 +208,25 @@ int travel_route_tolls(const World *w, const Route *r)
 void travel_roads_day(World *w)
 {
     if (!w->road || !w->roadCond || !w->def) return;
+    double sum[WORLD_MAX_REALMS] = { 0 }; int n[WORLD_MAX_REALMS] = { 0 };
     for (int t = 0; t < w->tileCount; t++) {
         if (!w->road[t]) continue;
         int r = w->realm[t];
+        bool mending = r >= 0 && r < w->realmCount && w->realms[r].mendDays > 0;
         float care = r >= 0 && r < w->def->realmCount ? w->def->realms[r].roadCare : 0.5f;
-        w->roadCond[t] += (care - w->roadCond[t]) / TRAVEL_ROAD_DRIFT_DAYS;
+        if (mending) w->roadCond[t] += (1.0f - w->roadCond[t]) / TRAVEL_MEND_RATE;
+        else w->roadCond[t] += (care - w->roadCond[t]) / TRAVEL_ROAD_DRIFT_DAYS;
+        if (r >= 0 && r < WORLD_MAX_REALMS) { sum[r] += w->roadCond[t]; n[r]++; }
+    }
+    for (int r = 0; r < w->realmCount; r++) {
+        if (w->realms[r].mendDays > 0) w->realms[r].mendDays--;
+        else if (n[r] && sum[r] / n[r] < TRAVEL_MEND_BELOW) w->realms[r].mendDays = TRAVEL_MEND_DAYS;
     }
 }
 
 void travel_roads_reset(World *w)
 {
+    for (int r = 0; r < w->realmCount; r++) w->realms[r].mendDays = 0;
     if (!w->roadCond) return;
     for (int t = 0; t < w->tileCount; t++) w->roadCond[t] = 1.0f;
 }

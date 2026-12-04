@@ -1166,7 +1166,8 @@ static void realms_layout(App *app)
             }
             }
             CLAY_TEXT(CLAY_STRING("Worth here: what a market trader gives for one coin where you are (foreign coin loses the money changer's cut). "
-                                  "Prices: 100 at the start; new silver from the mints pushes them up."),
+                                  "Prices: 100 at the start; new silver from the mints pushes them up, and drains away over the years. "
+                                  "A realm whose roads fall to ruin mends them for a season."),
                       ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 140)));
         }
     }
