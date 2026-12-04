@@ -695,7 +695,7 @@ void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
 
     /* Hover pick. */
     g->hoverTile = -1;
-    if ((!pointerBlocked || g->dragging) && IsCursorOnScreen()) {
+    if ((!pointerBlocked || g->dragging) && (IsCursorOnScreen() || g->cursorHeld)) {
         Ray ray = GetScreenToWorldRay(mouse, g->camera);
         RayCollision hit = GetRayCollisionSphere(ray, (Vector3){ 0, 0, 0 }, w->radius);
         if (hit.hit && w->grid) {
@@ -705,6 +705,14 @@ void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
             g->hoverTile = w->regional ? world_tile_of_cell(w, g->hoverCell) : 0;
         }
         else if (hit.hit) g->hoverTile = g->lastPick = world_tile_nearest_from(w, hit.point, g->lastPick);
+        /* Over a town's dot or name label: that town's tile (the label
+         * otherwise covers the hexes beside it). Last drawn wins. */
+        for (int c = 0; c < w->cityCount && c < GLOBE_MAX_CITY_HITS; c++) {
+            Rectangle r = g->cityHit[c];
+            if (r.width <= 0 || !CheckCollisionPointRec(mouse, r)) continue;
+            g->hoverTile = w->cities[c].tile;
+            if (w->grid) g->hoverCell = geogrid_locate(w->grid, w->tiles[g->hoverTile].center);
+        }
     }
 }
 
@@ -807,21 +815,32 @@ void globe_draw(Globe *g, const World *w)
     draw_segments(w->coast, w->coastCount, lift, (Color){ 46, 52, 64, 210 }, camDir, cosH);
     if (g->opts.showBorders) draw_segments(w->borders, w->borderCount, lift + 0.0005f, (Color){ 236, 239, 244, 190 }, camDir, cosH);
 
+    /* Hover and selection outlines lie on the surface itself, painted over
+     * the terrain without the depth test: lifted above it, the tilted camera
+     * showed them half a tile off the hex they mark. Only on the near side. */
+    rlDrawRenderBatchActive();
+    rlDisableDepthTest();
     if (w->grid) {
-        float lift = 1.0f + fminf(0.003f, world_tile_spacing(w) * 0.3f);
-        if (g->hoverTile >= 0 && !(g->selectedTile >= 0 && geogrid_same(g->hoverCell, g->selectedCell)))
-            draw_cell_outline(w, g->hoverCell, lift, (Color){ 236, 239, 244, 60 }, NORD8);
-        if (g->selectedTile >= 0) draw_cell_outline(w, g->selectedCell, lift * 1.0002f, (Color){ 235, 203, 139, 90 }, NORD13);
-    } else if (g->hoverTile >= 0 && g->hoverTile != g->selectedTile)
-        draw_tile_outline(w, g->hoverTile, 1.0f + fminf(0.003f, world_tile_spacing(w) * 0.3f), (Color){ 236, 239, 244, 60 }, NORD8);
-    if (!w->grid && g->selectedTile >= 0)
-        draw_tile_outline(w, g->selectedTile, 1.0f + fminf(0.0035f, world_tile_spacing(w) * 0.35f), (Color){ 235, 203, 139, 90 }, NORD13);
+        bool hover = g->hoverTile >= 0 && !(g->selectedTile >= 0 && geogrid_same(g->hoverCell, g->selectedCell));
+        if (hover && Vector3DotProduct(geogrid_pos(w->grid, g->hoverCell.f, g->hoverCell.i, g->hoverCell.j), camDir) > cosH)
+            draw_cell_outline(w, g->hoverCell, 1.0f, (Color){ 236, 239, 244, 60 }, NORD8);
+        if (g->selectedTile >= 0 && Vector3DotProduct(geogrid_pos(w->grid, g->selectedCell.f, g->selectedCell.i, g->selectedCell.j), camDir) > cosH)
+            draw_cell_outline(w, g->selectedCell, 1.0f, (Color){ 235, 203, 139, 90 }, NORD13);
+    } else {
+        if (g->hoverTile >= 0 && g->hoverTile != g->selectedTile && Vector3DotProduct(Vector3Normalize(w->tiles[g->hoverTile].center), camDir) > cosH)
+            draw_tile_outline(w, g->hoverTile, 1.0f, (Color){ 236, 239, 244, 60 }, NORD8);
+        if (g->selectedTile >= 0 && Vector3DotProduct(Vector3Normalize(w->tiles[g->selectedTile].center), camDir) > cosH)
+            draw_tile_outline(w, g->selectedTile, 1.0f, (Color){ 235, 203, 139, 90 }, NORD13);
+    }
+    rlDrawRenderBatchActive();
+    rlEnableDepthTest();
     EndMode3D();
 }
 
 void globe_draw_labels(Globe *g, const World *w, Font font, Font fontBold, float s)
 {
     Vector3 camDir = Vector3Normalize(g->camera.position);
+    for (int c = 0; c < GLOBE_MAX_CITY_HITS; c++) g->cityHit[c] = (Rectangle){ 0 };
     /* 0 when zoomed all the way in, 1 when all the way out. */
     float zoomT = (g->distance / w->radius - g->minDistK) / (MAX_DIST_K - g->minDistK);
 
@@ -835,6 +854,9 @@ void globe_draw_labels(Globe *g, const World *w, Font font, Font fontBold, float
 
         Vector2 sp = GetWorldToScreen(p, g->camera);
         Color realm = w->realms[city->realm].color;
+        /* The dot (and below, the name) can be clicked to pick the town. */
+        float hr = 12.0f * s;
+        if (c < GLOBE_MAX_CITY_HITS) g->cityHit[c] = (Rectangle){ sp.x - hr, sp.y - hr, 2 * hr, 2 * hr };
         unsigned char a = (unsigned char)(255 * alpha);
 
         if (city->capital) {
@@ -851,7 +873,13 @@ void globe_draw_labels(Globe *g, const World *w, Font font, Font fontBold, float
         float fs = (city->capital ? 24.0f : 21.0f) * s;
         Vector2 ts = MeasureTextEx(f, city->name, fs, 0.5f);
         Vector2 tp = { sp.x + 11.0f * s, sp.y - ts.y * 0.5f };
-        DrawRectangleRounded((Rectangle){ tp.x - 5 * s, tp.y - 1 * s, ts.x + 10 * s, ts.y + 2 * s }, 0.45f, 6, (Color){ 46, 52, 64, (unsigned char)(170 * alpha) });
+        Rectangle box = { tp.x - 5 * s, tp.y - 1 * s, ts.x + 10 * s, ts.y + 2 * s };
+        DrawRectangleRounded(box, 0.45f, 6, (Color){ 46, 52, 64, (unsigned char)(170 * alpha) });
+        if (c < GLOBE_MAX_CITY_HITS) {   /* dot and name together */
+            Rectangle *h = &g->cityHit[c];
+            float x1 = fmaxf(h->x + h->width, box.x + box.width), y0 = fminf(h->y, box.y), y1 = fmaxf(h->y + h->height, box.y + box.height);
+            *h = (Rectangle){ h->x, y0, x1 - h->x, y1 - y0 };
+        }
         DrawTextEx(f, city->name, tp, fs, 0.5f, (Color){ 236, 239, 244, a });
     }
 }

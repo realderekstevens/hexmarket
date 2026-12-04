@@ -829,7 +829,7 @@ int main(void)
     Vector2 heldMouse = { -1, -1 };
     if (getenv("HEXMARKET_MOUSE")) sscanf(getenv("HEXMARKET_MOUSE"), "%f,%f", &heldMouse.x, &heldMouse.y);
     while (!WindowShouldClose() && !app.quit) {
-        if (heldMouse.x >= 0) SetMousePosition((int)heldMouse.x, (int)heldMouse.y);
+        if (heldMouse.x >= 0) { SetMousePosition((int)heldMouse.x, (int)heldMouse.y); app.globe.cursorHeld = true; }
         int shotFrame = getenv("HEXMARKET_FRAMES") ? atoi(getenv("HEXMARKET_FRAMES")) : 30;
         if (shotPath && ++frame == shotFrame) {
             TraceLog(LOG_INFO, "BENCH: %d fps, %.2f ms/frame, %d/%d chunks, %.2fM triangles drawn", GetFPS(),
