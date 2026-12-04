@@ -111,7 +111,12 @@ const WorldDef WORLD_HANSE_1400 = {
     .level = 9,
     .box = { 50.5f, 61.5f, -2.0f, 34.0f },
     .origin = {
-        [GOOD_PENNY] = NO_REALM, [GOOD_GROAT] = NO_REALM, [GOOD_DUCAT] = NO_REALM,
+        /* Copper pennies are everyone's small change; each realm mints its own silver. */
+        [GOOD_PENNY] = NO_REALM, [GOOD_GROAT] = NOT_IN_WORLD, [GOOD_DUCAT] = NOT_IN_WORLD,
+        [GOOD_LUBECK_SCHILLING] = H_WENDISH, [GOOD_RHENISH_GULDEN] = H_EMPIRE,
+        [GOOD_PRUSSIAN_SCHILLING] = H_ORDER, [GOOD_ORTUG] = H_KALMAR,
+        [GOOD_NOVGOROD_SILVER] = H_NOVGOROD, [GOOD_ENGLISH_GROAT] = H_ENGLAND,
+        [GOOD_FLEMISH_GROAT] = H_FLANDERS,
         [GOOD_GRAIN] = H_ORDER,         /* Prussian grain through Danzig */
         [GOOD_BREAD] = NO_REALM,
         [GOOD_SALT] = H_WENDISH,        /* Lüneburg */

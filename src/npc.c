@@ -4,6 +4,7 @@
 #include "travel.h"
 #include "law.h"
 #include "supply.h"
+#include "coins.h"
 #include "raymath.h"
 
 #include <math.h>
@@ -192,14 +193,14 @@ int npc_rate_bonus(const Npc *n)
 
 int npc_sell_price(const struct World *w, const Npc *n, int good)
 {
-    if (good_is_coin(good)) return GOODS[good].value;
+    if (good_is_coin(good)) return coin_worth(w, n->city, good);
     int p = (int)ceilf(npc_value(w, n, good) * (1.15f - (npc_rate_bonus(n) + npc_kontor_bonus(w, n)) / 100.0f));
     return p < 1 ? 1 : p;
 }
 
 int npc_buy_price(const struct World *w, const Npc *n, int good)
 {
-    if (good_is_coin(good)) return GOODS[good].value;
+    if (good_is_coin(good)) return coin_worth(w, n->city, good);
     int p = (int)floorf(npc_value(w, n, good) * (0.85f + (npc_rate_bonus(n) + npc_kontor_bonus(w, n)) / 100.0f));
     return p < 1 ? 1 : p;
 }
@@ -315,7 +316,7 @@ void npcs_generate(struct World *w, uint32_t seed)
 static int pick_good_with_tag(const struct World *w, Rng *r, int tag, int realm)
 {
     float weights[GOOD_COUNT], sum = 0;
-    for (int g = COIN_COUNT; g < GOOD_COUNT; g++) {
+    for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g)) {
         weights[g] = 0;
         if (!good_has_tag(g, (Tag)tag) || !world_has_good(w, g)) continue;
         if (tag != TAG_ANIMAL && good_has_tag(g, TAG_ANIMAL)) continue;
@@ -327,7 +328,7 @@ static int pick_good_with_tag(const struct World *w, Rng *r, int tag, int realm)
     }
     if (sum <= 0) return -1;
     float x = rng_float(r) * sum;
-    for (int g = COIN_COUNT; g < GOOD_COUNT; g++) {
+    for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g)) {
         x -= weights[g];
         if (weights[g] > 0 && x <= 0) return g;
     }
@@ -488,16 +489,22 @@ void npc_restock(const struct World *w, Npc *n, int day)
             const StockRule *rule = &p->rules[i];
             bool coin = rule->good >= 0 && good_is_coin(rule->good);
             if (coin != (pass == 1)) continue;
-            if (rule->good >= 0 && !world_has_good(w, rule->good)) continue;
+            /* Coins this world doesn't mint: the same value in the trader's realm's coin. */
+            int coinGood = -1;
+            if (coin && !world_has_good(w, rule->good)) {
+                coinGood = coin_of_realm(w, n->realm);
+                if (coinGood < 0) continue;
+            } else if (rule->good >= 0 && !world_has_good(w, rule->good)) continue;
 
             /* Liked categories are stocked more heavily. */
             int bias = rule->good >= 0 ? npc_bias(w, n, rule->good) : tag_bias(w, n, rule->tag);
             int maxQ = coin ? rule->max : (int)roundf(rule->max * (1.0f + bias / 100.0f));
             if (maxQ < rule->min) maxQ = rule->min;
             int qty = rng_range(&r, rule->min, maxQ);
+            if (coinGood >= 0) qty = qty * GOODS[rule->good].value / GOODS[coinGood].value;
 
             for (int u = 0; u < qty; u++) {
-                int g = rule->good >= 0 ? rule->good : pick_good_with_tag(w, &r, rule->tag, n->realm);
+                int g = coinGood >= 0 ? coinGood : rule->good >= 0 ? rule->good : pick_good_with_tag(w, &r, rule->tag, n->realm);
                 if (g < 0 || GOODS[g].value > budget) continue;
                 if (!n->traveller && law_is_contraband(w, n->realm, g)) continue;  /* not on open display */
                 n->stock.count[g]++;

@@ -1,4 +1,5 @@
 /* main.c - Hexmarket entry point: window, main loop, frame order. */
+#include "coins.h"
 #include "supply.h"
 #include "app.h"
 #include "vessel.h"
@@ -240,7 +241,7 @@ void app_rest_day(App *app)
         app_log(app, "You can't afford a day's provisions.");
         return;
     }
-    inv_set_purse(&app->player.inv, inv_purse(&app->player.inv) - cost);
+    inv_pay(&app->player.inv, cost);
     app->player.day++;
     int city = app_player_city(app);
     if (city >= 0 && city_days_to_market(&app->world, city, app->player.day) == 0)
@@ -285,7 +286,7 @@ static void update_journey(App *app, float dt)
         app->player.day = j->startDay + (int)roundf(j->daysSpent);
         /* Pay provisions as the days pass. */
         int owed = travel_provisions(j->daysSpent, j->perDay) - j->paid;
-        inv_set_purse(&app->player.inv, inv_purse(&app->player.inv) - owed);
+        if (owed > 0 && !inv_pay(&app->player.inv, owed)) inv_pay(&app->player.inv, inv_purse(&app->player.inv));   /* all you have */
         j->paid += owed;
         Ship *ship = j->ship >= 0 && j->ship < app->player.shipCount ? &app->player.ships[j->ship] : NULL;
         if (ship) {   /* she carries you; her crew is paid day by day */
@@ -551,11 +552,14 @@ void app_new_game(App *app)
 
     /* Start with a packhorse, some coin and a little wool to sell. */
     app->player = (Player){ .day = 1, .tile = -1 };
-    inv_set_purse(&app->player.inv, 600);
     app->player.inv.count[GOOD_PACKHORSE] = 1;
     app->player.inv.count[GOOD_RAW_WOOL] = 3;
+    int startCity = -1;
     for (int c = 0; c < w->cityCount; c++)
-        if (TextIsEqual(w->cities[c].name, start)) app->player.tile = w->cities[c].tile;
+        if (TextIsEqual(w->cities[c].name, start)) { app->player.tile = w->cities[c].tile; startCity = c; }
+    /* 600 d in the home town's coin (Earth: ducats, groats, pennies). */
+    if (startCity >= 0 && coin_of_realm(w, w->cities[startCity].realm) >= 0) inv_receive(&app->player.inv, 600, coin_local(w, startCity));
+    else inv_set_purse(&app->player.inv, 600);
     if (app->player.tile < 0) app->player.tile = w->cities[0].tile;
 
     begin_play(app);
@@ -678,7 +682,7 @@ int main(void)
         for (const char *c = getenv("HEXMARKET_BUY"); *c; c++) {
             int v = *c == 'c' ? VESSEL_COG : (*c == 'b' ? VESSEL_BARGE : -1);
             if (v < 0) continue;
-            inv_set_purse(&app.player.inv, inv_purse(&app.player.inv) + VESSELS[v].price);
+            inv_receive(&app.player.inv, VESSELS[v].price, coin_local(&app.world, app_player_city(&app)));
             app_buy_ship(&app, app_player_city(&app), v);
         }
     /* HEXMARKET_GIVE=<good index>:<count> adds goods to your pack (testing). */
@@ -761,7 +765,7 @@ int main(void)
         /* HEXMARKET_FROM=<ship> trades from that ship's hold. */
         if (getenv("HEXMARKET_FROM")) app_market_set_source(&app, atoi(getenv("HEXMARKET_FROM")));
         Npc *n = &app.world.npcs[app.market.npc];
-        for (int g = COIN_COUNT; g < GOOD_COUNT; g++)
+        for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g))
             if (n->stock.count[g]) { app.market.basket.buy[g] = 1; break; }
         if (app.market.from < 0) app.market.basket.sell[GOOD_RAW_WOOL] = 2;
         /* HEXMARKET_TALK=0..3 asks the trader something (who, needs, advice, goodbye). */
@@ -786,13 +790,13 @@ int main(void)
         }
         if (getenv("HEXMARKET_HAGGLE")) {   /* also offer 85% of the price in coins, once */
             app.market.basket.sell[GOOD_RAW_WOOL] = 0;
-            for (int g = GOOD_COUNT - 1; g >= COIN_COUNT; g--)
-                if (n->stock.count[g] && GOODS[g].value >= 40) { memset(&app.market.basket, 0, sizeof(Basket)); app.market.basket.buy[g] = 1; break; }
+            for (int g = GOOD_COUNT - 1; g >= 0; g--)
+                if (!good_is_coin(g) && n->stock.count[g] && GOODS[g].value >= 40) { memset(&app.market.basket, 0, sizeof(Basket)); app.market.basket.buy[g] = 1; break; }
             DealQuote q = trade_quote(&app.world, n, &app.player.inv, &app.market.basket);
             trade_balance_to(&app.world, n, &app.player.inv, &app.market.basket, q.net * 85 / 100);
             /* Match the goods-only signature the market keys haggles on, so it isn't reset on the first frame. */
             Basket goods = app.market.basket;
-            for (int c = 0; c < COIN_COUNT; c++) goods.buy[c] = goods.sell[c] = 0;
+            for (int c = 0; c < GOOD_COUNT; c++) if (good_is_coin(c)) goods.buy[c] = goods.sell[c] = 0;
             app.market.basketSig = trade_basket_sig(&goods);
             app.market.haggleNpc = app.market.npc;
             ui_market_offer(&app);

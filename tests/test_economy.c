@@ -14,6 +14,7 @@
 #include "vessel.h"
 #include "hydro.h"
 #include "supply.h"
+#include "coins.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -679,7 +680,7 @@ int main(int argc, char **argv)
      * never stock, buy or ask for them. */
     {
         static const int HANSE_GOODS[] = { GOOD_STOCKFISH, GOOD_WAX, GOOD_PITCH, GOOD_BEER, GOOD_FLAX, GOOD_TIN };
-        CHECK(GOOD_COUNT == 46 && GOOD_CAMEL == 39, "Hanse goods appended after the old 40");
+        CHECK(GOOD_TIN == 45 && GOOD_CAMEL == 39, "Hanse goods appended after the old 40");
         int seen = 0, buys = 0;
         for (int k = 0; k < 6; k++) {
             int g = HANSE_GOODS[k];
@@ -923,7 +924,7 @@ int main(int argc, char **argv)
                 deal.sell[GOOD_GRAIN] = 20; deal.buy[GOOD_SALT] = 5; deal.sell[GOOD_GROAT] = 3;
                 supply_record_deal(&hw, ham, &deal);
                 CHECK(hw.cities[ham].surplus[GOOD_GRAIN] == 20 && hw.cities[ham].surplus[GOOD_SALT] == -5 &&
-                      hw.cities[ham].surplus[GOOD_GROAT] == 0, "a deal shifts the town's supply");
+                      hw.cities[ham].surplus[GOOD_GROAT] == 3, "a deal shifts the town's supply, coins included");
 
                 /* Saved with the game; older saves start level. */
                 const char *spath = "test_save_supply.dat";
@@ -936,6 +937,80 @@ int main(int argc, char **argv)
                       hw.cities[ham].surplus[GOOD_GRAIN] == 0, "a v5 save loads with level markets");
                 remove(spath);
                 supply_reset(&hw, 1);
+            }
+
+            /* Coins as commodities: each realm mints its own, worth face value at
+             * home, less abroad, and floating with the town's supply of them. */
+            {
+                int lub = city[LUB], col = city[COL], nov = city[NOV], dan = city[DAN];
+                CHECK(good_is_coin(GOOD_LUBECK_SCHILLING) && good_is_coin(GOOD_FLEMISH_GROAT) && !good_is_coin(GOOD_TIN) &&
+                      world_has_good(&hw, GOOD_RHENISH_GULDEN) && !world_has_good(&w, GOOD_RHENISH_GULDEN) &&
+                      !world_has_good(&hw, GOOD_GROAT) && world_has_good(&w, GOOD_GROAT), "each world's coins");
+                CHECK(coin_local(&hw, lub) == GOOD_LUBECK_SCHILLING && coin_local(&hw, dan) == GOOD_PRUSSIAN_SCHILLING &&
+                      coin_local(&hw, city[LON]) == GOOD_ENGLISH_GROAT && coin_local(&hw, city[BRU]) == GOOD_FLEMISH_GROAT &&
+                      coin_local(&hw, nov) == GOOD_NOVGOROD_SILVER && coin_local(&w, 0) == GOOD_DUCAT, "every realm mints its own");
+                supply_reset(&hw, 1);
+                int gCol = coin_worth(&hw, col, GOOD_RHENISH_GULDEN), gNov = coin_worth(&hw, nov, GOOD_RHENISH_GULDEN);
+                CHECK(gCol == 110 && gNov < gCol, "gulden are worth more in Cologne (%d d) than in Novgorod (%d d)", gCol, gNov);
+                CHECK(coin_worth(&hw, nov, GOOD_PENNY) == 1 && coin_worth(&w, 0, GOOD_GROAT) == 10, "pennies are the unit of account; Earth's groat is 10 d");
+                supply_record(&hw, lub, GOOD_RHENISH_GULDEN, 200);
+                int flooded = coin_worth(&hw, lub, GOOD_RHENISH_GULDEN);
+                CHECK(flooded < 99, "200 gulden spent in Lübeck cheapen them there (%d d)", flooded);
+                supply_reset(&hw, 1);
+
+                /* Traders keep their own realm's coin. */
+                int seenLocal = 0, seenGroat = 0;
+                for (int i = 0; i < hw.cities[lub].npcCount; i++) {
+                    Npc *t = &hw.npcs[hw.cities[lub].firstNpc + i];
+                    npc_restock(&hw, t, 1);
+                    seenLocal += t->stock.count[GOOD_LUBECK_SCHILLING];
+                    seenGroat += t->stock.count[GOOD_GROAT] + t->stock.count[GOOD_DUCAT];
+                }
+                CHECK(seenLocal > 0 && seenGroat == 0, "Lübeck traders hold Lübeck schillings (%d), no Earth coins", seenLocal);
+
+                /* A deal with mixed coins balances at the town's worth. */
+                Npc *m = NULL;
+                for (int i = 0; i < hw.cities[lub].npcCount && !m; i++) {
+                    Npc *t = &hw.npcs[hw.cities[lub].firstNpc + i];
+                    for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g) && t->stock.count[g] && npc_sell_price(&hw, t, g) >= 20) { m = t; break; }
+                }
+                CHECK(m != NULL, "a Lübeck trader with something to sell");
+                int item = -1;
+                for (int g = 0; g < GOOD_COUNT && item < 0; g++) if (!good_is_coin(g) && m->stock.count[g] && npc_sell_price(&hw, m, g) >= 20) item = g;
+                Inventory mine = { 0 };
+                mine.count[GOOD_RHENISH_GULDEN] = 1; mine.count[GOOD_ORTUG] = 5; mine.count[GOOD_PENNY] = 3;
+                mine.count[GOOD_PACKHORSE] = 1;
+                int myWorth = purse_worth(&hw, lub, &mine);
+                CHECK(myWorth == 99 + 5 * 7 + 3, "a gulden, five örtugs and three pennies are worth %d d in Lübeck", myWorth);
+                Basket mb = { 0 };
+                mb.buy[item] = 1;
+                int price = npc_sell_price(&hw, m, item);
+                if (price <= myWorth && trade_balance(&hw, m, &mine, &mb)) {
+                    DealQuote mq = trade_quote(&hw, m, &mine, &mb);
+                    CHECK(mq.ok && mq.gap == 0, "mixed coins balance the deal for %s (%d d, gap %d)", GOODS[item].name, price, mq.gap);
+                    CHECK(trade_execute(&hw, m, &mine, &mb, NULL) && purse_worth(&hw, lub, &mine) == myWorth - price,
+                          "and pay exactly its price (%d d left)", purse_worth(&hw, lub, &mine));
+                } else CHECK(0, "couldn't balance %s at %d d", GOODS[item].name, price);
+
+                /* No coins in the basket: settled from the purse in coin, nothing re-minted into Earth's. */
+                Inventory p2 = { 0 };
+                p2.count[GOOD_LUBECK_SCHILLING] = 20; p2.count[GOOD_PACKHORSE] = 1;
+                m->stock.count[item]++;
+                Basket auto_ = { 0 };
+                auto_.buy[item] = 1;
+                int before2 = purse_worth(&hw, lub, &p2), price2 = npc_sell_price(&hw, m, item);
+                CHECK(trade_execute(&hw, m, &p2, &auto_, NULL) && purse_worth(&hw, lub, &p2) == before2 - price2 &&
+                      p2.count[GOOD_GROAT] == 0 && p2.count[GOOD_DUCAT] == 0, "a plain purchase pays in schillings and change (%d d left)", purse_worth(&hw, lub, &p2));
+
+                /* Officials take coin at face, change in kinds you hold. */
+                Inventory p3 = { 0 };
+                p3.count[GOOD_RHENISH_GULDEN] = 1; p3.count[GOOD_LUBECK_SCHILLING] = 1;
+                CHECK(inv_pay(&p3, 56) && inv_purse(&p3) == 110 + 12 - 56 && p3.count[GOOD_GROAT] == 0,
+                      "paying 56 d with a gulden leaves %d d face", inv_purse(&p3));
+                CHECK(p3.count[GOOD_LUBECK_SCHILLING] >= 1 && p3.count[GOOD_RHENISH_GULDEN] == 0, "change in schillings and pennies");
+                CHECK(!inv_pay(&p3, 1000) && inv_purse(&p3) == 66, "a short purse pays nothing");
+                inv_receive(&p3, 100, GOOD_PRUSSIAN_SCHILLING);
+                CHECK(p3.count[GOOD_PRUSSIAN_SCHILLING] == 10 && inv_purse(&p3) == 166, "received in Prussian schillings");
             }
 
             /* Buying. */

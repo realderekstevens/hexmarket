@@ -39,6 +39,7 @@ add_library(hexcore STATIC
   src/travel.c
   src/vessel.c
   src/supply.c
+  src/coins.c
   src/save.c
   src/haggle.c
   src/dialogue.c

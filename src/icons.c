@@ -60,7 +60,7 @@ static void initials(int g, char out[3])
 
 static void draw_placeholder(int g, Rectangle cell)
 {
-    static const Color COIN[COIN_COUNT] = { { 184, 115, 51, 255 }, { 192, 197, 206, 255 }, { 235, 203, 139, 255 } };
+    const Color cCopper = { 184, 115, 51, 255 }, cSilver = { 192, 197, 206, 255 }, cGold = { 235, 203, 139, 255 };
     Rectangle r = { cell.x + 6, cell.y + 6, cell.width - 12, cell.height - 12 };
     Font f = ui_fonts[FONT_BOLD];
     char txt[3];
@@ -68,9 +68,10 @@ static void draw_placeholder(int g, Rectangle cell)
     if (good_is_coin(g)) {
         /* Coins: a disc in the metal's colour. */
         Vector2 c = { cell.x + cell.width / 2, cell.y + cell.height / 2 };
-        DrawCircleV(c, cell.width * 0.40f, COIN[g]);
+        Color metal = g == GOOD_PENNY ? cCopper : (g == GOOD_DUCAT || g == GOOD_RHENISH_GULDEN ? cGold : cSilver);
+        DrawCircleV(c, cell.width * 0.40f, metal);
         DrawCircleLinesV(c, cell.width * 0.33f, ColorAlpha(BLACK, 0.25f));
-        const char *mark = g == GOOD_PENNY ? "d" : (g == GOOD_GROAT ? "gr" : "du");
+        const char *mark = g == GOOD_PENNY ? "d" : (g == GOOD_GROAT ? "gr" : (g == GOOD_DUCAT ? "du" : txt));
         Vector2 m = MeasureTextEx(f, mark, 44, 0);
         DrawTextEx(f, mark, (Vector2){ c.x - m.x / 2, c.y - m.y / 2 }, 44, 0, ColorAlpha(BLACK, 0.55f));
         return;
@@ -95,10 +96,32 @@ static void icon_file(int g, char *out, int len)
 
 /* Draws the art into the cell, scaled by the largest whole number that fits
  * (or down to fit, for big art), centred. False if there's no file. */
+static bool draw_art_file(const char *file, Rectangle cell);
+
 static bool draw_art(int g, Rectangle cell)
 {
     char file[96];
     icon_file(g, file, sizeof file);
+    if (draw_art_file(file, cell)) return true;
+    /* A realm's coin without art of its own: the silver groat's or gold
+     * ducat's art, with the coin's initials stamped in the corner. */
+    if (good_is_coin(g) && g >= COIN_COUNT) {
+        icon_file(g == GOOD_RHENISH_GULDEN ? GOOD_DUCAT : GOOD_GROAT, file, sizeof file);
+        if (!draw_art_file(file, cell)) return false;
+        char txt[3];
+        initials(g, txt);
+        Font f = ui_fonts[FONT_BOLD];
+        Vector2 m = MeasureTextEx(f, txt, 30, 0);
+        Rectangle tag = { cell.x + cell.width - m.x - 22, cell.y + 8, m.x + 14, m.y + 2 };
+        DrawRectangleRounded(tag, 0.4f, 6, (Color){ 46, 52, 64, 230 });
+        DrawTextEx(f, txt, (Vector2){ tag.x + 7, tag.y + 1 }, 30, 0, (Color){ 236, 239, 244, 255 });
+        return true;
+    }
+    return false;
+}
+
+static bool draw_art_file(const char *file, Rectangle cell)
+{
     Texture2D t = ui_load_texture(file);
     if (!t.id) return false;
     SetTextureFilter(t, TEXTURE_FILTER_POINT);

@@ -1,5 +1,6 @@
 /* ui_market.c - the city market: pick a trader at their stall, then trade face
  * to face on a three-column screen (their goods, the trader, your goods). */
+#include "coins.h"
 #include "supply.h"
 #include "ui_internal.h"
 #include "icons.h"
@@ -89,9 +90,12 @@ static void total_row(const char *label, Clay_String value, Color col, int size)
     }
 }
 
-/* An amount as coins a trader would name: "2 groats and 3 pennies". */
+/* An amount as coins a trader would name: "2 groats and 3 pennies" (Earth),
+ * or plain pennies of account where every realm mints its own: "23 d". */
+static bool g_namedCoins = true;
 static const char *fmt_coins(int d, char *buf, int len)
 {
+    if (!g_namedCoins) { snprintf(buf, (size_t)len, "%d d", d); return buf; }
     static const char *ONE[COIN_COUNT] = { "penny", "groat", "ducat" }, *MANY[COIN_COUNT] = { "pennies", "groats", "ducats" };
     int parts[COIN_COUNT] = { d % 10, (d % 100) / 10, d / 100 };
     char *p = buf;
@@ -114,14 +118,14 @@ static void snitch_check(App *app, Npc *n, const Basket *sold)
 {
     if (!n->snitch) return;
     int value = 0;
-    for (int g = COIN_COUNT; g < GOOD_COUNT; g++)
+    for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g))
         if (sold->sell[g] && law_is_contraband(&app->world, g_marketRealm, g)) value += sold->sell[g] * GOODS[g].value;
     if (!value) return;
     World *w = &app->world;
-    int purse = inv_purse(app_market_inventory(app));
+    int purse = inv_purse(app_market_inventory(app));   /* the guards take coin by its metal */
     int fine = law_fine(value);
     if (fine > purse) fine = purse;
-    inv_set_purse(app_market_inventory(app), purse - fine);
+    if (!inv_pay(app_market_inventory(app), fine)) inv_pay(app_market_inventory(app), purse);
     const City *c = &w->cities[app->market.city];
     for (int i = 0; i < c->npcCount; i++) w->npcs[c->firstNpc + i].reputation -= 1;
     snprintf(app->market.status, sizeof app->market.status, "%s reported you! Guards fined you %d d for dealing in banned goods.", n->name, fine);
@@ -132,7 +136,7 @@ static void snitch_check(App *app, Npc *n, const Basket *sold)
 static void deal_done(App *app, Npc *n, const Basket *before, int paid, bool haggled)
 {
     int items = 0;
-    for (int g = COIN_COUNT; g < GOOD_COUNT; g++) items += before->buy[g] + before->sell[g];
+    for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g)) items += before->buy[g] + before->sell[g];
     const char *how = haggled ? " after haggling" : "";
     if (paid > 0) snprintf(app->market.status, sizeof app->market.status, "Deal%s! You paid %s %d d for %d item(s).", how, n->name, paid, items);
     else if (paid < 0) snprintf(app->market.status, sizeof app->market.status, "Deal%s! %s paid you %d d for %d item(s).", how, n->name, -paid, items);
@@ -151,7 +155,8 @@ void ui_market_offer(App *app)
     Npc *n = &app->world.npcs[m->npc];
     Basket before = m->basket;
     bool wasHaggling = m->haggle.active;
-    int purse = inv_purse(app_market_inventory(app));
+    g_namedCoins = world_has_good(&app->world, GOOD_GROAT);
+    int purse = purse_worth(&app->world, trade_city(n), app_market_inventory(app));
     DealQuote q;
     OfferResult r = trade_offer(&app->world, n, app_market_inventory(app), &m->basket, &m->haggle, app->player.day, &q);
     int offer = q.hasCoins ? q.coinsIn - q.coinsOut : q.net;
@@ -163,7 +168,7 @@ void ui_market_offer(App *app)
     case OFFER_ACCEPTED:
         react(n, m->npc, EXPR_SMILING, MOOD_DEAL);
         snprintf(m->npcLine, sizeof m->npcLine, wasHaggling || m->haggle.last == HAGGLE_ACCEPT ? "\"Done. Shake on it.\"" : "\"A pleasure doing business.\"");
-        deal_done(app, n, &before, purse - inv_purse(app_market_inventory(app)), wasHaggling || m->haggle.last == HAGGLE_ACCEPT);
+        deal_done(app, n, &before, purse - purse_worth(&app->world, trade_city(n), app_market_inventory(app)), wasHaggling || m->haggle.last == HAGGLE_ACCEPT);
         memset(&m->haggle, 0, sizeof m->haggle);
         break;
     case OFFER_COUNTER:
@@ -503,7 +508,7 @@ static Deal deal_state(App *app, Npc *n)
     /* Haggling is about these goods with this trader; changing the goods
      * resets it, changing the coins (your offer) doesn't. */
     Basket goods = m->basket;
-    for (int c = 0; c < COIN_COUNT; c++) goods.buy[c] = goods.sell[c] = 0;
+    for (int c = 0; c < GOOD_COUNT; c++) if (good_is_coin(c)) goods.buy[c] = goods.sell[c] = 0;
     uint32_t sig = trade_basket_sig(&goods);
     if (sig != m->basketSig || m->haggleNpc != m->npc) {
         bool wasActive = m->haggle.active;
@@ -515,8 +520,8 @@ static Deal deal_state(App *app, Npc *n)
     d.haggling = m->haggle.active;
     d.q = trade_quote(&app->world, n, app_market_inventory(app), &m->basket);
     d.price = d.haggling ? m->haggle.counter : d.q.net;
-    d.canPay = d.price <= 0 || inv_purse(app_market_inventory(app)) >= d.price;
-    d.npcCanPay = d.price >= 0 || inv_purse(&n->stock) >= -d.price;
+    d.canPay = d.price <= 0 || purse_worth(&app->world, trade_city(n), app_market_inventory(app)) >= d.price;
+    d.npcCanPay = d.price >= 0 || purse_worth(&app->world, trade_city(n), &n->stock) >= -d.price;
     d.ok = !d.q.empty && d.q.available && !d.q.refused && d.q.fits && d.canPay && d.npcCanPay;
     if (d.q.hasCoins) {   /* short offers are allowed: that's haggling */
         d.ok = !d.q.empty && d.q.available && !d.q.refused && d.q.fits;
@@ -541,7 +546,7 @@ static void their_column(App *app, Npc *n, const Deal *d)
 {
     CLAY({ .layout = { .sizing = { CLAY_SIZING_FIT(0), CLAY_SIZING_GROW(0) }, .childGap = 14, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
         offer_box(app, n, "THEIR OFFER", SPOT_THEIR_OFFER, d->q.buyTotal + d->q.coinsOut, "Click or drag their goods here.");
-        goods_box(app, n, "TheirGoods", "THEIR GOODS", ui_fmt("purse %s", ui_thousands(inv_purse(&n->stock), " d").chars),
+        goods_box(app, n, "TheirGoods", "THEIR GOODS", ui_fmt("purse %s", ui_thousands(purse_worth(&app->world, trade_city(n), &n->stock), " d").chars),
                   SPOT_THEIR_GOODS, NULL, "Sold out.");
     }
 }
@@ -578,7 +583,7 @@ static void your_column(App *app, Npc *n, const Deal *d)
             }
         }
 
-        goods_box(app, n, "YourGoods", app->market.from >= 0 ? "IN THE HOLD" : "YOUR GOODS", ui_fmt("purse %s", ui_thousands(inv_purse(inv), " d").chars),
+        goods_box(app, n, "YourGoods", app->market.from >= 0 ? "IN THE HOLD" : "YOUR GOODS", ui_fmt("purse %s", ui_thousands(purse_worth(w, trade_city(n), inv), " d").chars),
                   SPOT_YOUR_GOODS, refused, app->market.from >= 0 ? "Her hold is empty." : "Your pack is empty.");
 
         /* Concealed: in your pack, out of the trader's sight, never offered. */
@@ -828,7 +833,7 @@ static void tooltip(App *app)
            .border = { .color = cc(NORD3), .width = CLAY_BORDER_OUTSIDE(1) } }) {
         CLAY_TEXT(ui_str(GOODS[g].name), ui_text(FONT_BOLD, 17, NORD6));
         CLAY({ .layout = { .childGap = 8, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
-            if (good_is_coin(g)) CLAY_TEXT(ui_fmt("Worth %d d each", GOODS[g].value), ui_text(FONT_MEDIUM, 15, NORD13));
+            if (good_is_coin(g)) CLAY_TEXT(ui_fmt("Worth %d d each here", coin_worth(w, trade_city(n), g)), ui_text(FONT_MEDIUM, 15, NORD13));
             else if (!buys) CLAY_TEXT(CLAY_STRING("They won't buy this"), ui_text(FONT_MEDIUM, 15, BAD_BADGE));
             else CLAY_TEXT(ui_fmt("%s %s each", theirs ? "They sell at" : "They pay",
                                   ui_thousands(theirs ? npc_sell_price(w, n, g) : npc_buy_price(w, n, g), " d").chars),
@@ -837,6 +842,17 @@ static void tooltip(App *app)
         }
         if (!good_is_coin(g))
             CLAY_TEXT(ui_fmt("Base %d d · weight %g", GOODS[g].value, GOODS[g].weight), ui_text(FONT_REGULAR, 14, dim(NORD4, 170)));
+        else if (g != GOOD_PENNY) {   /* where it was minted, and what that does to it here */
+            int origin = world_good_origin(w, g);
+            if (origin >= 0) CLAY_TEXT(ui_fmt("Face %d d · minted in %s", GOODS[g].value, w->realms[origin].name), ui_text(FONT_REGULAR, 14, dim(NORD4, 170)));
+            else CLAY_TEXT(ui_fmt("Face %d d", GOODS[g].value), ui_text(FONT_REGULAR, 14, dim(NORD4, 170)));
+            int city = trade_city(n);
+            if (origin >= 0 && city >= 0 && w->cities[city].realm != origin)
+                CLAY_TEXT(ui_fmt("Foreign coin here: -%d%% at the changer's", COIN_FOREIGN_PCT), ui_text(FONT_MEDIUM, 14, NORD12));
+            int lp = (int)roundf((supply_level(w, city, g) - 1.0f) * 100.0f);
+            if (lp <= -2) CLAY_TEXT(ui_fmt("Plenty in town lately: %d%%", lp), ui_text(FONT_MEDIUM, 14, NORD14));
+            else if (lp >= 2) CLAY_TEXT(ui_fmt("Scarce in town lately: %+d%%", lp), ui_text(FONT_MEDIUM, 14, NORD12));
+        }
         if (GOODS[g].carry) CLAY_TEXT(ui_fmt("Carries %d more · eats %d d a day", GOODS[g].carry, GOODS[g].upkeep), ui_text(FONT_REGULAR, 14, NORD8));
         if (!n->traveller) {   /* the year's trade and the Kontor's terms */
             const SeasonDef *sd = world_season(w, n->city, g);

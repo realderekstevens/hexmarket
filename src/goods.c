@@ -1,5 +1,8 @@
 /* goods.c - goods catalogue (c. 1300 trade goods) and inventory helpers. */
 #include "goods.h"
+
+#include <stdlib.h>
+#include <string.h>
 #include "world.h"
 
 #define T(x) TAGBIT(TAG_##x)
@@ -63,6 +66,15 @@ const Good GOODS[GOOD_COUNT] = {
     [GOOD_FLAX]       = { "Flax",               12,  6.0f, T(CLOTH),                      0 },
     [GOOD_TIN]        = { "Tin",                35,  8.0f, T(METAL),                      0 },
 
+    /* Face value is the coin's silver (or gold) in pennies of account. */
+    [GOOD_LUBECK_SCHILLING]   = { "Lübeck schillings",   12, 0.0f, T(COIN), 0 },
+    [GOOD_RHENISH_GULDEN]     = { "Rhenish gulden",     110, 0.0f, T(COIN), 0 },
+    [GOOD_PRUSSIAN_SCHILLING] = { "Prussian schillings", 10, 0.0f, T(COIN), 0 },
+    [GOOD_ORTUG]              = { "Swedish örtugs",       8, 0.0f, T(COIN), 0 },
+    [GOOD_NOVGOROD_SILVER]    = { "Novgorod silver bars", 240, 0.0f, T(COIN), 0 },
+    [GOOD_ENGLISH_GROAT]      = { "English groats",      16, 0.0f, T(COIN), 0 },
+    [GOOD_FLEMISH_GROAT]      = { "Flemish groats",      10, 0.0f, T(COIN), 0 },
+
     [GOOD_PACKHORSE]  = { "Packhorse",         300,  0.0f, T(ANIMAL),    60, 2 },
     [GOOD_CAMEL]      = { "Camel",             450,  0.0f, T(ANIMAL),    90, 1 },
 };
@@ -75,12 +87,12 @@ static const char *TAG_NAMES[TAG_COUNT] = {
 
 const char *tag_name(Tag t) { return TAG_NAMES[t]; }
 bool good_has_tag(int good, Tag t) { return (GOODS[good].tags & TAGBIT(t)) != 0; }
-bool good_is_coin(int good) { return good < COIN_COUNT; }
+bool good_is_coin(int good) { return good >= 0 && good < GOOD_COUNT && (GOODS[good].tags & TAGBIT(TAG_COIN)) != 0; }
 
 int inv_purse(const Inventory *inv)
 {
     int v = 0;
-    for (int g = 0; g < COIN_COUNT; g++) v += inv->count[g] * GOODS[g].value;
+    for (int g = 0; g < GOOD_COUNT; g++) if (good_is_coin(g)) v += inv->count[g] * GOODS[g].value;
     return v;
 }
 
@@ -117,6 +129,125 @@ int inv_upkeep_per_day(const Inventory *inv)
 int inv_goods_value(const Inventory *inv)
 {
     int v = 0;
-    for (int g = COIN_COUNT; g < GOOD_COUNT; g++) v += inv->count[g] * GOODS[g].value;
+    for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g)) v += inv->count[g] * GOODS[g].value;
     return v;
+}
+
+/* ------------------------------------------------ paying with coins */
+
+/* Which sums up to maxSum the coins can make exactly. Coin kinds are tried
+ * largest first, so a sum keeps the way with big coins. from[s] is the kind
+ * last added to reach s (walk back s -= worth[from[s]]). */
+static void coins_reach(const int *have, const int *worth, int maxSum, char *reach, signed char *from)
+{
+    int order[GOOD_COUNT], n = 0;
+    for (int g = 0; g < GOOD_COUNT; g++) if (worth[g] > 0 && have[g] > 0) order[n++] = g;
+    for (int i = 1; i < n; i++)
+        for (int j = i; j > 0 && worth[order[j]] > worth[order[j - 1]]; j--) { int t = order[j]; order[j] = order[j - 1]; order[j - 1] = t; }
+    int *used = calloc((size_t)maxSum + 1, sizeof(int));
+    memset(reach, 0, (size_t)maxSum + 1);
+    reach[0] = 1;
+    for (int s = 0; s <= maxSum; s++) from[s] = -1;
+    for (int i = 0; i < n; i++) {
+        int g = order[i], v = worth[g];
+        memset(used, 0, ((size_t)maxSum + 1) * sizeof(int));
+        for (int s = v; s <= maxSum; s++)
+            if (!reach[s] && reach[s - v] && used[s - v] < have[g]) {
+                reach[s] = 1;
+                used[s] = used[s - v] + 1;
+                from[s] = (signed char)g;
+            }
+    }
+    free(used);
+}
+
+static void coins_walk(const int *worth, const signed char *from, int s, int *out)
+{
+    memset(out, 0, sizeof(int) * GOOD_COUNT);
+    while (s > 0 && from[s] >= 0) { out[from[s]]++; s -= worth[from[s]]; }
+}
+
+static int max_worth(const int *have, const int *worth)
+{
+    int m = 0;
+    for (int g = 0; g < GOOD_COUNT; g++) if (have[g] > 0 && worth[g] > m) m = worth[g];
+    return m;
+}
+
+bool coins_settle(const int *payer, const int *payee, const int *worth, int amount, bool mint, int *pay, int *change)
+{
+    memset(pay, 0, sizeof(int) * GOOD_COUNT);
+    memset(change, 0, sizeof(int) * GOOD_COUNT);
+    if (amount <= 0) return amount == 0;
+    long total = 0;
+    for (int g = 0; g < GOOD_COUNT; g++) if (worth[g] > 0) total += (long)payer[g] * worth[g];
+    if (total < amount) return false;
+    int mw = max_worth(payer, worth);
+    int top = amount + mw;
+    char *reach = malloc((size_t)top + 1), *back = malloc((size_t)mw + 1);
+    signed char *from = malloc((size_t)top + 1), *backFrom = malloc((size_t)mw + 1);
+    coins_reach(payer, worth, top, reach, from);
+    coins_reach(payee, worth, mw, back, backFrom);
+    int best = -1;
+    for (int s = amount; s <= top && best < 0; s++) if (reach[s] && back[s - amount]) best = s;
+    bool ok = best >= 0;
+    if (ok) {
+        coins_walk(worth, from, best, pay);
+        coins_walk(worth, backFrom, best - amount, change);
+    } else if (mint) {
+        for (int s = amount; s <= top && best < 0; s++) if (reach[s]) best = s;
+        if (best >= 0) {
+            ok = true;
+            coins_walk(worth, from, best, pay);
+            int over = best - amount, give = over;
+            while (give > 0 && !back[give]) give--;      /* the change they have... */
+            coins_walk(worth, backFrom, give, change);
+            change[GOOD_PENNY] += over - give;           /* ...and the rest in new pennies */
+        }
+    }
+    free(reach); free(back); free(from); free(backFrom);
+    return ok;
+}
+
+static void face_worth(int *worth)
+{
+    for (int g = 0; g < GOOD_COUNT; g++) worth[g] = good_is_coin(g) ? GOODS[g].value : 0;
+}
+
+/* Change in `amount` from the kinds of coin in `kinds` (largest first), the
+ * rest in pennies. */
+static void give_change(Inventory *inv, int amount, const int *kinds)
+{
+    for (;;) {
+        int best = -1;
+        for (int g = 0; g < GOOD_COUNT; g++)
+            if (kinds[g] > 0 && good_is_coin(g) && GOODS[g].value <= amount && (best < 0 || GOODS[g].value > GOODS[best].value)) best = g;
+        if (best < 0 || best == GOOD_PENNY) break;
+        inv->count[best] += amount / GOODS[best].value;
+        amount %= GOODS[best].value;
+    }
+    inv->count[GOOD_PENNY] += amount;
+}
+
+bool inv_pay(Inventory *inv, int amount)
+{
+    if (amount <= 0) return amount == 0;
+    int worth[GOOD_COUNT], none[GOOD_COUNT] = { 0 }, pay[GOOD_COUNT], change[GOOD_COUNT];
+    face_worth(worth);
+    if (!coins_settle(inv->count, none, worth, amount, true, pay, change)) return false;
+    int kinds[GOOD_COUNT];
+    memcpy(kinds, inv->count, sizeof kinds);
+    int over = -amount;
+    for (int g = 0; g < GOOD_COUNT; g++) { inv->count[g] -= pay[g]; over += pay[g] * worth[g]; }
+    give_change(inv, over, kinds);
+    return true;
+}
+
+void inv_receive(Inventory *inv, int amount, int coin)
+{
+    if (amount <= 0) return;
+    int kinds[GOOD_COUNT] = { 0 };
+    if (coin >= 0 && good_is_coin(coin)) kinds[coin] = 1;
+    else memcpy(kinds, inv->count, sizeof kinds);
+    give_change(inv, amount, kinds);
 }

@@ -33,10 +33,14 @@ typedef enum GoodId {
     /* Added for the Hanse world. New goods go at the end so the numbers of
      * older ones (and old saves) stay put; each world lists what it has. */
     GOOD_STOCKFISH, GOOD_WAX, GOOD_PITCH, GOOD_BEER, GOOD_FLAX, GOOD_TIN,
+    /* The Hanse realms' own coins: commodities whose worth floats like any
+     * good's (see coins.h). */
+    GOOD_LUBECK_SCHILLING, GOOD_RHENISH_GULDEN, GOOD_PRUSSIAN_SCHILLING, GOOD_ORTUG,
+    GOOD_NOVGOROD_SILVER, GOOD_ENGLISH_GROAT, GOOD_FLEMISH_GROAT,
     GOOD_COUNT
 } GoodId;
 
-#define COIN_COUNT 3
+#define COIN_COUNT 3     /* the first three goods are Earth's coins; realm coins come later (good_is_coin) */
 #define NO_REALM (-1)
 
 typedef struct Good {
@@ -71,6 +75,21 @@ void  inv_set_purse(Inventory *inv, int value); /* re-mint as ducats/groats/penn
 float inv_weight(const Inventory *inv);
 int   inv_capacity(const Inventory *inv);
 int   inv_goods_value(const Inventory *inv);    /* base value of non-coin goods */
+
+/* Paying with coins. worth[g] is what each coin counts for (0 = not a coin).
+ * coins_settle picks the payer's coins for `amount`: exactly if the payee
+ * can give change for the overshoot, else (mint) the least overshoot, with
+ * change from the payee and any shortfall in new pennies. pay[] and
+ * change[] get the coins moving each way. False if the payer can't reach
+ * the amount (or, without mint, there's no exact way). */
+bool  coins_settle(const int *payer, const int *payee, const int *worth, int amount, bool mint, int *pay, int *change);
+/* Pays `amount` d at face value (yards, crews, fines take coin by its metal):
+ * the least overshoot, change in coins of kinds you hold or pennies. False
+ * (nothing paid) if the purse is short. */
+bool  inv_pay(Inventory *inv, int amount);
+/* Receives `amount` d at face value in `coin` (and pennies); coin < 0: in the
+ * largest kind of coin you hold. */
+void  inv_receive(Inventory *inv, int amount, int coin);
 int   inv_upkeep_per_day(const Inventory *inv); /* provisions for you and your animals */
 
 #endif

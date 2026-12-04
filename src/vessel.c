@@ -245,7 +245,7 @@ int ship_pay_wages(Inventory *purse, Ship *s, int day)
     int afford = inv_purse(purse) / wage;
     if (afford < days) days = afford;
     int paid = days * wage;
-    inv_set_purse(purse, inv_purse(purse) - paid);
+    inv_pay(purse, paid);
     s->paidDay += days;
     return paid;
 }
@@ -288,7 +288,7 @@ const char *ship_buy_text(ShipBuy why)
 int ship_buy(const World *w, Player *p, int city, VesselType v)
 {
     if (ship_can_buy(w, p, city, v) != BUY_OK) return -1;
-    inv_set_purse(&p->inv, inv_purse(&p->inv) - VESSELS[v].price);
+    inv_pay(&p->inv, VESSELS[v].price);
     /* The first name no ship of yours carries yet. */
     int name = 0;
     for (bool taken = true; taken && name < SHIP_NAME_COUNT; ) {
@@ -312,7 +312,7 @@ int ship_sell(Player *p, int index)
     if (s->tile != p->tile || inv_weight(&s->hold) > 0 || ship_wages_owed(s, p->day) > 0) return -1;
     for (int g = 0; g < GOOD_COUNT; g++) if (s->hold.count[g]) return -1;
     int got = ship_sale_price(s);
-    inv_set_purse(&p->inv, inv_purse(&p->inv) + got);
+    inv_receive(&p->inv, got, -1);
     p->ships[index] = p->ships[--p->shipCount];
     return got;
 }
@@ -344,7 +344,7 @@ int cargo_move(Player *p, int ship, int good, int n, bool toHold)
 Inventory cargo_trade_store(const Player *p, int ship)
 {
     Inventory st = p->ships[ship].hold;
-    for (int g = 0; g < COIN_COUNT; g++) st.count[g] = p->inv.count[g];
+    for (int g = 0; g < GOOD_COUNT; g++) if (good_is_coin(g)) st.count[g] = p->inv.count[g];
     st.fixedCapacity = VESSELS[p->ships[ship].type].hold;
     return st;
 }

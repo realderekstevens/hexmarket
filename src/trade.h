@@ -90,5 +90,7 @@ uint32_t trade_basket_sig(const Basket *b);
 
 /* Same, but settles at a haggled balance instead of the quoted one. */
 bool trade_execute_at(const struct World *w, Npc *n, Inventory *player, Basket *b, int net, DealQuote *out);
+/* The town whose money values a trader's coins (see coins.h). */
+int  trade_city(const Npc *n);
 
 #endif

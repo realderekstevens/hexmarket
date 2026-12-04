@@ -1,4 +1,5 @@
 /* ui.c - Nord-themed HUD: Clay layout + renderer, raygui controls. */
+#include "coins.h"
 #include "vessel.h"
 #include "ui.h"
 #include "ui_internal.h"
@@ -219,11 +220,17 @@ static Color to_color(Clay_Color c)
     return (Color){ (unsigned char)c.r, (unsigned char)c.g, (unsigned char)c.b, (unsigned char)c.a };
 }
 
+/* Render commands at or above this z-index are held back and drawn after
+ * the raygui controls (tooltips over buttons). */
+#define UI_Z_OVER_CONTROLS 30
+static int g_zMin = -32768, g_zMax = 32767;
+
 void ui_render_commands(Clay_RenderCommandArray cmds, float s)
 {
     char tmp[1024];
     for (int i = 0; i < cmds.length; i++) {
         Clay_RenderCommand *cmd = Clay_RenderCommandArray_Get(&cmds, i);
+        if (cmd->zIndex < g_zMin || cmd->zIndex > g_zMax) continue;
         Clay_BoundingBox b = cmd->boundingBox;
         Rectangle r = { roundf(b.x * s), roundf(b.y * s), roundf(b.width * s), roundf(b.height * s) };
         switch (cmd->commandType) {
@@ -325,7 +332,7 @@ static void top_bar(App *app)
         int city = app_player_city(app);
         bool atSea = app->journey.active && app->journey.ship >= 0;
         stat_chip("Location", ui_str(city >= 0 ? w->cities[city].name : (atSea ? "At sea" : "On the road")), NORD8);
-        stat_chip("Purse", ui_thousands(inv_purse(inv), " d"), NORD13);
+        stat_chip("Purse", ui_thousands(purse_worth(w, coin_place(w, app->player.tile), inv), " d"), NORD13);
         if (app->settings.showFps) stat_chip("FPS", ui_fmt("%d", GetFPS()), GetFPS() >= 50 ? NORD14 : NORD13);
         char date[24];
         world_date_text(w, app->player.day, false, date, sizeof date);
@@ -924,7 +931,7 @@ static void cargo_side(App *app, int ship, bool hold, float width)
                    .backgroundColor = cc(hold ? NORD9 : NORD8), .cornerRadius = CLAY_CORNER_RADIUS(4) }) {}
         }
         int shown = 0;
-        for (int g = COIN_COUNT; g < GOOD_COUNT; g++) {
+        for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g)) {
             if (!inv->count[g]) continue;
             shown++;
             bool animal = GOODS[g].carry > 0;
@@ -1234,7 +1241,11 @@ void ui_draw(App *app)
     }
     Clay_RenderCommandArray cmds = Clay_EndLayout();
 
+    g_zMax = UI_Z_OVER_CONTROLS - 1;
     ui_render_commands(cmds, s);
     draw_controls(s, app->market.open || app->cargoShip >= 0 ? 1 : 0);
+    g_zMin = UI_Z_OVER_CONTROLS; g_zMax = 32767;
+    ui_render_commands(cmds, s);
+    g_zMin = -32768;
     ui_market_overlay(app);
 }

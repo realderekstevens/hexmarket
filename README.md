@@ -163,6 +163,18 @@ Milestone 1 in progress. Working now:
   grain moves Hamburg's price as much as a few bolts of silk. Dump 100
   grain in Hamburg and it falls from 12 d to 6 d; five weeks later it's
   back. The price tooltip says when a good is plentiful or scarce in town.
+- **Coins as commodities:** in the Hanse every realm mints its own coin:
+  Lübeck schillings, Rhenish gulden, Prussian schillings, Swedish örtugs,
+  Novgorod silver bars, English groats and Flemish groats, with copper
+  pennies as everyone's small change and the unit of account ("d"). A coin's
+  face value is its metal; market traders take it at face in its own realm,
+  10% less abroad, and up or down with the town's supply of it like any
+  good. Spend 200 gulden in Lübeck and they buy less there. Traders keep
+  their own realm's coin, deals settle in the coins you hold (change from
+  the trader), and nothing is re-minted. Yards, crews and fines take coin
+  at face. The top bar shows what your purse is worth where you stand;
+  coin tooltips give face value, the mint and the local rate. Earth's
+  penny, groat and ducat float the same way, gently.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth

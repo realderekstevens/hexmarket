@@ -30,7 +30,7 @@ void law_banned_text(const struct World *w, int realm, char *out, int outLen)
 int law_contraband_units(const struct World *w, int realm, const Inventory *inv, int *baseValue)
 {
     int units = 0, value = 0;
-    for (int g = COIN_COUNT; g < GOOD_COUNT; g++) {
+    for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g)) {
         if (!inv->count[g] || !law_is_contraband(w, realm, g)) continue;
         units += inv->count[g];
         value += inv->count[g] * GOODS[g].value;
