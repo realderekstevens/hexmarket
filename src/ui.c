@@ -1,4 +1,5 @@
 /* ui.c - Nord-themed HUD: Clay layout + renderer, raygui controls. */
+#include "vessel.h"
 #include "ui.h"
 #include "ui_internal.h"
 #include "icons.h"
@@ -327,6 +328,7 @@ static void top_bar(App *app)
         if (app->settings.showFps) stat_chip("FPS", ui_fmt("%d", GetFPS()), GetFPS() >= 50 ? NORD14 : NORD13);
         stat_chip("Day", ui_fmt("%d · %.3s", app->player.day, weekday_name(world_weekday(app->player.day))), NORD6);
         stat_chip("Load", ui_fmt("%.0f / %d", inv_weight(inv), inv_capacity(inv)), NORD14);
+        if (app->player.shipCount) stat_chip("Ships", ui_fmt("%d", app->player.shipCount), NORD9);
         ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, 116, 40, false);
         }
     }
@@ -384,6 +386,61 @@ static void side_panel_grid(App *app)
             info_row("Shape", ui_str(n == 5 ? "pentagon (one of 12)" : "hexagon"), BLANK, false);
             info_row("Tile width", ui_fmt("~%.1f km", world_tile_spacing(w) * 6371.0f), BLANK, false);
         }
+    }
+}
+
+/* The town's shipyard and your ships lying in its port. */
+static void shipyard_section(App *app, int ci)
+{
+    const World *w = &app->world;
+    const Player *p = &app->player;
+    const City *c = &w->cities[ci];
+    static bool buy[VESSEL_COUNT], sell[MAX_SHIPS];
+    for (int v = 0; v < VESSEL_COUNT; v++) if (buy[v]) { buy[v] = false; app_buy_ship(app, ci, v); return; }
+    for (int i = 0; i < MAX_SHIPS; i++) if (sell[i]) { sell[i] = false; app_sell_ship(app, i); return; }
+
+    int docked = 0;
+    for (int i = 0; i < p->shipCount; i++) docked += p->ships[i].tile == c->tile;
+    if (!c->yard && !docked) return;
+    ui_divider();
+    if (c->yard) {
+        ui_section_title("SHIPYARD");
+        for (int v = 0; v < VESSEL_COUNT; v++) {
+            if (!(c->yard & VESSELS[v].yard)) continue;
+            ShipBuy why = ship_can_buy(w, p, ci, (VesselType)v);
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 2, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                    CLAY_TEXT(ui_fmt("%s · %s", VESSELS[v].name, ui_thousands(VESSELS[v].price, " d").chars), ui_text(FONT_BOLD, 16, NORD6));
+                    CLAY_TEXT(ui_fmt("Hold %d · crew %d d a day", VESSELS[v].hold, VESSELS[v].wage), ui_text(FONT_REGULAR, 14, dim(NORD4, 170)));
+                }
+                ui_control("BuyShip", v, CTRL_BUTTON, "Buy", &buy[v], 72, 36, why != BUY_OK);
+            }
+            if (why != BUY_OK && why != BUY_NOT_HERE)
+                CLAY_TEXT(ui_str(ship_buy_text(why)), ui_text_wrap(FONT_REGULAR, 13, dim(NORD12, 220)));
+        }
+    }
+    if (docked) {
+        ui_section_title("YOUR SHIPS IN PORT");
+        for (int i = 0; i < p->shipCount; i++) {
+            const Ship *s = &p->ships[i];
+            if (s->tile != c->tile) continue;
+            int owed = ship_wages_owed(s, p->day);
+            bool empty = inv_weight(&s->hold) <= 0;
+            for (int g = 0; g < GOOD_COUNT && empty; g++) empty = s->hold.count[g] == 0;
+            bool canSell = c->yard && p->tile == s->tile && owed == 0 && empty;
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 2, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                    CLAY_TEXT(ui_fmt("%s %s", VESSELS[s->type].name, ship_name(s)), ui_text(FONT_BOLD, 16, NORD9));
+                    CLAY_TEXT(owed ? ui_fmt("Hold %.0f / %d · wages owed %d d", inv_weight(&s->hold), VESSELS[s->type].hold, owed)
+                                   : ui_fmt("Hold %.0f / %d · crew paid", inv_weight(&s->hold), VESSELS[s->type].hold),
+                              ui_text(FONT_REGULAR, 14, owed ? NORD12 : dim(NORD4, 170)));
+                }
+                if (c->yard)
+                    ui_control("SellShip", i, CTRL_BUTTON, ui_fmt("Sell %s", ui_thousands(ship_sale_price(s), " d").chars).chars, &sell[i], 118, 36, !canSell);
+            }
+        }
+        CLAY_TEXT(CLAY_STRING("Sailing comes next: for now your ships wait here, and their crews are paid whenever you're in port."),
+                  ui_text_wrap(FONT_REGULAR, 13, dim(NORD4, 130)));
     }
 }
 
@@ -492,6 +549,7 @@ static void side_panel(App *app)
             if (ci >= 0 && !app->viewOnly)
                 ui_control("EnterMarket", 0, CTRL_BUTTON, here && !j->active ? "Enter market" : "Market (travel here first)",
                            &enterMarket, 0, 44, !here || j->active);
+            if (ci >= 0 && !app->viewOnly) shipyard_section(app, ci);
         }
     }
 }

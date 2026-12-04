@@ -207,7 +207,7 @@ static void world_populate(World *w, const WorldDef *def, uint32_t seed)
     for (int c = 0; c < def->cityCount; c++) {
         const CityDef *d = &def->cities[c];
         City *city = &w->cities[c];
-        *city = (City){ d->name, d->lat, d->lon, d->realm, d->capital, -1, 0, 0 };
+        *city = (City){ d->name, d->lat, d->lon, d->realm, d->capital, d->yard, -1, 0, 0 };
         if (d->capital) w->realms[d->realm].capital = c;
 
         Vector3 pos = earth_latlon_to_unit(d->lat, d->lon);
@@ -524,6 +524,99 @@ bool world_add_region_tiles(World *w, float lat0, float lat1, float lon0, float 
     return true;
 }
 
+/* River lanes: every stored tile a river passes through, with the largest
+ * river's weight (the great rivers 255, streams ~50). Rivers are sampled at a
+ * third of a tile so a river's tiles form a connected chain. */
+static void mark_rivers(World *w)
+{
+    if (!hydro_loaded() || !w->regional || !w->grid) return;
+    w->river = calloc((size_t)w->tileCount, 1);
+    float stepDeg = world_tile_spacing(w) / w->radius * RAD2DEG / 3.0f;
+    for (int r = 0; r < hydro_river_count(); r++) {
+        const HydroRiver *hr = hydro_river(r);
+        uint8_t wt = (uint8_t)Clamp(hr->weight * 255.0f, 1.0f, 255.0f);
+        for (int k = 0; k + 1 < hr->count; k++) {
+            Vector2 a = hr->ll[k], b = hr->ll[k + 1];
+            float d = fmaxf(fabsf(b.y - a.y), fabsf(b.x - a.x) * cosf(a.y * DEG2RAD));
+            int n = (int)ceilf(d / stepDeg);
+            for (int i = 0; i <= n; i++) {
+                float t = n ? (float)i / n : 0.0f;
+                Vector3 dir = earth_latlon_to_unit(Lerp(a.y, b.y, t), Lerp(a.x, b.x, t));
+                int tile = world_tile_of_cell(w, geogrid_locate(w->grid, dir));
+                if (tile >= 0 && w->river[tile] < wt) w->river[tile] = wt;
+            }
+        }
+    }
+    int *queue = malloc(sizeof(int) * (size_t)w->tileCount);
+    int head = 0, tail = 0;
+
+    /* The river lines stop where the estuary begins (the Elbe at Hamburg,
+     * the Thames below London), often a few marsh tiles short of the sea on
+     * these hexes. Join each big river's ends to the nearest sea within
+     * ESTUARY_GAP tiles, so the lane reaches open water. */
+    enum { ESTUARY_GAP = 8 };
+    int *parent = malloc(sizeof(int) * (size_t)w->tileCount);
+    uint8_t *depth = malloc((size_t)w->tileCount);
+    for (int r = 0; r < hydro_river_count(); r++) {
+        const HydroRiver *hr = hydro_river(r);
+        uint8_t wt = (uint8_t)Clamp(hr->weight * 255.0f, 1.0f, 255.0f);
+        if (wt < 100 || hr->count < 2) continue;   /* 100 = RIVER_NAVIGABLE (vessel.h) */
+        for (int end = 0; end < 2; end++) {
+            Vector2 p = hr->ll[end ? hr->count - 1 : 0];
+            int start = world_tile_of_cell(w, geogrid_locate(w->grid, earth_latlon_to_unit(p.y, p.x)));
+            if (start < 0) continue;
+            head = tail = 0;
+            queue[tail++] = start;
+            parent[start] = -1;
+            depth[start] = 0;
+            int found = -1;
+            /* Visited marks live in parent: reset the touched tiles afterwards. */
+            while (head < tail && found < 0) {
+                int t = queue[head++];
+                Terrain tt = w->terrain[t];
+                if (tt == TERRAIN_SHALLOWS || tt == TERRAIN_SEA || tt == TERRAIN_DEEP_SEA) { found = t; break; }
+                if (depth[t] >= ESTUARY_GAP) continue;
+                const Tile *tl = &w->tiles[t];
+                for (int k = 0; k < tl->cornerCount; k++) {
+                    int nb = tl->neighbors[k];
+                    bool seen = false;
+                    for (int q = 0; q < tail && !seen; q++) seen = queue[q] == nb;
+                    if (seen) continue;
+                    parent[nb] = t;
+                    depth[nb] = (uint8_t)(depth[t] + 1);
+                    queue[tail++] = nb;
+                }
+            }
+            for (int t = found >= 0 ? parent[found] : -1; t >= 0; t = parent[t])
+                if (w->river[t] < wt) w->river[t] = wt;
+        }
+    }
+    free(parent);
+    free(depth);
+
+    /* Estuaries: breadth-first from sea water up the navigable rivers. */
+    w->estuary = malloc((size_t)w->tileCount);
+    head = tail = 0;
+    for (int t = 0; t < w->tileCount; t++) {
+        Terrain tt = w->terrain[t];
+        bool sea = tt == TERRAIN_SHALLOWS || tt == TERRAIN_SEA || tt == TERRAIN_DEEP_SEA;
+        w->estuary[t] = sea ? 0 : 255;
+        if (sea) queue[tail++] = t;
+    }
+    while (head < tail) {
+        int t = queue[head++];
+        if (w->estuary[t] >= 254) continue;
+        const Tile *tl = &w->tiles[t];
+        for (int k = 0; k < tl->cornerCount; k++) {
+            int nb = tl->neighbors[k];
+            if (w->estuary[nb] != 255 || w->river[nb] < 100) continue;   /* 100 = RIVER_NAVIGABLE (vessel.h) */
+            w->estuary[nb] = (uint8_t)(w->estuary[t] + 1);
+            queue[tail++] = nb;
+        }
+    }
+    free(queue);
+}
+
 bool world_build_regional(World *w, const WorldDef *def, float radius, uint32_t seed)
 {
     if (!def->level) return false;
@@ -531,6 +624,7 @@ bool world_build_regional(World *w, const WorldDef *def, float radius, uint32_t 
     w->name = def->name;
     if (!world_add_region_tiles(w, def->box[0], def->box[1], def->box[2], def->box[3])) return false;
     world_populate(w, def, seed);
+    mark_rivers(w);
     return true;
 }
 
@@ -539,7 +633,7 @@ void world_free(World *w)
     free(w->cellKeys); free(w->cellTile);
     free(w->grid);
     free(w->tiles); free(w->terrain); free(w->lat); free(w->lon);
-    free(w->elevation); free(w->precip); free(w->realm); free(w->city);
+    free(w->elevation); free(w->precip); free(w->realm); free(w->city); free(w->river); free(w->estuary);
     free(w->coast); free(w->borders); free(w->npcs);
     memset(w, 0, sizeof(*w));
 }

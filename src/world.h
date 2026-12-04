@@ -61,6 +61,7 @@ typedef struct City {
     float lat, lon;         /* degrees */
     int realm;              /* index into World.realms */
     bool capital;
+    uint8_t yard;           /* shipyard: YARD_COG | YARD_BARGE bits (0 = none) */
     int tile;               /* tile the city sits on */
     int firstNpc, npcCount; /* range in World.npcs */
     int marketDay;          /* weekday of the weekly market, 0 = Monday */
@@ -80,7 +81,8 @@ typedef struct RealmDef {
     int look;               /* portrait style: an index into looks.c's tables (Earth's realm order) */
 } RealmDef;
 
-typedef struct CityDef { const char *name; float lat, lon; int realm; bool capital; } CityDef;
+enum { YARD_COG = 1, YARD_BARGE = 2 };   /* bits: which vessels a town's shipyard builds */
+typedef struct CityDef { const char *name; float lat, lon; int realm; bool capital; uint8_t yard; } CityDef;
 typedef struct BanDef { int realm, good; } BanDef;      /* a good a realm forbids */
 
 typedef struct WorldDef {
@@ -131,6 +133,10 @@ typedef struct World {
     float *precip;          /* mm/yr, < 0 unknown */
     int8_t *realm;          /* -1 = unclaimed */
     int16_t *city;          /* -1 = none */
+    uint8_t *river;         /* navigable river through the tile: 0 none, else 255 x weight
+                             * (regional worlds with river data; NULL otherwise) */
+    uint8_t *estuary;       /* river tiles: steps up the river from the sea (0 = sea water,
+                             * 255 = farther or not a river); for sea ships on estuaries */
 
     Realm realms[WORLD_MAX_REALMS];
     int realmCount;

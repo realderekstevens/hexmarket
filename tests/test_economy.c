@@ -11,6 +11,8 @@
 #include "earth.h"
 #include "dialogue.h"
 #include "looks.h"
+#include "vessel.h"
+#include "hydro.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -619,7 +621,7 @@ int main(int argc, char **argv)
          * that without building the world. */
         CHECK(save_write(path, &w, &p), "v4 save writes");
         SaveInfo info;
-        CHECK(save_info(path, &info) && info.version == 4 && info.world == WORLD_ID_EARTH && info.day == 42 &&
+        CHECK(save_info(path, &info) && info.version == SAVE_VERSION && info.world == WORLD_ID_EARTH && info.day == 42 &&
               info.purse == inv_purse(&p.inv) && !strcmp(info.place, "Venice"), "v4 save info: Earth, day 42 in Venice");
 
         /* A version 3 save still loads, as Earth, with no place recorded. */
@@ -697,6 +699,9 @@ int main(int argc, char **argv)
     /* The Hanse world: realms, towns and traders on the regional tiles. */
     {
         static World hw;
+        /* The app loads the river data before building the Hanse; so does
+         * this (after Earth's checks, which run without it). */
+        CHECK(hydro_load(ASSETS_DIR "/earth/hydro.bin"), "river data loads");
         CHECK(world_build_regional(&hw, &WORLD_HANSE_1400, 1.0f, 1300u), "Hanse world builds");
         CHECK(hw.realmCount == 7 && hw.cityCount == 27, "7 realms (%d), 27 towns (%d)", hw.realmCount, hw.cityCount);
         int capitals = 0;
@@ -747,6 +752,131 @@ int main(int argc, char **argv)
         }
         if (argc > 2 && !strcmp(argv[1], "--hanse"))
             for (int c = 0; c < hw.cityCount; c++) if (!strcmp(hw.cities[c].name, argv[2])) dump_city(&hw, c);
+
+        /* Ships you own: river lanes, where each vessel sails, holds, wages,
+         * buying and selling, and saving a fleet. */
+        {
+            int city[32];
+            const char *want[] = { "Lübeck", "Hamburg", "Danzig", "Visby", "Bergen", "Bruges", "London", "Magdeburg", "Thorn",
+                                   "Cologne", "Novgorod", "Lüneburg", "Dortmund", "Riga", "Stockholm", "Reval" };
+            enum { LUB, HAM, DAN, VIS, BER, BRU, LON, MAG, THO, COL, NOV, LUN, DOR, RIG, STO, REV, NWANT };
+            for (int k = 0; k < NWANT; k++) {
+                city[k] = -1;
+                for (int c = 0; c < hw.cityCount; c++) if (!strcmp(hw.cities[c].name, want[k])) city[k] = c;
+                CHECK(city[k] >= 0, "%s found", want[k]);
+            }
+            int riverTiles = 0;
+            for (int t = 0; hw.river && t < hw.tileCount; t++) riverTiles += hw.river[t] >= RIVER_NAVIGABLE;
+            CHECK(hw.river && riverTiles > 300, "river lanes marked (%d tiles)", riverTiles);
+
+            /* Which tiles each vessel can enter. */
+            int sea = -1, shallow = -1, lake = -1, riverLand = -1, dry = -1;
+            for (int t = 0; t < hw.tileCount; t++) {
+                Terrain tt = hw.terrain[t];
+                bool rv = hw.river[t] >= RIVER_NAVIGABLE;
+                if (tt == TERRAIN_SEA && sea < 0) sea = t;
+                if (tt == TERRAIN_SHALLOWS && shallow < 0) shallow = t;
+                if (tt == TERRAIN_LAKE && !rv && lake < 0) lake = t;
+                if (!terrain_is_water(tt) && tt != TERRAIN_LAKE && rv && riverLand < 0) riverLand = t;
+                if (!terrain_is_water(tt) && tt != TERRAIN_LAKE && !rv && hw.river[t] == 0 && dry < 0) dry = t;
+            }
+            CHECK(sea >= 0 && shallow >= 0 && lake >= 0 && riverLand >= 0 && dry >= 0, "sample tiles found");
+            CHECK(vessel_can_enter(&hw, VESSEL_COG, sea) && vessel_can_enter(&hw, VESSEL_COG, shallow) &&
+                  !vessel_can_enter(&hw, VESSEL_COG, lake) && !vessel_can_enter(&hw, VESSEL_COG, riverLand) &&
+                  !vessel_can_enter(&hw, VESSEL_COG, dry), "a cog sails sea and coast, not lakes, rivers or land");
+            CHECK(!vessel_can_enter(&hw, VESSEL_BARGE, sea) && vessel_can_enter(&hw, VESSEL_BARGE, shallow) &&
+                  vessel_can_enter(&hw, VESSEL_BARGE, lake) && vessel_can_enter(&hw, VESSEL_BARGE, riverLand) &&
+                  !vessel_can_enter(&hw, VESSEL_BARGE, dry), "a barge works rivers, lakes and shallows, not the open sea or land");
+            CHECK(vessel_port_ok(&hw, VESSEL_BARGE, city[MAG]) && vessel_port_ok(&hw, VESSEL_BARGE, city[THO]) &&
+                  vessel_port_ok(&hw, VESSEL_BARGE, city[COL]) && vessel_port_ok(&hw, VESSEL_BARGE, city[NOV]),
+                  "river towns are barge ports (Magdeburg, Thorn, Cologne, Novgorod)");
+            CHECK(vessel_port_ok(&hw, VESSEL_COG, city[HAM]) && vessel_port_ok(&hw, VESSEL_COG, city[LON]) &&
+                  vessel_port_ok(&hw, VESSEL_COG, city[LUB]) && vessel_port_ok(&hw, VESSEL_COG, city[BRU]),
+                  "cogs reach the estuary and harbour towns (Hamburg, London, Lübeck, Bruges)");
+            CHECK(!vessel_port_ok(&hw, VESSEL_COG, city[MAG]) && !vessel_port_ok(&hw, VESSEL_COG, city[DOR]),
+                  "inland towns are no ports for a cog");
+
+            /* Voyages that must work, and ones that mustn't. */
+            struct { int v, a, b; bool ok; } trips[] = {
+                { VESSEL_COG, LUB, VIS, true }, { VESSEL_COG, LUB, BER, true }, { VESSEL_COG, BRU, LON, true },
+                { VESSEL_COG, LUB, RIG, true }, { VESSEL_COG, DAN, STO, true }, { VESSEL_COG, LUB, LON, true },
+                { VESSEL_BARGE, HAM, MAG, true }, { VESSEL_BARGE, DAN, THO, true },
+                { VESSEL_COG, HAM, MAG, false }, { VESSEL_COG, DAN, THO, false },
+            };
+            for (int k = 0; k < (int)(sizeof trips / sizeof trips[0]); k++) {
+                Route r;
+                bool ok = vessel_find_route(&hw, (VesselType)trips[k].v, hw.cities[city[trips[k].a]].tile, hw.cities[city[trips[k].b]].tile, &r);
+                CHECK(ok == trips[k].ok, "%s %s-%s %s", VESSELS[trips[k].v].name, want[trips[k].a], want[trips[k].b],
+                      trips[k].ok ? "sails" : "has no way");
+                if (argc > 1 && !strcmp(argv[1], "--routes"))
+                    printf("  %s %s -> %s: %s %.1f days\n", VESSELS[trips[k].v].name, want[trips[k].a], want[trips[k].b],
+                           ok ? "" : "no route", ok ? r.days : 0.0f);
+                if (ok) route_free(&r);
+            }
+            Route byCog, byLand;
+            CHECK(vessel_find_route(&hw, VESSEL_COG, hw.cities[city[LUB]].tile, hw.cities[city[VIS]].tile, &byCog) &&
+                  travel_find_route(&hw, hw.cities[city[LUB]].tile, hw.cities[city[VIS]].tile, &byLand) &&
+                  byCog.days < byLand.days / 2, "a cog reaches Visby in under half the coastal boats' time (%.1f vs %.1f days)",
+                  byCog.days, byLand.days);
+            route_free(&byCog);
+            route_free(&byLand);
+
+            /* Buying. */
+            Player p = { .day = 1, .tile = hw.cities[city[LUB]].tile };
+            inv_set_purse(&p.inv, 2100);
+            CHECK(ship_can_buy(&hw, &p, city[HAM], VESSEL_COG) == BUY_NOT_HERE, "buy only where you are");
+            CHECK(ship_can_buy(&hw, &p, city[DOR], VESSEL_BARGE) == BUY_NO_YARD &&
+                  ship_can_buy(&hw, &p, city[LUN], VESSEL_COG) == BUY_NO_YARD, "only towns whose yards build that vessel");
+            int si = ship_buy(&hw, &p, city[LUB], VESSEL_COG);
+            CHECK(si == 0 && p.shipCount == 1 && inv_purse(&p.inv) == 100 && p.ships[0].tile == p.tile && p.ships[0].paidDay == 1,
+                  "a cog bought in Lübeck lies in its port (purse %d)", inv_purse(&p.inv));
+            CHECK(ship_can_buy(&hw, &p, city[LUB], VESSEL_BARGE) == BUY_NO_COIN, "not enough coin for a barge now");
+            Ship *s = &p.ships[0];
+
+            /* The hold. */
+            CHECK(ship_can_load(s, GOOD_BEER, 100) && !ship_can_load(s, GOOD_BEER, 101), "a cog holds 100 barrels of beer, not 101");
+            CHECK(!ship_can_load(s, GOOD_PACKHORSE, 1), "no horses in the hold");
+            s->hold.count[GOOD_BEER] = 60;
+            CHECK(fabsf(ship_hold_space(s) - 480.0f) < 0.01f && !ship_can_load(s, GOOD_BEER, 41), "hold space after loading 60 beer");
+
+            /* Wages: 8 d a day; paid for the whole days the purse covers. */
+            p.day = 11;
+            CHECK(ship_wages_owed(s, p.day) == 80, "ten days owed 80 d");
+            CHECK(ship_pay_wages(&p.inv, s, p.day) == 80 && inv_purse(&p.inv) == 20 && s->paidDay == 11 && ship_wages_owed(s, 11) == 0,
+                  "wages paid");
+            p.day = 20;
+            CHECK(ship_pay_wages(&p.inv, s, p.day) == 16 && inv_purse(&p.inv) == 4 && s->paidDay == 13 && ship_wages_owed(s, 20) == 56,
+                  "a short purse pays two days and owes the rest");
+
+            /* Selling: the crew must be paid and the hold empty. */
+            CHECK(ship_sell(&p, 0) == -1, "a ship with wages owed can't be sold");
+            inv_set_purse(&p.inv, 1000);
+            ship_pay_wages(&p.inv, s, p.day);
+            CHECK(ship_sell(&p, 0) == -1, "nor with goods in the hold");
+            s->hold.count[GOOD_BEER] = 0;
+
+            /* A fleet survives a save; a version 4 save loads with no ships. */
+            const char *path = "test_save_fleet.dat";
+            Player before = p;
+            CHECK(save_write(path, &hw, &p), "fleet saves");
+            Player back = { 0 };
+            CHECK(save_read(path, &hw, &back) && back.shipCount == 1 && back.ships[0].type == VESSEL_COG &&
+                  back.ships[0].tile == before.ships[0].tile && back.ships[0].paidDay == 20 &&
+                  !strcmp(ship_name(&back.ships[0]), ship_name(&before.ships[0])), "fleet restored");
+            CHECK(save_write_version(path, &hw, &p, 4), "v4 save writes");
+            CHECK(save_read(path, &hw, &back) && back.shipCount == 0 && back.day == 20, "v4 save loads with no ships");
+            remove(path);
+
+            int got = ship_sell(&p, 0);
+            CHECK(got == 1200 && p.shipCount == 0 && inv_purse(&p.inv) == 1000 - 56 + 1200, "the yard pays 60%% of the price (%d)", got);
+
+            /* Up to four ships, each with a name of its own. */
+            inv_set_purse(&p.inv, 5000);
+            for (int k = 0; k < 4; k++) CHECK(ship_buy(&hw, &p, city[LUB], VESSEL_BARGE) == k, "barge %d bought", k + 1);
+            CHECK(ship_can_buy(&hw, &p, city[LUB], VESSEL_BARGE) == BUY_FLEET_FULL, "a fifth ship is too many");
+            for (int a = 0; a < 4; a++)
+                for (int b = 0; b < a; b++) CHECK(p.ships[a].name != p.ships[b].name, "ships %d and %d share a name", a, b);
+        }
 
         /* Save and load in the Hanse world; a Hanse save never loads into
          * Earth, nor an Earth save into the Hanse. */

@@ -1,5 +1,6 @@
 /* save.c - versioned binary save files. */
 #include "save.h"
+#include "vessel.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -142,6 +143,16 @@ bool save_write_version(const char *path, const World *w, const Player *p, int v
         ok = fwrite(&x, sizeof x, 1, f) == 1;
     }
     ok = ok && fwrite(&sp, sizeof sp, 1, f) == 1;
+    if (ok && version >= 5) {   /* ships: count, then type, name, port, wages paid to, and the hold */
+        int32_t count = p->shipCount;
+        ok = fwrite(&count, sizeof count, 1, f) == 1;
+        for (int i = 0; ok && i < p->shipCount; i++) {
+            const Ship *s = &p->ships[i];
+            int32_t rec[4 + GOOD_COUNT] = { s->type, s->name, s->tile, s->paidDay };
+            for (int g = 0; g < GOOD_COUNT; g++) rec[4 + g] = s->hold.count[g];
+            ok = fwrite(rec, sizeof rec, 1, f) == 1;
+        }
+    }
     for (int i = 0; ok && i < w->npcCount; i++) {
         const Npc *n = &w->npcs[i];
         if (version == 2) {
@@ -260,6 +271,21 @@ bool save_read(const char *path, World *w, Player *p)
     SavedPlayer sp;
     SavedNpc *sn = calloc(w->npcCount ? w->npcCount : 1, sizeof(SavedNpc));
     bool ok = read_player(f, goods, &sp) && valid_player(w, &sp);
+    Ship ships[MAX_SHIPS];
+    int32_t shipCount = 0;
+    if (ok && version >= 5) {
+        ok = fread(&shipCount, sizeof shipCount, 1, f) == 1 && shipCount >= 0 && shipCount <= MAX_SHIPS;
+        for (int i = 0; ok && i < shipCount; i++) {
+            int32_t fields[4];
+            ok = read_record(f, fields, 4, ships[i].hold.count, goods) && fields[0] >= 0 && fields[0] < VESSEL_COUNT &&
+                 fields[2] >= 0 && fields[2] < w->tileCount;
+            ships[i].type = fields[0];
+            ships[i].name = fields[1];
+            ships[i].tile = fields[2];
+            ships[i].paidDay = fields[3];
+            for (int g = 0; ok && g < GOOD_COUNT; g++) ok = ships[i].hold.count[g] >= 0;
+        }
+    }
     for (int i = 0; ok && i < w->npcCount; i++) {
         int32_t fields[4] = { 0, 0, 0, -1 };   /* v2 has no mood yet: everyone starts neutral */
         ok = read_record(f, fields, version == 2 ? 2 : 4, sn[i].count, goods);
@@ -273,6 +299,8 @@ bool save_read(const char *path, World *w, Player *p)
         p->day = sp.day;
         p->tile = sp.tile;
         for (int g = 0; g < GOOD_COUNT; g++) p->inv.count[g] = sp.count[g];
+        p->shipCount = shipCount;
+        for (int i = 0; i < shipCount; i++) p->ships[i] = ships[i];
         for (int i = 0; i < w->npcCount; i++) {
             w->npcs[i].reputation = sn[i].reputation;
             w->npcs[i].stockDay = sn[i].stockDay;

@@ -1,5 +1,6 @@
 /* main.c - Hexmarket entry point: window, main loop, frame order. */
 #include "app.h"
+#include "vessel.h"
 #include "dialogue.h"
 #include "looks.h"
 #include "ui.h"
@@ -94,6 +95,43 @@ void app_start_journey(App *app)
     else app_log(app, "The caravan sets out into the %s, about %.0f days away.", TextToLower(terrain_name(app->world.terrain[dest])), j->trip.days);
 }
 
+/* Ships in the port where the caravan is get their crews paid (as far as
+ * the purse goes). Ships elsewhere wait until you come by. */
+static void settle_wages(App *app)
+{
+    Player *p = &app->player;
+    for (int i = 0; i < p->shipCount; i++) {
+        Ship *s = &p->ships[i];
+        if (s->tile != p->tile) continue;
+        int paid = ship_pay_wages(&p->inv, s, p->day);
+        int owed = ship_wages_owed(s, p->day);
+        if (paid) app_log(app, "Paid the crew of the %s %s %d d in wages.", TextToLower(VESSELS[s->type].name), ship_name(s), paid);
+        if (owed) app_log(app, "The crew of the %s is still owed %d d.", ship_name(s), owed);
+    }
+}
+
+void app_buy_ship(App *app, int city, int type)
+{
+    ShipBuy why = ship_can_buy(&app->world, &app->player, city, (VesselType)type);
+    int i = ship_buy(&app->world, &app->player, city, (VesselType)type);
+    if (i < 0) { app_log(app, "%s.", ship_buy_text(why)); return; }
+    const Ship *s = &app->player.ships[i];
+    app_log(app, "You bought the %s %s for %d d. She lies in %s; her crew costs %d d a day.", TextToLower(VESSELS[type].name), ship_name(s),
+            VESSELS[type].price, app->world.cities[city].name, VESSELS[type].wage);
+    app_save(app);
+}
+
+void app_sell_ship(App *app, int index)
+{
+    if (index < 0 || index >= app->player.shipCount) return;
+    char name[64];
+    snprintf(name, sizeof name, "%s %s", TextToLower(VESSELS[app->player.ships[index].type].name), ship_name(&app->player.ships[index]));
+    int got = ship_sell(&app->player, index);
+    if (got < 0) { app_log(app, "The yard won't take the %s until her crew is paid and her hold is empty.", name); return; }
+    app_log(app, "You sold the %s to the yard for %d d.", name, got);
+    app_save(app);
+}
+
 void app_rest_day(App *app)
 {
     if (app->journey.active) return;
@@ -109,6 +147,7 @@ void app_rest_day(App *app)
         app_log(app, "You rest a day (%d d). It's market day in %s!", cost, app->world.cities[city].name);
     else
         app_log(app, "You rest a day (%d d). It is now %s, day %d.", cost, weekday_name(world_weekday(app->player.day)), app->player.day);
+    settle_wages(app);
     app_save(app);
 }
 
@@ -153,6 +192,7 @@ static void update_journey(App *app, float dt)
             route_free(&j->trip);
             globe_select_tile(&app->globe, &app->world, app->player.tile);
             j->planTarget = -1;
+            settle_wages(app);
             app_save(app);
         } else {
             cost = travel_step_days(w, w->terrain[j->trip.tiles[j->index + 1]]);
@@ -494,6 +534,15 @@ int main(void)
     app_refresh_save_summary(&app);
     if (getenv("HEXMARKET_NEWGAME")) app.screen = SCREEN_NEWGAME;
     if (!getenv("HEXMARKET_MAP") && (getenv("HEXMARKET_LOOK") || getenv("HEXMARKET_MARKET") || getenv("HEXMARKET_TRAVEL"))) app_new_game(&app);
+    /* HEXMARKET_BUY=cb buys a cog (c) and/or barge (b) where the caravan is,
+     * with the coin to pay for them (testing). */
+    if (getenv("HEXMARKET_BUY") && app.screen == SCREEN_GAME && app_player_city(&app) >= 0)
+        for (const char *c = getenv("HEXMARKET_BUY"); *c; c++) {
+            int v = *c == 'c' ? VESSEL_COG : (*c == 'b' ? VESSEL_BARGE : -1);
+            if (v < 0) continue;
+            inv_set_purse(&app.player.inv, inv_purse(&app.player.inv) + VESSELS[v].price);
+            app_buy_ship(&app, app_player_city(&app), v);
+        }
     /* HEXMARKET_GIVE=<good index>:<count> adds goods to your pack (testing). */
     if (getenv("HEXMARKET_GIVE") && app.screen == SCREEN_GAME) {
         int g = -1, cnt = 0;
@@ -664,6 +713,11 @@ int main(void)
             globe_draw_route(&app.globe, &app.world, app.journey.plan.tiles, app.journey.plan.count, 0,
                              app.world.tiles[app.player.tile].center, app.uiScale, NORD6);
         globe_draw_labels(&app.globe, &app.world, app.fontMedium, app.fontBold, app.uiScale);
+        for (int i = 0; i < app.player.shipCount; i++) {
+            int slot = 0;
+            for (int k = 0; k < i; k++) slot += app.player.ships[k].tile == app.player.ships[i].tile;
+            globe_draw_ship(&app.globe, &app.world, app.player.ships[i].tile, slot, app.player.ships[i].type == VESSEL_COG, app.uiScale);
+        }
         globe_draw_caravan(&app.globe, &app.world, app_caravan_position(&app), app.uiScale);
         }
         if (app.screen == SCREEN_GAME && app.world.grid) globe_draw_rivers(&app.globe, &app.world, app.uiScale);

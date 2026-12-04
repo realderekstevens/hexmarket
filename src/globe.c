@@ -905,6 +905,37 @@ void globe_draw_caravan(Globe *g, const World *w, Vector3 pos, float s)
     DrawTriangle(left, bottom, right, (Color){ 208, 135, 112, al });
 }
 
+void globe_draw_ship(Globe *g, const World *w, int tile, int slot, bool cog, float s)
+{
+    Vector2 sp; float a;
+    if (!project_facing(g, w->tiles[tile].center, &sp, &a)) return;
+    unsigned char al = (unsigned char)(255 * a);
+    s *= 1.4f;
+    /* Below and to the left of the town's dot, one beside the other. */
+    sp.x += (-22.0f - 22.0f * slot) * s;
+    sp.y += 16.0f * s;
+    float hw = (cog ? 9.0f : 8.0f) * s, hh = (cog ? 5.0f : 3.5f) * s, rim = 2.0f * s;
+    Color dark = { 46, 52, 64, al }, hull = { 163, 120, 84, al }, sail = { 236, 239, 244, al };
+    /* Hull: a trapezoid, rim first. */
+    Vector2 tl = { sp.x - hw - rim, sp.y - rim }, tr = { sp.x + hw + rim, sp.y - rim };
+    Vector2 bl = { sp.x - hw * 0.6f - rim, sp.y + hh + rim }, br = { sp.x + hw * 0.6f + rim, sp.y + hh + rim };
+    DrawTriangle(tl, bl, br, dark);
+    DrawTriangle(tl, br, tr, dark);
+    tl = (Vector2){ sp.x - hw, sp.y }; tr = (Vector2){ sp.x + hw, sp.y };
+    bl = (Vector2){ sp.x - hw * 0.6f, sp.y + hh }; br = (Vector2){ sp.x + hw * 0.6f, sp.y + hh };
+    DrawTriangle(tl, bl, br, hull);
+    DrawTriangle(tl, br, tr, hull);
+    if (cog) {   /* one square sail */
+        Rectangle r = { sp.x - hw * 0.6f, sp.y - 13.0f * s, hw * 1.2f, 10.0f * s };
+        DrawRectangleRec((Rectangle){ r.x - rim, r.y - rim, r.width + 2 * rim, r.height + 2 * rim }, dark);
+        DrawRectangleRec(r, sail);
+    } else {     /* a barge: a short mast and a small sail */
+        Vector2 top = { sp.x, sp.y - 10.0f * s }, l = { sp.x - hw * 0.7f, sp.y - 1.5f * s }, rr = { sp.x + 1.0f * s, sp.y - 1.5f * s };
+        DrawTriangle((Vector2){ top.x, top.y - rim * 1.5f }, (Vector2){ l.x - rim * 1.5f, l.y + rim * 0.5f }, (Vector2){ rr.x + rim, rr.y + rim * 0.5f }, dark);
+        DrawTriangle(top, l, rr, sail);
+    }
+}
+
 void globe_select_tile(Globe *g, const World *w, int tile)
 {
     g->selectedTile = tile;

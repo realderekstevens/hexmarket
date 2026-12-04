@@ -113,6 +113,20 @@ Milestone 1 in progress. Working now:
   from Lübeck), London and Bergen. Choose it under New game to play it; on
   this map a click picks the stored tile, so markets and travel work as on
   Earth. `HEXMARKET_MAP=6` still opens it in explore mode.
+- **Ships you own** (the Hanse, `src/vessel.c`): a cog (2,000 d, hold 1,200,
+  crew 8 d a day; sea, coast and estuaries) or a river barge (400 d, hold 240,
+  crew 2 d a day; rivers, lakes and coastal shallows), bought at the shipyard
+  of a town that builds them (cogs at the sea ports, barges on the rivers) and
+  sold back for 60%. Up to four ships, each with a name of the period
+  (Marienknecht, Sankt Jürgen...). They wait in port, drawn beside the town,
+  and their crews are paid whenever your caravan is there; wages owed build
+  up while you're away. Rivers are travel lanes: every tile a big river
+  passes through, from the river data, with each river joined to the sea
+  where the data stops short at the estuary. A cog sails up to 5 tiles up a
+  river (Hamburg, Bremen, Stettin, London) and covers the last 2 tiles to a
+  harbour (Lübeck up the Trave, Bruges behind the Zwin). By cog, Lübeck to
+  Visby is 2.8 days (10 by coastal boat), Lübeck to London 6.5; by barge,
+  Hamburg to Magdeburg 1.5. Sailing them comes next.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth
@@ -153,7 +167,7 @@ view, saves a screenshot and exits. Use tile `-2` to select the tile under
 lat,lon. Add `HEXMARKET_MARKET=1` to open the local market (and
 `HEXMARKET_HAGGLE=1` to offer 85% of the price in coins; `HEXMARKET_MOUSE=x,y` holds the mouse there for hover states; `HEXMARKET_BALANCE=1` or `short` puts coins in the sample deal; `HEXMARKET_DRAG=spot,good` holds a tile as if dragged; `HEXMARKET_TALK=0..3` asks who/needs/advice/goodbye, with `HEXMARKET_REP=n` for reputation; `HEXMARKET_TRADER=i` picks a trader, `HEXMARKET_REACT=0..7` holds an expression), `HEXMARKET_TRAVEL=1` to set out for the
 selected tile, `HEXMARKET_START=<city>` to begin elsewhere, `HEXMARKET_WORLD=6` to play the
-Hanse instead of Earth, `HEXMARKET_NEWGAME=1` for the world picker, or
+Hanse instead of Earth, `HEXMARKET_BUY=cb` to buy a cog and a barge there, `HEXMARKET_NEWGAME=1` for the world picker, or
 `HEXMARKET_GIVE=<good index>:<count>` to add goods, `HEXMARKET_ROUTE=lat,lon,lat,lon` to draw a route on the Hanse map, or `HEXMARKET_LEVEL=7` for the trading map's level, `HEXMARKET_OPTIONS=1` for the
 Options screen, `HEXMARKET_MAPS=1` for the map menu, `HEXMARKET_MAP=1..3` to explore
 the level 10 map (`HEXMARKET_FRAMES=n` sets the screenshot frame and logs FPS). Screenshot runs only write a
@@ -172,7 +186,8 @@ save if `HEXMARKET_SAVE` points somewhere.
 | `src/npc.c` | Professions, NPC generation, preferences, stock, prices |
 | `src/trade.c` | Deal quotes and settlement |
 | `src/travel.c` | Terrain travel costs, provisions and A* routes |
-| `src/save.c` | Versioned save files |
+| `src/save.c` | Versioned save files (v5: the world, the town, your ships) |
+| `src/vessel.c` | Cogs and barges: where they sail, voyages, holds, wages, buying and selling |
 | `src/haggle.c` | Offers and counter-offers |
 | `src/dialogue.c` | What traders say: who they are, their needs, advice |
 | `src/looks.c` | Portrait part choices and trader mood |

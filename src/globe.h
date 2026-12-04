@@ -96,6 +96,8 @@ void globe_draw_caravan(Globe *g, const World *w, Vector3 pos, float uiScale);
 /* Select a stored tile from code (also sets the grid cell on grid maps). */
 void globe_select_tile(Globe *g, const World *w, int tile);
 void globe_follow(Globe *g, Vector3 dir, float dt);
+/* A ship you own, lying in port at tile (slot: its place in a row of ships). */
+void globe_draw_ship(Globe *g, const World *w, int tile, int slot, bool cog, float uiScale);
 
 /* Point the camera at a lat/lon (degrees). */
 void globe_look_at(Globe *g, float lat, float lon);
