@@ -181,6 +181,13 @@ bool save_write_version(const char *path, const World *w, const Player *p, int v
         for (int i = 0; i < WORLD_MAX_MINES; i++) shut[i] = w->mineShut[i];
         ok = fwrite(shut, sizeof shut, 1, f) == 1;
     }
+    if (ok && version >= 9) {   /* road repair: the count of road tiles, then theirs in tile order */
+        int32_t n = 0;
+        for (int t = 0; w->road && t < w->tileCount; t++) n += w->road[t] != 0;
+        ok = fwrite(&n, sizeof n, 1, f) == 1;
+        for (int t = 0; ok && w->road && t < w->tileCount; t++)
+            if (w->road[t]) ok = fwrite(&w->roadCond[t], sizeof(float), 1, f) == 1;
+    }
     ok = (fclose(f) == 0) && ok;
     if (!ok) { remove(tmp); return false; }
 #ifdef _WIN32
@@ -328,10 +335,20 @@ bool save_read(const char *path, World *w, Player *p)
     }
     uint8_t shut[WORLD_MAX_MINES] = { 0 };
     if (ok && version >= 8) ok = fread(shut, sizeof shut, 1, f) == 1;
+    int32_t roadTiles = 0;
+    for (int t = 0; w->road && t < w->tileCount; t++) roadTiles += w->road[t] != 0;
+    float *cond = calloc((size_t)(roadTiles ? roadTiles : 1), sizeof(float));
+    for (int i = 0; i < roadTiles; i++) cond[i] = 1.0f;
+    if (ok && version >= 9) {
+        int32_t n = 0;
+        ok = fread(&n, sizeof n, 1, f) == 1 && n == roadTiles;
+        for (int i = 0; ok && i < n; i++) ok = fread(&cond[i], sizeof(float), 1, f) == 1 && isfinite(cond[i]) && cond[i] >= 0 && cond[i] <= 1;
+    }
     fclose(f);
     if (ok) {
         for (int r = 0; r < w->realmCount; r++) w->realms[r].minted = minted[r];
         for (int i = 0; i < WORLD_MAX_MINES; i++) w->mineShut[i] = shut[i] != 0;
+        for (int t = 0, i = 0; w->road && t < w->tileCount; t++) if (w->road[t]) w->roadCond[t] = cond[i++];
         p->day = sp.day;
         p->tile = sp.tile;
         for (int g = 0; g < GOOD_COUNT; g++) p->inv.count[g] = sp.count[g];
@@ -348,6 +365,7 @@ bool save_read(const char *path, World *w, Player *p)
         w->supplyDay = supplyHdr[0];
     }
     free(surplus);
+    free(cond);
     free(sn);
     return ok;
 }

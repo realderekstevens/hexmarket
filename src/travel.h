@@ -20,7 +20,7 @@ float travel_tile_days(Terrain t);  /* days per level-5 tile; < 0 = impassable *
 float travel_step_days(const World *w, Terrain t);
 /* Provisions for a journey of `days` at `perDay` pennies a day. */
 int   travel_provisions(float days, int perDay);
-/* "half a day", "a day", "about 3 days" (static text). */
+/* "half a day", "a day", "3.4 days" (static text). */
 const char *travel_days_text(float days);
 bool  travel_find_route(const World *w, int from, int to, Route *out);
 
@@ -34,6 +34,13 @@ enum { TRAVEL_NO_ROADS = 1, TRAVEL_LAND_ONLY = 2 };
 bool  travel_find_route_ex(const World *w, int from, int to, int flags, Route *out);
 /* Lay the world's roads (WorldDef.roads) over the land. */
 void  travel_build_roads(World *w);
+/* Tolls for a route: each realm's toll for the road tiles in its lands
+ * (per 10 tiles, rounded up). */
+int   travel_route_tolls(const World *w, const Route *r);
+/* A day of upkeep: each road tile drifts toward its realm's road care. */
+#define TRAVEL_ROAD_DRIFT_DAYS 240.0f
+void  travel_roads_day(World *w);
+void  travel_roads_reset(World *w);   /* every road sound again */
 void  route_free(Route *r);
 
 #endif

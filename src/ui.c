@@ -553,7 +553,14 @@ static void side_panel(App *app)
                 const char *rn = NULL;
                 for (int ri = 0; ri < w->roadPathCount && !rn; ri++)
                     for (int k = 0; k < w->roadPaths[ri].count; k++) if (w->roadPaths[ri].tiles[k] == t) { rn = w->def->roads[w->roadPaths[ri].road].name; break; }
-                if (rn) info_row("Road", ui_fmt("%s, twice as quick", rn), (Color){ 222, 190, 140, 255 }, true);
+                if (rn) {
+                    float cond = w->roadCond ? w->roadCond[t] : 1.0f;
+                    const char *state = cond > 0.85f ? "sound" : cond > 0.6f ? "worn" : cond > 0.35f ? "rutted" : "ruined";
+                    info_row("Road", ui_fmt("%s, %s", rn, state), (Color){ 222, 190, 140, 255 }, true);
+                    int r = w->realm[t];
+                    if (r >= 0 && w->def && r < w->def->realmCount)
+                        info_row("Toll", ui_fmt("%d d per 10 tiles (%s)", w->def->realms[r].toll, w->realms[r].name), BLANK, false);
+                }
             }
             info_row("Latitude", fmt_lat(w->lat[t]), BLANK, false);
             info_row("Longitude", fmt_lon(w->lon[t]), BLANK, false);
@@ -645,6 +652,9 @@ static void side_panel(App *app)
                 int cost = travel_provisions(j->plan.days, perDay);
                 bool afford = inv_purse(&app->player.inv) >= cost;
                 info_row("Provisions", ui_fmt("%d d (%d d/day)", cost, perDay), BLANK, false);
+                int tolls = travel_route_tolls(w, &j->plan);
+                if (tolls > 0) info_row("Road tolls", ui_fmt("%d d", tolls), (Color){ 222, 190, 140, 255 }, true);
+                cost += tolls;
                 Customs cu = app_customs(app, t, -1);
                 char cuText[200];
                 int from = app_player_city(app) >= 0 ? w->cities[app_player_city(app)].realm : -1;

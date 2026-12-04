@@ -3,6 +3,7 @@
 #include "world.h"
 #include "trade.h"
 #include "mint.h"
+#include "travel.h"
 
 #include <math.h>
 #include <string.h>
@@ -65,6 +66,7 @@ void supply_settle(World *w, int day)
                 if (fabsf(*s) < 0.05f) *s = 0.0f;
             }
         mint_day(w);
+        travel_roads_day(w);
     }
     w->supplyDay = day;
 }

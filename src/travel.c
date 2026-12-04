@@ -30,8 +30,8 @@ const char *travel_days_text(float days)
 {
     static char buf[32];
     if (days < 0.75f) return "half a day";
-    if (days < 1.5f) return "a day";
-    snprintf(buf, sizeof buf, "about %.0f days", days);
+    if (days < 1.25f) return "a day";
+    snprintf(buf, sizeof buf, days < 10 ? "%.1f days" : "%.0f days", days);
     return buf;
 }
 
@@ -84,7 +84,10 @@ static HeapItem heap_pop(Heap *h)
 float travel_tile_step(const World *w, int tile)
 {
     float d = travel_step_days(w, w->terrain[tile]);
-    if (d > 0 && w->road && w->road[tile] && !terrain_is_water(w->terrain[tile])) d *= TRAVEL_ROAD_FACTOR;
+    if (d > 0 && w->road && w->road[tile] && !terrain_is_water(w->terrain[tile])) {
+        float cond = w->roadCond ? w->roadCond[tile] : 1.0f;     /* a ruined road is no help */
+        d *= 1.0f - (1.0f - TRAVEL_ROAD_FACTOR) * cond;
+    }
     return d;
 }
 
@@ -166,6 +169,8 @@ void travel_build_roads(World *w)
 {
     if (!w->def || !w->def->roadCount || !w->tileCount) return;
     w->road = calloc((size_t)w->tileCount, 1);
+    w->roadCond = malloc(sizeof(float) * (size_t)w->tileCount);
+    for (int t = 0; t < w->tileCount; t++) w->roadCond[t] = 1.0f;
     int cap = 0;
     for (int r = 0; r < w->def->roadCount; r++)
         for (int k = 0; k + 1 < 8 && w->def->roads[r].towns[k + 1]; k++) cap++;
@@ -184,4 +189,35 @@ void travel_build_roads(World *w)
             w->roadPaths[w->roadPathCount++] = (WorldRoad){ r, route.tiles, route.count };   /* keeps the tiles */
         }
     }
+}
+
+int travel_route_tolls(const World *w, const Route *r)
+{
+    if (!w->road || !w->def || r->count < 2) return 0;
+    int count[WORLD_MAX_REALMS] = { 0 };
+    for (int k = 1; k < r->count; k++) {
+        int t = r->tiles[k];
+        if (w->road[t] && w->realm[t] >= 0 && w->realm[t] < WORLD_MAX_REALMS) count[w->realm[t]]++;
+    }
+    int toll = 0;
+    for (int i = 0; i < w->realmCount && i < w->def->realmCount; i++)
+        if (count[i]) toll += (count[i] * w->def->realms[i].toll + 9) / 10;
+    return toll;
+}
+
+void travel_roads_day(World *w)
+{
+    if (!w->road || !w->roadCond || !w->def) return;
+    for (int t = 0; t < w->tileCount; t++) {
+        if (!w->road[t]) continue;
+        int r = w->realm[t];
+        float care = r >= 0 && r < w->def->realmCount ? w->def->realms[r].roadCare : 0.5f;
+        w->roadCond[t] += (care - w->roadCond[t]) / TRAVEL_ROAD_DRIFT_DAYS;
+    }
+}
+
+void travel_roads_reset(World *w)
+{
+    if (!w->roadCond) return;
+    for (int t = 0; t < w->tileCount; t++) w->roadCond[t] = 1.0f;
 }

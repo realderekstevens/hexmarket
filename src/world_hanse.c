@@ -16,35 +16,39 @@
 enum { H_WENDISH, H_EMPIRE, H_ORDER, H_KALMAR, H_NOVGOROD, H_ENGLAND, H_FLANDERS, H_COUNT };
 
 /* look: the portrait style (looks.c's tables, in Earth's realm order). */
+/* After each realm's portrait style: its road toll (d per 10 road tiles)
+ * and road care (the repair its roads drift to). The Wendish towns and the
+ * Order kept their roads; the Empire's Hellweg had a toll at every turn;
+ * Novgorod's road to Pskov was a track through forest and bog. */
 static const RealmDef REALMS[H_COUNT] = {
     [H_WENDISH] = { "Lübeck and the Wendish towns", { 214, 120, 104, 255 },
         { B(SPICE, 20), B(CLOTH, 15), B(FUR, 10) },
         { "Hinrik", "Gesche", "Johann", "Taleke", "Hermen", "Wobbeke", "Bertolt", "Grete", "Godeke", "Abelke", "Tidemann", "Mette" },
-        R_HRE },
+        R_HRE, 2, 1.0f },
     [H_EMPIRE] = { "Holy Roman Empire", { 235, 203, 139, 255 },
         { B(FOOD, 15), B(FUR, 20), END_BIAS },
         { "Gerhard", "Fygen", "Heinrich", "Bela", "Werner", "Druitgin", "Arnold", "Grietgin", "Konrad", "Lysbeth", "Everhard", "Katharina" },
-        R_HRE },
+        R_HRE, 4, 0.7f },
     [H_ORDER] = { "Teutonic Order", { 196, 200, 210, 255 },
         { B(CLOTH, 20), B(SPICE, 15), B(DRINK, 10) },
         { "Niclos", "Dorothea", "Hannus", "Barbara", "Mattis", "Gertrud", "Peter", "Margaretha", "Jorge", "Ursula", "Kunz", "Anna" },
-        R_HRE },
+        R_HRE, 2, 0.95f },
     [H_KALMAR] = { "Kalmar Union", { 110, 150, 196, 255 },
         { B(FOOD, 20), B(DRINK, 20), B(CLOTH, 15) },
         { "Erik", "Kristin", "Olav", "Ingeborg", "Niels", "Margrete", "Sven", "Cecilie", "Magnus", "Birgitta", "Peder", "Karin" },
-        R_ENGLAND },
+        R_ENGLAND, 2, 0.6f },
     [H_NOVGOROD] = { "Novgorod", { 163, 190, 140, 255 },
         { B(CLOTH, 25), B(METAL, 20), B(DRINK, 10) },
         { "Ivan", "Marfa", "Fyodor", "Anastasia", "Grigory", "Evfimia", "Onisifor", "Ulyana", "Yakov", "Fevronia", "Dmitry", "Agafya" },
-        R_HORDE },
+        R_HORDE, 3, 0.3f },
     [H_ENGLAND] = { "Kingdom of England", { 191, 97, 106, 255 },
         { B(FUR, 20), B(TIMBER, 15), B(SPICE, 15) },
         { "John", "Alice", "William", "Joan", "Thomas", "Agnes", "Richard", "Margery", "Robert", "Isabel", "Henry", "Matilda" },
-        R_ENGLAND },
+        R_ENGLAND, 2, 0.8f },
     [H_FLANDERS] = { "County of Flanders", { 180, 142, 173, 255 },
         { B(FOOD, 20), B(FUR, 15), B(TIMBER, 10) },
         { "Jan", "Margriete", "Pieter", "Kateline", "Gillis", "Lysbette", "Boudin", "Beatrijs", "Willem", "Aechte", "Jacob", "Marie" },
-        R_FRANCE },
+        R_FRANCE, 3, 0.9f },
 };
 
 /* The last fields: which vessels the town's shipyard builds (cogs at the

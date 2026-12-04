@@ -82,6 +82,8 @@ typedef struct RealmDef {
     struct { int tag, pct; } culture[3];   /* what the realm is short of (pays more for); tag -1 ends */
     const char *names[12];                 /* names its traders are given */
     int look;               /* portrait style: an index into looks.c's tables (Earth's realm order) */
+    int toll;               /* d per 10 road tiles in its lands */
+    float roadCare;         /* the repair its roads drift to, 0..1 (1 = kept sound) */
 } RealmDef;
 
 enum { YARD_COG = 1, YARD_BARGE = 2 };   /* bits: which vessels a town's shipyard builds */
@@ -173,6 +175,7 @@ typedef struct World {
                              * 255 = farther or not a river); for sea ships on estuaries */
 
     uint8_t *road;          /* 1 on a road tile (NULL: no roads in this world) */
+    float *roadCond;        /* road tiles' repair, 0..1 (1 = sound): how much quicker they are */
     /* Each stretch of road between two towns, as tiles, for drawing. */
     struct WorldRoad *roadPaths; int roadPathCount;
 

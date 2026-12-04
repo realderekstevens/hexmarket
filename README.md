@@ -205,6 +205,16 @@ Milestone 1 in progress. Working now:
   Lüneburg takes half a day by the Old Salt Road instead of most of a day
   across country; Cologne to Magdeburg 2.7 days instead of 5.1. Routes
   find the roads by themselves, and the panel names the road a hex is on.
+- **Tolls and upkeep:** each realm tolls the road through its lands (d per
+  10 road tiles: the Empire's Hellweg 4, Novgorod 3, the Wendish towns 2),
+  paid when you set off and shown as "Road tolls" before you go (Cologne
+  to Magdeburg, 11 d). Every road tile has a repair that drifts toward its
+  realm's road care over the months: Lübeck keeps the Old Salt Road sound,
+  while Novgorod lets its road go rutted within a year, so Riga to
+  Novgorod slows from 3.4 to 4.7 days. A ruined road is no quicker than
+  open country. The panel shows a road's state (sound, worn, rutted,
+  ruined) and its toll; repair is saved (v9). Travelling traders now plan
+  their rounds by the roads too.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth

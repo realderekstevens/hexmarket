@@ -1180,6 +1180,59 @@ int main(int argc, char **argv)
                 route_free(&vistula);
             }
 
+            /* Tolls and upkeep: each realm tolls its roads and keeps them up, or doesn't. */
+            {
+                int lub = city[LUB], lun = city[LUN], col = city[COL], mag = city[MAG], rig = city[RIG], nov = city[NOV];
+                Route salt, hell, across;
+                CHECK(travel_find_route(&hw, hw.cities[lub].tile, hw.cities[lun].tile, &salt) &&
+                      travel_find_route(&hw, hw.cities[col].tile, hw.cities[mag].tile, &hell), "routes for tolls");
+                int tSalt = travel_route_tolls(&hw, &salt), tHell = travel_route_tolls(&hw, &hell);
+                CHECK(tSalt > 0 && tHell > tSalt && tHell <= 30, "tolls: Old Salt Road %d d, Hellweg %d d", tSalt, tHell);
+                CHECK(travel_find_route_ex(&hw, hw.cities[lub].tile, hw.cities[lun].tile, TRAVEL_NO_ROADS, &across), "cross-country route");
+                int roadTiles = 0;
+                for (int k = 1; k < across.count; k++) roadTiles += hw.road[across.tiles[k]] != 0;
+                CHECK(roadTiles > 0 || travel_route_tolls(&hw, &across) == 0, "no road, no toll");
+                Route earthRoute;
+                CHECK(travel_find_route(&w, w.cities[0].tile, w.cities[1].tile, &earthRoute) && travel_route_tolls(&w, &earthRoute) == 0, "no tolls on Earth");
+                route_free(&earthRoute); route_free(&across); route_free(&salt); route_free(&hell);
+
+                /* Upkeep: roads start sound; Novgorod lets its road go, Lübeck keeps its own. */
+                travel_roads_reset(&hw);
+                Route nr0;
+                CHECK(travel_find_route(&hw, hw.cities[rig].tile, hw.cities[nov].tile, &nr0), "Riga to Novgorod");
+                float days0 = nr0.days;
+                int novTile = -1, lubTile = -1;
+                for (int k = 1; k + 1 < nr0.count; k++) if (hw.road[nr0.tiles[k]] && hw.realm[nr0.tiles[k]] == hw.cities[nov].realm) novTile = nr0.tiles[k];
+                route_free(&nr0);
+                for (int i = 0; i < hw.roadPathCount && lubTile < 0; i++)
+                    if (!strcmp(hw.def->roads[hw.roadPaths[i].road].name, "Old Salt Road")) lubTile = hw.roadPaths[i].tiles[1];
+                CHECK(novTile >= 0 && lubTile >= 0 && hw.roadCond[novTile] == 1.0f, "roads start in good repair");
+                for (int d = 0; d < 365; d++) travel_roads_day(&hw);
+                CHECK(hw.roadCond[novTile] < 0.6f && hw.roadCond[lubTile] > 0.95f, "a year on: Novgorod's road %.2f, the Old Salt Road %.2f",
+                      hw.roadCond[novTile], hw.roadCond[lubTile]);
+                Route nr1;
+                CHECK(travel_find_route(&hw, hw.cities[rig].tile, hw.cities[nov].tile, &nr1) && nr1.days > days0 * 1.1f,
+                      "the decayed road is slower: %.1f days, was %.1f", nr1.days, days0);
+                route_free(&nr1);
+
+                /* Saved with the game. */
+                const char *rpath = "test_save_roads.dat";
+                Player rp = { .day = 1, .tile = hw.cities[lub].tile };
+                float cond = hw.roadCond[novTile];
+                CHECK(save_write(rpath, &hw, &rp), "roads save");
+                travel_roads_reset(&hw);
+                Player rback = { 0 };
+                CHECK(save_read(rpath, &hw, &rback) && hw.roadCond[novTile] == cond, "road repair restored");
+                CHECK(save_write_version(rpath, &hw, &rp, 8) && save_read(rpath, &hw, &rback) && hw.roadCond[novTile] == 1.0f, "v8 saves start with sound roads");
+                remove(rpath);
+                travel_roads_reset(&hw);
+
+                /* Travelling traders use the roads too. */
+                bool anyTraveller = false;
+                for (int i = 0; i < hw.npcCount; i++) if (hw.npcs[i].traveller) anyTraveller = true;
+                CHECK(anyTraveller, "the Hanse has travelling traders");
+            }
+
             /* Buying. */
             Player p = { .day = 1, .tile = hw.cities[city[LUB]].tile };
             inv_set_purse(&p.inv, 2100);

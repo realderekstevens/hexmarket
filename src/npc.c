@@ -459,16 +459,21 @@ void travellers_generate(struct World *w, uint32_t seed)
             }
             int tmp = n->itin[i]; n->itin[i] = n->itin[bi]; n->itin[bi] = tmp;
         }
-        for (int i = 0; i < n->itinCount; i++) {
-            Route route;
-            int a = w->cities[n->itin[i]].tile, b = w->cities[n->itin[(i + 1) % n->itinCount]].tile;
-            n->legDays[i] = travel_find_route(w, a, b, &route) ? (int)(route.days + 0.5f) : 30;
-            if (n->legDays[i] < 1) n->legDays[i] = 1;
-            route_free(&route);
-        }
+        npc_plan_legs(w, n);
         n->stay = rng_range(&rng, 4, 7);
         n->phase = rng_range(&rng, 0, 400);
         w->npcCount++;
+    }
+}
+
+void npc_plan_legs(const struct World *w, Npc *n)
+{
+    for (int i = 0; i < n->itinCount; i++) {
+        Route route;
+        int a = w->cities[n->itin[i]].tile, b = w->cities[n->itin[(i + 1) % n->itinCount]].tile;
+        n->legDays[i] = travel_find_route(w, a, b, &route) ? (int)(route.days + 0.5f) : 30;
+        if (n->legDays[i] < 1) n->legDays[i] = 1;
+        route_free(&route);
     }
 }
 

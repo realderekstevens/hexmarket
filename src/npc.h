@@ -100,6 +100,8 @@ int  npc_sell_price(const struct World *w, const Npc *n, int good); /* NPC sells
 int  npc_buy_price(const struct World *w, const Npc *n, int good);  /* NPC buys from you */
 /* Percent better terms you get from a trader at a Hanse Kontor (0 elsewhere). */
 int  npc_kontor_bonus(const struct World *w, const Npc *n);
+/* A traveller's road days between the stops of its round (after roads are laid). */
+void npc_plan_legs(const struct World *w, Npc *n);
 
 /* "Loves spices, dyes" / "Dislikes weapons" style summaries. */
 void npc_likes_text(const struct World *w, const Npc *n, char *likes, int likesLen, char *dislikes, int dislikesLen);

@@ -207,7 +207,16 @@ void app_start_journey(App *app)
         app_log(app, "You can't afford %d d of provisions for that journey.", cost);
         return;
     }
-    if (!clear_customs(app, j->plan.tiles[j->plan.count - 1], -1, cost)) return;
+    int tolls = travel_route_tolls(&app->world, &j->plan);
+    if (inv_purse(&app->player.inv) < cost + tolls) {
+        app_log(app, "You can't afford %d d of provisions and %d d of road tolls.", cost, tolls);
+        return;
+    }
+    if (!clear_customs(app, j->plan.tiles[j->plan.count - 1], -1, cost + tolls)) return;
+    if (tolls > 0) {
+        inv_pay(&app->player.inv, tolls);
+        app_log(app, "Paid %d d in road tolls for the way ahead.", tolls);
+    }
     j->trip = j->plan;
     memset(&j->plan, 0, sizeof(j->plan));
     j->planOk = false;
@@ -756,7 +765,7 @@ int main(void)
         if (sscanf(getenv("HEXMARKET_LOAD"), "%d:%d", &g, &cnt) == 2 && g >= 0 && g < GOOD_COUNT) app.player.ships[0].hold.count[g] += cnt;
     }
     /* HEXMARKET_DAY=<n> sets the day (testing seasons). */
-    if (getenv("HEXMARKET_DAY") && app.screen == SCREEN_GAME) app.player.day = atoi(getenv("HEXMARKET_DAY"));
+    if (getenv("HEXMARKET_DAY") && app.screen == SCREEN_GAME) { app.player.day = atoi(getenv("HEXMARKET_DAY")); supply_settle(&app.world, app.player.day); }
     bool cargoHook = getenv("HEXMARKET_CARGO") != NULL;   /* opened once any voyage is over */
     /* The intro plays on a normal start (HEXMARKET_SPLASH=<seconds> shows one frame of it). */
     if (app.screen == SCREEN_TITLE && ((app.settings.intro && !shotRun) || getenv("HEXMARKET_SPLASH"))) {
