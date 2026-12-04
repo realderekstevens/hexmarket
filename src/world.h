@@ -101,6 +101,9 @@ typedef struct SeasonDef {
 typedef struct BanDef { int realm, good; } BanDef;
 /* A mine: its output (units a day) goes to a town. Coin goods are minted
  * there (new money for the realm); other goods reach its market. */
+/* What a realm does about a good leaving its lands: dutyPct of its worth
+ * paid to customs on the way out, or LAW_EXPORT_BANNED (-1). */
+typedef struct ExportDef { int realm, good, dutyPct; } ExportDef;
 typedef struct MineDef { const char *name; int good; float perDay; const char *town; } MineDef;      /* a good a realm forbids */
 
 typedef struct WorldDef {
@@ -120,6 +123,7 @@ typedef struct WorldDef {
     bool shipOnlySea;       /* caravans hire no coastal boats: the sea is for your ships */
     int kontorPct;          /* better prices for you at Kontor towns (you're a League merchant) */
     const MineDef *mines; int mineCount;
+    const ExportDef *exports; int exportCount;
     float moneyStock;       /* d of each realm's coin in circulation at the start (0 = no minting) */
 } WorldDef;
 
@@ -170,6 +174,8 @@ typedef struct World {
     Npc *npcs;
     int npcCount;
     int supplyDay;          /* town surpluses have faded up to this day */
+#define WORLD_MAX_MINES 16
+    bool mineShut[WORLD_MAX_MINES];   /* closed by its realm (mint.h) */
 
     /* Precomputed line work for the renderer. */
     Segment *coast;   int coastCount;

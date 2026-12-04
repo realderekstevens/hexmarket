@@ -185,6 +185,16 @@ Milestone 1 in progress. Working now:
   more of a coin that buys less. Town panels show the realm's coin, its
   price index and the mines that ship there; the log brings news at every
   5 points.
+- **Export rules and mining policy:** realms decide what may leave their
+  lands. England takes a third of wool's worth at customs (the great
+  custom) and lets no English coin out; the Teutonic Order keeps its amber.
+  There are no searches: customs check what you carry when you set out for
+  another realm (your caravan, and the hold when you sail), take the duty or
+  turn you back, and the travel and sail rows say so beforehand. Buying
+  wool in London is fine; sailing it to Bruges costs the duty. Town panels
+  list a realm's export rules, and market tooltips the rule for each good.
+  Realms also run their mines: when prices counted in their coin pass 115,
+  they shut their silver mine to steady it, and open it again at 105.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth
@@ -229,7 +239,7 @@ Hanse instead of Earth, `HEXMARKET_BUY=cb` to buy a cog and a barge there, `HEXM
 it to the selected town, `HEXMARKET_LOAD=<good>:<n>` to fill ship 0's hold,
 `HEXMARKET_CARGO=<ship>` to open the Cargo window (after any voyage),
 `HEXMARKET_FROM=<ship>` to trade from a hold, `HEXMARKET_DAY=<n>` to set the day, `HEXMARKET_SUPPLY=<good>:<units>` to record units sold into the
-start town, `HEXMARKET_NEWGAME=1` for the world picker, or
+start town, `HEXMARKET_TO=<town>` to select a town, `HEXMARKET_NEWGAME=1` for the world picker, or
 `HEXMARKET_GIVE=<good index>:<count>` to add goods, `HEXMARKET_ROUTE=lat,lon,lat,lon` to draw a route on the Hanse map, or `HEXMARKET_LEVEL=7` for the trading map's level, `HEXMARKET_OPTIONS=1` for the
 Options screen, `HEXMARKET_MAPS=1` for the map menu, `HEXMARKET_MAP=1..3` to explore
 the level 10 map (`HEXMARKET_FRAMES=n` sets the screenshot frame and logs FPS). Screenshot runs only write a

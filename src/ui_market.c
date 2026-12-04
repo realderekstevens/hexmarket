@@ -864,6 +864,11 @@ static void tooltip(App *app)
             if (sd && pct) CLAY_TEXT(ui_fmt("%s here: %+d%%", pct < 0 ? "In season" : "Out of season", pct), ui_text(FONT_MEDIUM, 14, pct < 0 ? NORD14 : NORD12));
             if (!good_is_coin(g) && npc_kontor_bonus(w, n)) CLAY_TEXT(ui_fmt("Kontor terms: %d%% better", npc_kontor_bonus(w, n)), ui_text(FONT_MEDIUM, 14, NORD8));
         }
+        {   /* customs on the way out of this realm */
+            int duty = law_export_duty(w, g_marketRealm, g);
+            if (duty == LAW_EXPORT_BANNED) CLAY_TEXT(ui_fmt("May not leave the %s", w->realms[g_marketRealm].name), ui_text(FONT_MEDIUM, 14, NORD11));
+            else if (duty > 0) CLAY_TEXT(ui_fmt("Export duty leaving the %s: %d%%", w->realms[g_marketRealm].name, duty), ui_text(FONT_MEDIUM, 14, NORD12));
+        }
         if (law_is_contraband(&app->world, g_marketRealm, g)) {
             CLAY({ .layout = { .padding = { 6, 6, 1, 1 } }, .backgroundColor = cca(BAD_BADGE, 70), .cornerRadius = CLAY_CORNER_RADIUS(4) }) {
                 CLAY_TEXT(CLAY_STRING("BANNED HERE"), ui_text(FONT_BOLD, 12, NORD6));

@@ -3,6 +3,7 @@
 #define APP_H
 
 #include <stdbool.h>
+#include "law.h"
 #include "raylib.h"
 #include "world.h"
 #include "globe.h"
@@ -141,6 +142,9 @@ void app_market_commit(App *app);           /* write a hold's trades back (befor
 void app_open_cargo(App *app, int ship);    /* move goods between caravan and hold */
 void app_start_journey(App *app);
 void app_start_voyage(App *app, int ship);  /* sail the planned voyage aboard this ship */
+/* Customs on setting out from the caravan's town for tile `dest`, aboard
+ * `ship` (-1 = by land: the caravan only). */
+struct Customs app_customs(const App *app, int dest, int ship);
 void app_rest_day(App *app);
 void app_buy_ship(App *app, int city, int type);    /* at the town's shipyard (VesselType) */
 void app_sell_ship(App *app, int index);            /* to the yard where she lies */                /* wait a day where you are, paying provisions */

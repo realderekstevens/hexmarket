@@ -5,6 +5,7 @@
  * acted together as the League's core, so here they are their own realm;
  * Riga and Reval belonged to the Order's Livonian branch; Pskov had broken
  * away from Novgorod by 1348 but trades under it here. */
+#include "law.h"
 #include "world.h"
 
 #include <stddef.h>
@@ -108,6 +109,15 @@ static const MineDef MINES[] = {
     { "Rammelsberg",      GOOD_RHENISH_GULDEN, 0.3f, "Magdeburg" },   /* ~33 d of silver a day to the mint */
 };
 
+/* What may leave a realm. England's "great custom" took about a third of
+ * wool's worth at the staple, and no English coin or bullion was to leave
+ * the kingdom; the Teutonic Order kept the amber trade to itself. */
+static const ExportDef EXPORTS[] = {
+    { H_ENGLAND, GOOD_RAW_WOOL,       33 },
+    { H_ENGLAND, GOOD_ENGLISH_GROAT,  LAW_EXPORT_BANNED },
+    { H_ORDER,   GOOD_AMBER,          LAW_EXPORT_BANNED },
+};
+
 const WorldDef WORLD_HANSE_1400 = {
     "The Hanse, Anno 1400",
     REALMS, H_COUNT,
@@ -120,6 +130,7 @@ const WorldDef WORLD_HANSE_1400 = {
     .shipOnlySea = true,                  /* no hired coastal boats: Visby, London, Bergen by ship */
     .kontorPct = 10,                      /* you trade as a League merchant */
     .mines = MINES, .mineCount = (int)(sizeof MINES / sizeof MINES[0]),
+    .exports = EXPORTS, .exportCount = (int)(sizeof EXPORTS / sizeof EXPORTS[0]),
     .moneyStock = 200000.0f,              /* each realm's coin in circulation in 1400, in d */
     .level = 9,
     .box = { 50.5f, 61.5f, -2.0f, 34.0f },

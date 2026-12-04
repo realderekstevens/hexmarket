@@ -176,6 +176,11 @@ bool save_write_version(const char *path, const World *w, const Player *p, int v
         ok = fwrite(&n, sizeof n, 1, f) == 1;
         for (int r = 0; ok && r < w->realmCount; r++) ok = fwrite(&w->realms[r].minted, sizeof(float), 1, f) == 1;
     }
+    if (ok && version >= 8) {   /* mines shut by their realm */
+        uint8_t shut[WORLD_MAX_MINES];
+        for (int i = 0; i < WORLD_MAX_MINES; i++) shut[i] = w->mineShut[i];
+        ok = fwrite(shut, sizeof shut, 1, f) == 1;
+    }
     ok = (fclose(f) == 0) && ok;
     if (!ok) { remove(tmp); return false; }
 #ifdef _WIN32
@@ -321,9 +326,12 @@ bool save_read(const char *path, World *w, Player *p)
         ok = fread(&n, sizeof n, 1, f) == 1 && n == w->realmCount;
         for (int r = 0; ok && r < n; r++) ok = fread(&minted[r], sizeof(float), 1, f) == 1 && isfinite(minted[r]) && minted[r] >= 0;
     }
+    uint8_t shut[WORLD_MAX_MINES] = { 0 };
+    if (ok && version >= 8) ok = fread(shut, sizeof shut, 1, f) == 1;
     fclose(f);
     if (ok) {
         for (int r = 0; r < w->realmCount; r++) w->realms[r].minted = minted[r];
+        for (int i = 0; i < WORLD_MAX_MINES; i++) w->mineShut[i] = shut[i] != 0;
         p->day = sp.day;
         p->tile = sp.tile;
         for (int g = 0; g < GOOD_COUNT; g++) p->inv.count[g] = sp.count[g];

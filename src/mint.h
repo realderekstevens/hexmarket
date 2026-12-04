@@ -11,6 +11,8 @@
 #ifndef MINT_H
 #define MINT_H
 
+#include <stdbool.h>
+
 struct World;
 struct MineDef;
 
@@ -23,7 +25,14 @@ float mint_power(const struct World *w, int realm);
 int   mint_index(const struct World *w, int realm);
 /* One day of mining and minting. */
 void  mint_day(struct World *w);
-/* Back to the coin in circulation at the start. */
+/* Mining policy: a realm whose price index reaches MINT_SHUT_INDEX shuts
+ * its silver mines to steady its coin, and opens them again at
+ * MINT_OPEN_INDEX. Returns news of a change (static text), or NULL. */
+#define MINT_SHUT_INDEX 115
+#define MINT_OPEN_INDEX 105
+const char *mint_policy(struct World *w);
+bool  mine_open(const struct World *w, int mine);
+/* Back to the coin in circulation at the start, every mine open. */
 void  mint_reset(struct World *w);
 
 #endif

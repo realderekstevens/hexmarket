@@ -1069,6 +1069,84 @@ int main(int argc, char **argv)
                 gt->stockDay = -1;
             }
 
+            /* Export rules: customs at departure, no random searches. England takes a
+             * third of wool's worth leaving the kingdom and lets none of its coin
+             * out; the Teutonic Order keeps its amber. */
+            {
+                int lon = city[LON], bru = city[BRU], dan = city[DAN], bos = -1;
+                for (int c = 0; c < hw.cityCount; c++) if (!strcmp(hw.cities[c].name, "Boston")) bos = c;
+                int eng = hw.cities[lon].realm;
+                CHECK(law_export_duty(&hw, eng, GOOD_RAW_WOOL) == 33 && law_export_duty(&hw, eng, GOOD_ENGLISH_GROAT) == LAW_EXPORT_BANNED &&
+                      law_export_duty(&hw, hw.cities[dan].realm, GOOD_AMBER) == LAW_EXPORT_BANNED &&
+                      law_export_duty(&hw, eng, GOOD_TIN) == 0 && law_export_duty(&w, 0, GOOD_RAW_WOOL) == 0, "the export rules");
+
+                /* Buying wool in London is no trouble... */
+                Npc *wt = NULL;
+                for (int i = 0; i < hw.cities[lon].npcCount && !wt; i++) {
+                    Npc *t = &hw.npcs[hw.cities[lon].firstNpc + i];
+                    npc_restock(&hw, t, 1);
+                    if (t->stock.count[GOOD_RAW_WOOL]) wt = t;
+                }
+                if (!wt) { wt = &hw.npcs[hw.cities[lon].firstNpc]; wt->stock.count[GOOD_RAW_WOOL] += 5; }
+                Inventory cart = { 0 };
+                cart.count[GOOD_PACKHORSE] = 1;
+                inv_receive(&cart, 500, GOOD_ENGLISH_GROAT);
+                Basket wool = { 0 };
+                wool.buy[GOOD_RAW_WOOL] = 1;
+                CHECK(trade_execute(&hw, wt, &cart, &wool, NULL) && cart.count[GOOD_RAW_WOOL] == 1, "buying wool in London works");
+                cart.count[GOOD_RAW_WOOL] = 10;
+
+                /* ...leaving with it is where customs come in. */
+                Customs cu = law_customs(&hw, eng, hw.cities[bru].realm, &cart, NULL);
+                CHECK(cu.banned == GOOD_ENGLISH_GROAT, "English groats may not leave England (banned: %d)", cu.banned);
+                cart.count[GOOD_ENGLISH_GROAT] = 0;
+                inv_receive(&cart, 200, GOOD_FLEMISH_GROAT);
+                cu = law_customs(&hw, eng, hw.cities[bru].realm, &cart, NULL);
+                CHECK(cu.banned < 0 && cu.duty == (10 * 15 * 33 + 99) / 100 && cu.dutyGood == GOOD_RAW_WOOL,
+                      "ten bales of wool for Bruges pay %d d duty", cu.duty);
+                Inventory hold = { 0 };
+                hold.count[GOOD_RAW_WOOL] = 100;
+                cu = law_customs(&hw, eng, hw.cities[bru].realm, &cart, &hold);
+                CHECK(cu.duty == (110 * 15 * 33 + 99) / 100, "the ship's hold counts too (%d d)", cu.duty);
+                cu = law_customs(&hw, eng, bos >= 0 ? hw.cities[bos].realm : eng, &cart, &hold);
+                CHECK(bos >= 0 && cu.banned < 0 && cu.duty == 0, "London to Boston stays in England: no customs");
+                Inventory amber = { 0 };
+                amber.count[GOOD_AMBER] = 3;
+                CHECK(law_customs(&hw, hw.cities[dan].realm, hw.cities[city[LUB]].realm, &amber, NULL).banned == GOOD_AMBER, "the Order's amber stays in Prussia");
+                CHECK(law_customs(&hw, hw.cities[city[LUB]].realm, hw.cities[dan].realm, &amber, NULL).banned < 0, "amber may go to Prussia");
+
+                /* Mining policy: a realm whose prices pass 115 shuts its silver mine,
+                 * and opens it again once they're back to 105. */
+                mint_reset(&hw);
+                int emp = hw.cities[city[COL]].realm;
+                int ram = -1;
+                for (int i = 0; i < hw.def->mineCount; i++) if (!strcmp(hw.def->mines[i].name, "Rammelsberg")) ram = i;
+                CHECK(ram >= 0 && mine_open(&hw, ram), "Rammelsberg is working");
+                hw.realms[emp].minted = 200000.0f * 0.16f;   /* index 116 */
+                const char *news = mint_policy(&hw);
+                CHECK(!mine_open(&hw, ram) && news && strstr(news, "Rammelsberg"), "at index %d the Emperor shuts Rammelsberg (%s)", mint_index(&hw, emp), news ? news : "no news");
+                float before = hw.realms[emp].minted;
+                mint_day(&hw);
+                CHECK(hw.realms[emp].minted == before, "a shut mine mints nothing");
+                hw.realms[emp].minted = 200000.0f * 0.04f;   /* index 104 */
+                news = mint_policy(&hw);
+                CHECK(mine_open(&hw, ram) && news, "back at %d it opens again", mint_index(&hw, emp));
+                CHECK(mint_policy(&hw) == NULL, "no news when nothing changes");
+
+                /* Saved with the game. */
+                hw.realms[emp].minted = 200000.0f * 0.2f;
+                mint_policy(&hw);
+                const char *cpath = "test_save_mines.dat";
+                Player cp = { .day = 1, .tile = hw.cities[lon].tile };
+                CHECK(save_write(cpath, &hw, &cp), "mines save");
+                mint_reset(&hw);
+                Player cback = { 0 };
+                CHECK(save_read(cpath, &hw, &cback) && !mine_open(&hw, ram), "a shut mine stays shut after loading");
+                CHECK(save_write_version(cpath, &hw, &cp, 7) && save_read(cpath, &hw, &cback) && mine_open(&hw, ram), "v7 saves have every mine open");
+                remove(cpath);
+                mint_reset(&hw);
+            }
+
             /* Buying. */
             Player p = { .day = 1, .tile = hw.cities[city[LUB]].tile };
             inv_set_purse(&p.inv, 2100);

@@ -133,6 +133,36 @@ static float trip_step_days(const App *app, int tile)
     return travel_step_days(w, w->terrain[tile]);
 }
 
+Customs app_customs(const App *app, int dest, int ship)
+{
+    const World *w = &app->world;
+    const Player *p = &app->player;
+    int here = p->tile >= 0 ? w->city[p->tile] : -1;
+    int from = here >= 0 ? w->cities[here].realm : -1;
+    int to = dest >= 0 && dest < w->tileCount ? (w->city[dest] >= 0 ? w->cities[w->city[dest]].realm : w->realm[dest]) : -1;
+    return law_customs(w, from, to, &p->inv, ship >= 0 && ship < p->shipCount ? &p->ships[ship].hold : NULL);
+}
+
+/* Customs at the gate or the quay: refuse a ban, take the duty. False if
+ * you can't go. `cost` is what else the trip needs from the purse. */
+static bool clear_customs(App *app, int dest, int ship, int cost)
+{
+    Customs c = app_customs(app, dest, ship);
+    const World *w = &app->world;
+    int from = w->cities[w->city[app->player.tile]].realm;
+    char text[200];
+    law_customs_text(w, from, c, text, sizeof text);
+    if (c.banned >= 0) { app_log(app, "%s", text); return false; }
+    if (c.duty <= 0) return true;
+    if (inv_purse(&app->player.inv) < c.duty + cost) {
+        app_log(app, "You can't pay the %d d customs duty as well as the journey.", c.duty);
+        return false;
+    }
+    inv_pay(&app->player.inv, c.duty);
+    app_log(app, "Paid %d d customs in %s, mostly on %s.", c.duty, w->cities[w->city[app->player.tile]].name, TextToLower(GOODS[c.dutyGood].name));
+    return true;
+}
+
 void app_start_voyage(App *app, int ship)
 {
     Journey *j = &app->journey;
@@ -140,6 +170,8 @@ void app_start_voyage(App *app, int ship)
     if (j->active || ship < 0 || ship >= MAX_SHIPS || !j->shipPlanOk[ship]) return;
     SailCheck why = voyage_check(p, ship, &j->shipPlan[ship]);
     if (why != SAIL_OK) { app_log(app, "%s.", voyage_check_text(why)); return; }
+    VoyageCost vc = voyage_cost(p, ship, &j->shipPlan[ship]);
+    if (!clear_customs(app, j->shipPlan[ship].tiles[j->shipPlan[ship].count - 1], ship, vc.wages + vc.owed + vc.provisions)) return;
     Ship *s = &p->ships[ship];
     int owed = ship_pay_wages(&p->inv, s, p->day);
     if (owed) app_log(app, "Paid the crew of the %s the %d d they were owed.", ship_name(s), owed);
@@ -175,6 +207,7 @@ void app_start_journey(App *app)
         app_log(app, "You can't afford %d d of provisions for that journey.", cost);
         return;
     }
+    if (!clear_customs(app, j->plan.tiles[j->plan.count - 1], -1, cost)) return;
     j->trip = j->plan;
     memset(&j->plan, 0, sizeof(j->plan));
     j->planOk = false;
@@ -693,6 +726,15 @@ int main(void)
     app_refresh_save_summary(&app);
     if (getenv("HEXMARKET_NEWGAME")) app.screen = SCREEN_NEWGAME;
     if (!getenv("HEXMARKET_MAP") && (getenv("HEXMARKET_LOOK") || getenv("HEXMARKET_MARKET") || getenv("HEXMARKET_TRAVEL"))) app_new_game(&app);
+    /* HEXMARKET_START=<city> moves the caravan there (testing). */
+    if (getenv("HEXMARKET_START") && app.screen == SCREEN_GAME) {
+        for (int c = 0; c < app.world.cityCount; c++)
+            if (TextIsEqual(app.world.cities[c].name, getenv("HEXMARKET_START"))) {
+                app.player.tile = app.world.cities[c].tile;
+                globe_select_tile(&app.globe, &app.world, app.player.tile);
+                globe_look_at(&app.globe, app.world.lat[app.player.tile], app.world.lon[app.player.tile]);
+            }
+    }
     /* HEXMARKET_BUY=cb buys a cog (c) and/or barge (b) where the caravan is,
      * with the coin to pay for them (testing). */
     if (getenv("HEXMARKET_BUY") && app.screen == SCREEN_GAME && app_player_city(&app) >= 0)
@@ -734,15 +776,6 @@ int main(void)
             app.globe.distance = app.globe.targetDistance = zoom * app.world.radius;
         }
     }
-    /* HEXMARKET_START=<city> moves the caravan there (testing). */
-    if (getenv("HEXMARKET_START") && app.screen == SCREEN_GAME) {
-        for (int c = 0; c < app.world.cityCount; c++)
-            if (TextIsEqual(app.world.cities[c].name, getenv("HEXMARKET_START"))) {
-                app.player.tile = app.world.cities[c].tile;
-                globe_select_tile(&app.globe, &app.world, app.player.tile);
-                globe_look_at(&app.globe, app.world.lat[app.player.tile], app.world.lon[app.player.tile]);
-            }
-    }
 
     /* HEXMARKET_SCREENSHOT=out.png [HEXMARKET_LOOK=lat,lon,zoom,tile] renders a
      * few frames, saves a screenshot and exits (for docs and visual checks). */
@@ -757,6 +790,10 @@ int main(void)
         if (tile == -2) tile = world_tile_nearest(&app.world, earth_latlon_to_unit(la, lo));
         if (tile >= 0 && tile < app.world.tileCount) { globe_select_tile(&app.globe, &app.world, tile); on_selection(&app); }
     }
+    /* HEXMARKET_TO=<town> selects a town (the journey and voyage plans to it). */
+    if (getenv("HEXMARKET_TO") && app.screen == SCREEN_GAME)
+        for (int c = 0; c < app.world.cityCount; c++)
+            if (TextIsEqual(app.world.cities[c].name, getenv("HEXMARKET_TO"))) { globe_select_tile(&app.globe, &app.world, app.world.cities[c].tile); on_selection(&app); }
     /* HEXMARKET_ROUTE=lat,lon,lat,lon plans a route on a stored-tile map and
      * draws it (testing regional tiles before the map has towns). */
     Route testRoute = { 0 };
@@ -878,6 +915,7 @@ int main(void)
                 update_journey(&app, dt);
                 announce_seasons(&app);
     supply_settle(&app.world, app.player.day);
+    for (const char *news; (news = mint_policy(&app.world)); ) app_log(&app, "%s", news);
     announce_prices(&app);
                 if (cargoHook && !app.journey.active) { cargoHook = false; app_open_cargo(&app, atoi(getenv("HEXMARKET_CARGO"))); }
             }

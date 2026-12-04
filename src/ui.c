@@ -424,6 +424,10 @@ static void voyage_section(App *app, int t)
         }
         VoyageCost c = voyage_cost(p, i, &j->shipPlan[i]);
         SailCheck why = voyage_check(p, i, &j->shipPlan[i]);
+        Customs cu = app_customs(app, t, i);
+        bool cleared = cu.banned < 0 && inv_purse(&p->inv) >= c.wages + c.owed + c.provisions + cu.duty;
+        char cuText[200];
+        law_customs_text(w, w->cities[w->city[p->tile]].realm, cu, cuText, sizeof cuText);
         int days = (int)ceilf(c.days);
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 2, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
@@ -433,8 +437,9 @@ static void voyage_section(App *app, int t)
                                  : ui_fmt("Crew %d d · provisions %d d", c.wages, c.provisions),
                           ui_text(FONT_REGULAR, 14, dim(NORD4, 170)));
             }
-            ui_control("SailShip", i, CTRL_BUTTON, "Sail", &sail[i], 72, 36, why != SAIL_OK);
+            ui_control("SailShip", i, CTRL_BUTTON, "Sail", &sail[i], 72, 36, why != SAIL_OK || !cleared);
         }
+        if (cuText[0]) CLAY_TEXT(ui_fmt("%s", cuText), ui_text_wrap(FONT_MEDIUM, 14, cu.banned >= 0 ? NORD11 : NORD12));
         if (why != SAIL_OK) CLAY_TEXT(ui_str(voyage_check_text(why)), ui_text_wrap(FONT_REGULAR, 13, dim(NORD12, 220)));
     }
 }
@@ -583,6 +588,16 @@ static void side_panel(App *app)
                     if (mine_city(w, md) != ci) continue;
                     info_row(good_is_coin(md->good) ? "Silver mine" : "Mine", good_is_coin(md->good) ? ui_fmt("%s, to the mint", md->name) : ui_str(md->name), NORD8, true);
                 }
+                for (int ei = 0; w->def && ei < w->def->exportCount; ei++) {   /* what may leave the realm */
+                    const ExportDef *ed = &w->def->exports[ei];
+                    if (ed->realm != w->cities[ci].realm) continue;
+                    info_row(ed->dutyPct == LAW_EXPORT_BANNED ? "No export" : "Export duty",
+                             ed->dutyPct == LAW_EXPORT_BANNED ? ui_str(GOODS[ed->good].name) : ui_fmt("%s, %d%%", GOODS[ed->good].name, ed->dutyPct),
+                             ed->dutyPct == LAW_EXPORT_BANNED ? NORD11 : NORD12, true);
+                }
+                for (int mi = 0; w->def && mi < w->def->mineCount; mi++)   /* shut mines say so */
+                    if (mine_city(w, &w->def->mines[mi]) == ci && !mine_open(w, mi))
+                        info_row("Shut", ui_fmt("%s, by the %s", w->def->mines[mi].name, w->realms[w->cities[ci].realm].name), NORD11, true);
                 if (w->cities[ci].kontor && w->def && w->def->kontorPct)
                     info_row("Hanse Kontor", ui_fmt("%d%% better terms for you", w->def->kontorPct), NORD8, true);
                 /* Goods that follow the year here. */
@@ -624,7 +639,14 @@ static void side_panel(App *app)
                 int cost = travel_provisions(j->plan.days, perDay);
                 bool afford = inv_purse(&app->player.inv) >= cost;
                 info_row("Provisions", ui_fmt("%d d (%d d/day)", cost, perDay), BLANK, false);
-                ui_control("TravelHere", 0, CTRL_BUTTON, afford ? "Travel here" : "Not enough coin for provisions", &doTravel, 0, 44, !afford);
+                Customs cu = app_customs(app, t, -1);
+                char cuText[200];
+                int from = app_player_city(app) >= 0 ? w->cities[app_player_city(app)].realm : -1;
+                law_customs_text(w, from, cu, cuText, sizeof cuText);
+                if (cuText[0]) CLAY_TEXT(ui_fmt("%s", cuText), ui_text_wrap(FONT_MEDIUM, 14, cu.banned >= 0 ? NORD11 : NORD12));
+                afford = inv_purse(&app->player.inv) >= cost + cu.duty;
+                ui_control("TravelHere", 0, CTRL_BUTTON, cu.banned >= 0 ? "Customs won't let you pass" : afford ? "Travel here" : "Not enough coin for the journey",
+                           &doTravel, 0, 44, !afford || cu.banned >= 0);
             } else {
                 CLAY_TEXT(CLAY_STRING("No caravan route reaches this tile."), ui_text(FONT_MEDIUM, 16, dim(NORD11, 230)));
             }
