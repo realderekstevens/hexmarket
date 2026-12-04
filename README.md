@@ -232,6 +232,16 @@ Milestone 1 in progress. Working now:
   mended about every two years. Indices stay 100 to 117, the gulden at
   Lübeck between 0.65 and 1 of face, and town supply within its bounds.
 
+### Milestone 5: populations, works and talk
+
+- **Populations:** every Hanse town has its people c. 1400, rounded middle
+  figures from the usual estimates (Bairoch, Batou and Chèvre; Chandler;
+  Dollinger), with the range noted in `world_hanse.c`: London 45,000,
+  Cologne and Bruges 40,000, Novgorod 25,000, Lübeck 22,000, down to
+  Skanör, a village of 800 outside the herring fair. About 400,000 in all.
+  The town panel shows it. They stay in the background: the coming steps
+  put them to work and at table, and the traders talk about it.
+
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth
   ribbons over the regional and streamed maps, with greener water meadows on

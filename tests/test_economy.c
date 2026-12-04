@@ -1180,6 +1180,26 @@ int main(int argc, char **argv)
                 route_free(&vistula);
             }
 
+            /* Populations: every town has one, in a sensible order. */
+            {
+                bool all = true;
+                for (int c = 0; c < hw.cityCount; c++) all &= hw.cities[c].population >= 300;
+                CHECK(all, "every Hanse town has a population");
+                int pop[NWANT];
+                for (int k = 0; k < NWANT; k++) pop[k] = hw.cities[city[k]].population;
+                CHECK(pop[COL] >= 30000 && pop[BRU] >= 30000 && pop[LON] >= 30000, "Cologne, Bruges and London are the great cities");
+                CHECK(pop[COL] > pop[LUB] && pop[LUB] > pop[DAN] && pop[DAN] > pop[VIS] && pop[LUB] > pop[BER], "Cologne > Lübeck > Danzig > Visby; Lübeck > Bergen");
+                int sko = -1;
+                for (int c = 0; c < hw.cityCount; c++) if (!strcmp(hw.cities[c].name, "Skanör")) sko = c;
+                CHECK(sko >= 0 && hw.cities[sko].population < pop[VIS], "Skanör is a fishing village outside the fair");
+                long total = 0;
+                for (int c = 0; c < hw.cityCount; c++) total += hw.cities[c].population;
+                CHECK(total > 300000 && total < 600000, "the towns hold %ld people", total);
+                bool earthNone = true;
+                for (int c = 0; c < w.cityCount; c++) earthNone &= w.cities[c].population == 0;
+                CHECK(earthNone, "Earth's cities have no figures yet");
+            }
+
             /* Ten years of the Hanse with nobody trading: mints, the drain on coin,
              * mining policy and road upkeep should settle into cycles, not run away. */
             {

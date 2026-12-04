@@ -65,6 +65,7 @@ typedef struct City {
     bool capital;
     uint8_t yard;           /* shipyard: YARD_COG | YARD_BARGE bits (0 = none) */
     bool kontor;            /* a Hanse Kontor: League merchants trade on better terms */
+    int population;         /* townspeople (0 = unknown) */
     int tile;               /* tile the city sits on */
     int firstNpc, npcCount; /* range in World.npcs */
     int marketDay;          /* weekday of the weekly market, 0 = Monday */
@@ -88,7 +89,9 @@ typedef struct RealmDef {
 } RealmDef;
 
 enum { YARD_COG = 1, YARD_BARGE = 2 };   /* bits: which vessels a town's shipyard builds */
-typedef struct CityDef { const char *name; float lat, lon; int realm; bool capital; uint8_t yard; bool kontor; } CityDef;
+/* population: townspeople c. the world's year (0 = unknown); see the
+ * world's table for the sources. */
+typedef struct CityDef { const char *name; float lat, lon; int realm; bool capital; uint8_t yard; bool kontor; int population; } CityDef;
 
 /* A good whose price at one town follows the year: cheap in its season
  * (herring at Skanör from mid-August), dear out of it. Days of the year

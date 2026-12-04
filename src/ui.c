@@ -575,6 +575,10 @@ static void side_panel(App *app)
                 int present = 0;
                 for (int i = 0; i < w->cities[ci].npcCount; i++)
                     present += npc_present(w, &w->npcs[w->cities[ci].firstNpc + i], app->player.day);
+                if (w->cities[ci].population > 0) {
+                    int pop = w->cities[ci].population;
+                    info_row("Population", ui_thousands(pop, " people"), BLANK, false);
+                }
                 info_row("Traders today", ui_fmt("%d of %d", present, w->cities[ci].npcCount), BLANK, false);
                 for (int ni = 0; ni < w->npcCount; ni++) {
                     const Npc *tn = &w->npcs[ni];

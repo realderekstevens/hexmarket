@@ -209,7 +209,8 @@ static void world_populate(World *w, const WorldDef *def, uint32_t seed)
     for (int c = 0; c < def->cityCount; c++) {
         const CityDef *d = &def->cities[c];
         City *city = &w->cities[c];
-        *city = (City){ d->name, d->lat, d->lon, d->realm, d->capital, d->yard, d->kontor, -1, 0, 0 };
+        *city = (City){ .name = d->name, .lat = d->lat, .lon = d->lon, .realm = d->realm, .capital = d->capital, .yard = d->yard,
+                        .kontor = d->kontor, .population = d->population, .tile = -1 };
         if (d->capital) w->realms[d->realm].capital = c;
 
         Vector3 pos = earth_latlon_to_unit(d->lat, d->lon);

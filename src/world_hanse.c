@@ -54,34 +54,39 @@ static const RealmDef REALMS[H_COUNT] = {
 /* The last fields: which vessels the town's shipyard builds (cogs at the
  * Baltic and North Sea ports, barges on the rivers), and the four Kontore,
  * the League's privileged trading posts abroad. */
+/* Populations c. 1400, rounded: middle figures from the usual estimates
+ * (Bairoch, Batou and Chèvre's European city populations; Chandler; Philippe
+ * Dollinger's The German Hansa), with the range in each comment. Medieval
+ * figures are uncertain by a quarter either way; the order matters more
+ * than the numbers. */
 static const CityDef CITIES[] = {
-    { "Lübeck",      53.87f, 10.69f, H_WENDISH,  true,  YARD_COG | YARD_BARGE },
-    { "Hamburg",     53.55f,  9.99f, H_WENDISH,  false, YARD_COG | YARD_BARGE },
-    { "Wismar",      53.89f, 11.47f, H_WENDISH,  false, YARD_COG },
-    { "Rostock",     54.09f, 12.13f, H_WENDISH,  false, YARD_COG },
-    { "Stralsund",   54.31f, 13.09f, H_WENDISH,  false, YARD_COG },
-    { "Lüneburg",    53.25f, 10.41f, H_WENDISH,  false, YARD_BARGE },
-    { "Cologne",     50.94f,  6.96f, H_EMPIRE,   true,  YARD_BARGE },
-    { "Bremen",      53.08f,  8.80f, H_EMPIRE,   false, YARD_COG },
-    { "Dortmund",    51.51f,  7.47f, H_EMPIRE,   false, 0 },
-    { "Magdeburg",   52.13f, 11.63f, H_EMPIRE,   false, YARD_BARGE },
-    { "Stettin",     53.43f, 14.55f, H_EMPIRE,   false, YARD_COG | YARD_BARGE },
-    { "Danzig",      54.35f, 18.65f, H_ORDER,    true,  YARD_COG | YARD_BARGE },
-    { "Elbing",      54.16f, 19.40f, H_ORDER,    false, YARD_COG },
-    { "Königsberg",  54.71f, 20.51f, H_ORDER,    false, YARD_COG },
-    { "Thorn",       53.01f, 18.60f, H_ORDER,    false, YARD_BARGE },
-    { "Riga",        56.95f, 24.11f, H_ORDER,    false, YARD_COG | YARD_BARGE },
-    { "Reval",       59.44f, 24.75f, H_ORDER,    false, YARD_COG },
-    { "Visby",       57.64f, 18.30f, H_ORDER,    false, 0 },
-    { "Copenhagen",  55.68f, 12.57f, H_KALMAR,   true,  YARD_COG },
-    { "Skanör",      55.42f, 12.85f, H_KALMAR,   false, 0 },
-    { "Bergen",      60.39f,  5.32f, H_KALMAR,   false, 0, true },
-    { "Stockholm",   59.33f, 18.07f, H_KALMAR,   false, YARD_COG },
-    { "Novgorod",    58.52f, 31.27f, H_NOVGOROD, true,  YARD_BARGE, true },
-    { "Pskov",       57.82f, 28.33f, H_NOVGOROD, false, YARD_BARGE },
-    { "London",      51.51f, -0.13f, H_ENGLAND,  true,  YARD_COG, true },
-    { "Boston",      52.98f, -0.03f, H_ENGLAND,  false, 0 },
-    { "Bruges",      51.21f,  3.22f, H_FLANDERS, true,  0, true },
+    { "Lübeck",      53.87f, 10.69f, H_WENDISH, true, YARD_COG | YARD_BARGE, false, 22000 },   /* 20-25k */
+    { "Hamburg",     53.55f, 9.99f, H_WENDISH, false, YARD_COG | YARD_BARGE, false, 16000 },   /* 14-18k */
+    { "Wismar",      53.89f, 11.47f, H_WENDISH, false, YARD_COG, false, 8000 },   /* 6-9k */
+    { "Rostock",     54.09f, 12.13f, H_WENDISH, false, YARD_COG, false, 11000 },   /* 10-12k */
+    { "Stralsund",   54.31f, 13.09f, H_WENDISH, false, YARD_COG, false, 12000 },   /* 10-13k */
+    { "Lüneburg",    53.25f, 10.41f, H_WENDISH, false, YARD_BARGE, false, 14000 },   /* 12-15k */
+    { "Cologne",     50.94f, 6.96f, H_EMPIRE, true, YARD_BARGE, false, 40000 },   /* 35-45k; the largest German city */
+    { "Bremen",      53.08f, 8.80f, H_EMPIRE, false, YARD_COG, false, 13000 },   /* 12-17k */
+    { "Dortmund",    51.51f, 7.47f, H_EMPIRE, false, 0, false, 10000 },   /* 8-10k */
+    { "Magdeburg",   52.13f, 11.63f, H_EMPIRE, false, YARD_BARGE, false, 20000 },   /* 15-25k, uncertain */
+    { "Stettin",     53.43f, 14.55f, H_EMPIRE, false, YARD_COG | YARD_BARGE, false, 9000 },   /* 7-10k */
+    { "Danzig",      54.35f, 18.65f, H_ORDER, true, YARD_COG | YARD_BARGE, false, 12000 },   /* 10-15k, growing fast */
+    { "Elbing",      54.16f, 19.40f, H_ORDER, false, YARD_COG, false, 8000 },   /* 6-9k */
+    { "Königsberg",  54.71f, 20.51f, H_ORDER, false, YARD_COG, false, 9000 },   /* the three towns, 8-10k */
+    { "Thorn",       53.01f, 18.60f, H_ORDER, false, YARD_BARGE, false, 9000 },   /* 8-10k */
+    { "Riga",        56.95f, 24.11f, H_ORDER, false, YARD_COG | YARD_BARGE, false, 8000 },   /* 7-9k */
+    { "Reval",       59.44f, 24.75f, H_ORDER, false, YARD_COG, false, 6000 },   /* 5-7k */
+    { "Visby",       57.64f, 18.30f, H_ORDER, false, 0, false, 5000 },   /* after its sack in 1361 */
+    { "Copenhagen",  55.68f, 12.57f, H_KALMAR, true, YARD_COG, false, 5000 },   /* 4-6k */
+    { "Skanör",      55.42f, 12.85f, H_KALMAR, false, 0, false, 800 },   /* a village; tens of thousands at the autumn fair */
+    { "Bergen",      60.39f, 5.32f, H_KALMAR, false, 0, true, 7000 },   /* 6-8k with the Kontor */
+    { "Stockholm",   59.33f, 18.07f, H_KALMAR, false, YARD_COG, false, 6000 },   /* 5-7k */
+    { "Novgorod",    58.52f, 31.27f, H_NOVGOROD, true, YARD_BARGE, true, 25000 },   /* 20-30k */
+    { "Pskov",       57.82f, 28.33f, H_NOVGOROD, false, YARD_BARGE, false, 12000 },   /* 10-15k, uncertain */
+    { "London",      51.51f, -0.13f, H_ENGLAND, true, YARD_COG, true, 45000 },   /* 40-50k */
+    { "Boston",      52.98f, -0.03f, H_ENGLAND, false, 0, false, 5000 },   /* poll tax of 1377 */
+    { "Bruges",      51.21f, 3.22f, H_FLANDERS, true, 0, true, 40000 },   /* 35-46k; 46k at its peak in 1340 */
 };
 
 /* The year's trade. Days of the year: 1 Jan = 1, 1 May = 121, 15 Aug = 227. */
