@@ -698,7 +698,12 @@ void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
     if ((!pointerBlocked || g->dragging) && IsCursorOnScreen()) {
         Ray ray = GetScreenToWorldRay(mouse, g->camera);
         RayCollision hit = GetRayCollisionSphere(ray, (Vector3){ 0, 0, 0 }, w->radius);
-        if (hit.hit && w->grid) { g->hoverCell = geogrid_locate(w->grid, hit.point); g->hoverTile = 0; }
+        if (hit.hit && w->grid) {
+            /* Streamed maps have no stored tiles (0 stands for "a cell"); a
+             * regional map picks its stored tile, none outside the box. */
+            g->hoverCell = geogrid_locate(w->grid, hit.point);
+            g->hoverTile = w->regional ? world_tile_of_cell(w, g->hoverCell) : 0;
+        }
         else if (hit.hit) g->hoverTile = g->lastPick = world_tile_nearest_from(w, hit.point, g->lastPick);
     }
 }
@@ -900,6 +905,12 @@ void globe_draw_caravan(Globe *g, const World *w, Vector3 pos, float s)
     DrawTriangle(left, bottom, right, (Color){ 208, 135, 112, al });
 }
 
+void globe_select_tile(Globe *g, const World *w, int tile)
+{
+    g->selectedTile = tile;
+    if (w->grid && tile >= 0 && tile < w->tileCount) g->selectedCell = geogrid_locate(w->grid, w->tiles[tile].center);
+}
+
 void globe_follow(Globe *g, Vector3 dir, float dt)
 {
     if (g->dragging) return;
@@ -926,7 +937,7 @@ static bool surface_visible(const Globe *g, Vector3 p, float *alpha)
     return facing > 0.03f;
 }
 
-void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float s)
+void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float s, bool places)
 {
     const MapRegion *r = g->region;
     if (!r) return;
@@ -957,7 +968,7 @@ void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float
     float alt = (g->distance - w->radius) / w->radius;
     float zoomT = (alt - (g->minDistK - 1.0f)) / (REGION_MAX_DIST_K - g->minDistK);
     float minorFade = Clamp((0.55f - zoomT) / 0.15f, 0.0f, 1.0f);
-    for (int i = 0; i < r->placeCount; i++) {
+    for (int i = 0; places && i < r->placeCount; i++) {
         const Place *pl = &r->places[i];
         bool big = pl->kind != PLACE_TOWN;
         float vis = big ? 1.0f : minorFade;

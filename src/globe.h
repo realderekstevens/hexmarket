@@ -93,6 +93,8 @@ void globe_draw_route(Globe *g, const World *w, const int *tiles, int count, int
 /* The player's caravan marker at a point on the globe. */
 void globe_draw_caravan(Globe *g, const World *w, Vector3 pos, float uiScale);
 /* Ease the camera towards looking down at dir. */
+/* Select a stored tile from code (also sets the grid cell on grid maps). */
+void globe_select_tile(Globe *g, const World *w, int tile);
 void globe_follow(Globe *g, Vector3 dir, float dt);
 
 /* Point the camera at a lat/lon (degrees). */
@@ -103,6 +105,7 @@ void globe_set_region(Globe *g, const World *w, const MapRegion *r);
 /* Rivers as smooth screen-space ribbons (needs hydro data). */
 void globe_draw_rivers(Globe *g, const World *w, float uiScale);
 /* Region outline and place labels (2D/3D overlay). */
-void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float uiScale);
+/* places: draw the region's own place markers (explore mode; in play the world's towns label themselves). */
+void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float uiScale, bool places);
 
 #endif

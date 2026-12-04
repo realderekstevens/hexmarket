@@ -542,7 +542,7 @@ static void tooltip(App *app)
     if (t < 0 || app->globe.dragging || app->market.open) return;
     Vector2 m = GetMousePosition();
     float s = app->uiScale;
-    if (w->grid) {
+    if (w->grid && (app->viewOnly || !w->regional)) {
         GeoCell c = app->globe.hoverCell;
         Terrain tt = world_terrain_at(geogrid_pos(w->grid, c.f, c.i, c.j), 63.43f / w->grid->N, 0, NULL, NULL, NULL, NULL);
         CLAY({ .id = CLAY_ID("Tooltip"),
@@ -614,7 +614,7 @@ static void title_layout(App *app)
         pending = -1;
         switch (a) {
         case MA_CONTINUE: app_continue_game(app); return;
-        case MA_NEW:      app_new_game(app); return;
+        case MA_NEW:      app->screen = SCREEN_NEWGAME; return;
         case MA_EXPLORE:  app_explore(app); return;
         case MA_MAPS:     app->screen = SCREEN_MAPS; return;
         case MA_OPTIONS:  app_open_options(app); return;
@@ -625,9 +625,9 @@ static void title_layout(App *app)
     const MapDef *m = &MAPS[app->mapSelected];
     MenuItem items[6];
     int n = 0;
-    if (m->detail == WORLD_FULL) {
+    if (app_map_playable(app->mapSelected)) {
         if (app->hasSave) items[n++] = (MenuItem){ "Continue", ui_str(app->saveSummary), MA_CONTINUE };
-        items[n++] = (MenuItem){ "New game", app->hasSave ? CLAY_STRING("Starts over and replaces your save") : CLAY_STRING("Begin in Constantinople with 600 d and a packhorse"), MA_NEW };
+        items[n++] = (MenuItem){ "New game", CLAY_STRING("Earth, Anno 1300, or the Hanse, Anno 1400"), MA_NEW };
     } else {
         items[n++] = (MenuItem){ "Explore", app->mapLoaded == app->mapSelected ? CLAY_STRING("Fly over the map") : CLAY_STRING("Build the map and fly over it"), MA_EXPLORE };
     }
@@ -651,7 +651,7 @@ static void title_layout(App *app)
                            .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
             CLAY({ .layout = { .childGap = 12, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
                 CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(36), CLAY_SIZING_FIXED(4) } }, .backgroundColor = cc(NORD8), .cornerRadius = CLAY_CORNER_RADIUS(2) }) {}
-                CLAY_TEXT(CLAY_STRING("ANNO 1300"), CLAY_TEXT_CONFIG({ .fontId = FONT_BOLD, .fontSize = 14, .letterSpacing = 4, .textColor = cc(NORD8), .wrapMode = CLAY_TEXT_WRAP_NONE }));
+                CLAY_TEXT(m->world ? CLAY_STRING("ANNO 1400") : CLAY_STRING("ANNO 1300"), CLAY_TEXT_CONFIG({ .fontId = FONT_BOLD, .fontSize = 14, .letterSpacing = 4, .textColor = cc(NORD8), .wrapMode = CLAY_TEXT_WRAP_NONE }));
             }
             CLAY_TEXT(CLAY_STRING("HEXMARKET"), CLAY_TEXT_CONFIG({ .fontId = FONT_BOLD, .fontSize = 68, .letterSpacing = 10,
                                                                    .textColor = cc(NORD6), .wrapMode = CLAY_TEXT_WRAP_NONE }));
@@ -668,7 +668,7 @@ static void title_layout(App *app)
                    .backgroundColor = cca(mapHover ? NORD2 : NORD1, 225), .cornerRadius = CLAY_CORNER_RADIUS(12),
                    .border = { .color = cca(NORD8, mapHover ? 200 : 60), .width = CLAY_BORDER_OUTSIDE(1) } }) {
                 CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 4, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-                    ui_section_title(m->region ? "REGION" : (m->detail == WORLD_FULL ? "TRADING MAP" : "STRESS TEST"));
+                    ui_section_title(app_map_playable(app->mapSelected) ? "TRADING MAP" : (m->region ? "REGION" : "STRESS TEST"));
                     CLAY_TEXT(ui_str(m->name), ui_text(FONT_BOLD, 19, NORD6));
                     CLAY_TEXT(ui_str(m->blurb), ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 180)));
                 }
@@ -707,6 +707,74 @@ static void title_layout(App *app)
     }
 }
 
+/* ------------------------------------------------------------- new game */
+
+/* New game: choose the world. Each card says where you begin and whether it
+ * would replace that world's save. */
+static void newgame_layout(App *app)
+{
+    static int pending = -1, sel = -1;
+    static bool doBack;
+    static Vector2 lastMouse;
+    if (doBack) { doBack = false; app->screen = SCREEN_TITLE; return; }
+    if (pending >= 0) { app->mapSelected = pending; pending = -1; sel = -1; app_new_game(app); return; }
+
+    int worlds[2] = { 0, -1 };
+    for (int i = 1; i < MAP_COUNT; i++) if (MAPS[i].world && worlds[1] < 0) worlds[1] = i;
+    int n = worlds[1] >= 0 ? 2 : 1;
+    if (sel < 0) sel = app->mapSelected == worlds[1] ? 1 : 0;
+    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S) || IsKeyPressed(KEY_RIGHT)) sel = (sel + 1) % n;
+    if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W) || IsKeyPressed(KEY_LEFT)) sel = (sel + n - 1) % n;
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE)) pending = worlds[sel];
+    if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACKSPACE)) doBack = true;
+    Vector2 mouse = GetMousePosition();
+    bool mouseMoved = Vector2Distance(mouse, lastMouse) > 0.5f;
+    lastMouse = mouse;
+
+    float sw = GetScreenWidth() / app->uiScale, sh = GetScreenHeight() / app->uiScale;
+    CLAY({ .id = CLAY_ID("NewRoot"),
+           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .padding = CLAY_PADDING_ALL(30),
+                       .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } } }) {
+        CLAY({ .id = CLAY_ID("NewCard"),
+               .layout = { .sizing = { CLAY_SIZING_FIXED(fminf(760, sw - 60)), CLAY_SIZING_FIT(0, sh - 60) }, .padding = { 40, 40, 34, 34 }, .childGap = 14,
+                           .layoutDirection = CLAY_TOP_TO_BOTTOM },
+               .backgroundColor = cca(NORD0, 235), .cornerRadius = CLAY_CORNER_RADIUS(18),
+               .border = { .color = cc(THEME_PANEL_EDGE), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+            CLAY_TEXT(CLAY_STRING("New game"), ui_text(FONT_BOLD, 32, NORD6));
+            CLAY_TEXT(CLAY_STRING("Choose a world. You begin with 600 d, a packhorse and a little wool to sell."),
+                      ui_text_wrap(FONT_REGULAR, 15, dim(NORD4, 180)));
+            for (int k = 0; k < n; k++) {
+                int i = worlds[k];
+                const WorldDef *def = MAPS[i].world ? MAPS[i].world : &WORLD_EARTH_1300;
+                Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("NewWorld"), (uint32_t)k);
+                if (mouseMoved && ui_hovered(id)) sel = k;
+                bool on = sel == k;
+                char summary[96];
+                bool has = app_save_summary(app, i, summary, sizeof summary);
+                CLAY({ .id = id,
+                       .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 18, 18, 14, 14 }, .childGap = 5,
+                                   .layoutDirection = CLAY_TOP_TO_BOTTOM },
+                       .backgroundColor = cc(on ? NORD2 : dim(NORD1, 150)), .cornerRadius = CLAY_CORNER_RADIUS(12),
+                       .border = { .color = cca(NORD8, on ? 255 : 0), .width = CLAY_BORDER_OUTSIDE(on ? 1 : 0) } }) {
+                    ui_section_title(k == 0 ? "THE MEDIEVAL WORLD · ANNO 1300" : "THE BALTIC AND NORTH SEA · ANNO 1400");
+                    CLAY_TEXT(ui_str(k == 0 ? "Earth" : "The Hanse"), ui_text(FONT_BOLD, 22, NORD6));
+                    CLAY_TEXT(k == 0 ? ui_fmt("From London to Khanbaliq: %d cities in %d realms, on level %d hexes. Spices, silk and porcelain from the east; wool and cloth from the west.",
+                                              def->cityCount, def->realmCount, MAPS[i].level)
+                                     : ui_fmt("%d towns in %d realms around the Baltic and North Sea. Grain and timber from Prussia, furs and wax from Novgorod, herring and stockfish from the north, cloth from Bruges.",
+                                              def->cityCount, def->realmCount),
+                              ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 200)));
+                    CLAY_TEXT(ui_fmt("Begin in %s.", def->start), ui_text(FONT_MEDIUM, 14, NORD4));
+                    if (has) CLAY_TEXT(ui_fmt("Replaces your saved game: %s.", summary), ui_text_wrap(FONT_MEDIUM, 14, NORD13));
+                    else CLAY_TEXT(CLAY_STRING("No saved game in this world yet."), ui_text(FONT_REGULAR, 14, dim(NORD4, 130)));
+                }
+                if (ui_clicked(id)) pending = i;
+            }
+            CLAY_TEXT(CLAY_STRING("Up / Down to choose · Enter to begin · Esc to go back"), ui_text(FONT_REGULAR, 13, dim(NORD4, 110)));
+            ui_control("NewBack", 0, CTRL_BUTTON, "Back", &doBack, 0, 50, false);
+        }
+    }
+}
+
 /* ------------------------------------------------------------- maps */
 
 typedef struct { int level; const char *title; const char *note; } LevelInfo;
@@ -741,7 +809,7 @@ static void map_pick(App *app, int i, bool *chosen)
 static void maps_layout(App *app)
 {
     static bool doBack, chosen;
-    if (doBack || chosen) { doBack = chosen = false; app->screen = SCREEN_TITLE; return; }
+    if (doBack || chosen) { doBack = chosen = false; app->screen = SCREEN_TITLE; app_refresh_save_summary(app); return; }
     float sw = GetScreenWidth() / app->uiScale, sh = GetScreenHeight() / app->uiScale;
     CLAY({ .id = CLAY_ID("MapsRoot"),
            .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .padding = CLAY_PADDING_ALL(30),
@@ -777,11 +845,15 @@ static void maps_layout(App *app)
                 if (ui_clicked(id)) { app_set_trading_level(app, LEVELS[k].level); chosen = true; }
             }
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
+            ui_section_title("TRADING GAME · THE HANSE, ANNO 1400");
+            CLAY_TEXT(CLAY_STRING("A second world on fine hexes, seen from a low, tilted camera. It keeps its own save."),
+                      ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 170)));
+            for (int i = 1; i < MAP_COUNT; i++) if (MAPS[i].world) map_pick(app, i, &chosen);
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
             ui_section_title("REGIONS · EXPLORE ONLY");
             CLAY_TEXT(CLAY_STRING("Fine hexes over one part of the world, seen from a low, tilted camera."),
                       ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 170)));
-            for (int i = 1; i < MAP_COUNT; i++) if (MAPS[i].region == &REGION_HANSE) map_pick(app, i, &chosen);
-            for (int i = 1; i < MAP_COUNT; i++) if (MAPS[i].region && MAPS[i].region != &REGION_HANSE) map_pick(app, i, &chosen);
+            for (int i = 1; i < MAP_COUNT; i++) if (MAPS[i].region && !MAPS[i].world) map_pick(app, i, &chosen);
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
             ui_section_title("STRESS TESTS · EXPLORE ONLY");
             CLAY_TEXT(CLAY_STRING("The real Earth's terrain on ever finer grids. Tiles are computed rather than stored, so even 167 million load in about a second and stream in detail where you look."),
@@ -897,9 +969,10 @@ void ui_draw(App *app)
     ui_apply_raygui_style(s);
 
     Clay_BeginLayout();
-    if (app->screen == SCREEN_TITLE || app->screen == SCREEN_OPTIONS || app->screen == SCREEN_MAPS) {
+    if (app->screen == SCREEN_TITLE || app->screen == SCREEN_OPTIONS || app->screen == SCREEN_MAPS || app->screen == SCREEN_NEWGAME) {
         if (app->screen == SCREEN_TITLE) title_layout(app);
         else if (app->screen == SCREEN_MAPS) maps_layout(app);
+        else if (app->screen == SCREEN_NEWGAME) newgame_layout(app);
         else options_layout(app);
         Clay_RenderCommandArray tcmds = Clay_EndLayout();
         if (app->screen == SCREEN_TITLE) {   /* shade the left side so the menu reads over the globe */
@@ -917,7 +990,11 @@ void ui_draw(App *app)
         top_bar(app);
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) } } }) {
             ui_spacer();
-            if (app->sidePanelOpen) { if (app->world.grid) side_panel_grid(app); else side_panel(app); }
+            if (app->sidePanelOpen) {
+                /* Streamed maps, and regional maps when exploring, inspect grid cells;
+                 * a regional world in play uses the stored tiles like Earth. */
+                if (app->world.grid && (app->viewOnly || !app->world.regional)) side_panel_grid(app); else side_panel(app);
+            }
         }
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 14,
                            .childAlignment = { .y = CLAY_ALIGN_Y_BOTTOM } } }) {

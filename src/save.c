@@ -21,6 +21,14 @@ typedef struct SaveHeader {
     int32_t tileCount, npcCount, goodCount;
 } SaveHeader;
 
+/* Version 4 adds, right after the header, which world the save belongs to
+ * and where the caravan is, so the title screen can describe a save without
+ * building its world. Older saves are all Earth. */
+typedef struct SaveHeaderV4 {
+    int32_t world;          /* WorldDef.id */
+    char place[32];         /* town the caravan is in, "" on the road */
+} SaveHeaderV4;
+
 typedef struct SavedPlayer { int32_t day, tile; int32_t count[GOOD_COUNT]; } SavedPlayer;
 typedef struct SavedNpcV2 { int32_t reputation, stockDay; int32_t count[GOOD_COUNT]; } SavedNpcV2;
 typedef struct SavedNpc { int32_t reputation, stockDay, mood, moodDay; int32_t count[GOOD_COUNT]; } SavedNpc;   /* v3 */
@@ -48,6 +56,16 @@ const char *save_path_for_level(int level)
     const char *dot = strrchr(base, '.');
     int stem = dot ? (int)(dot - base) : (int)strlen(base);
     snprintf(path, sizeof path, "%.*s-L%d%s", stem, base, level, dot ? dot : "");
+    return path;
+}
+
+const char *save_path_for_world(const char *key)
+{
+    static char path[1100];
+    const char *base = save_default_path();
+    const char *dot = strrchr(base, '.');
+    int stem = dot ? (int)(dot - base) : (int)strlen(base);
+    snprintf(path, sizeof path, "%.*s-%s%s", stem, base, key, dot ? dot : "");
     return path;
 }
 
@@ -88,6 +106,11 @@ void save_make_dirs(const char *path)
     }
 }
 
+static int world_id(const World *w)
+{
+    return w->def ? w->def->id : WORLD_ID_EARTH;
+}
+
 static SaveHeader header_for(const World *w, int version)
 {
     SaveHeader h = { { 'H', 'X', 'M', 'S' }, (uint32_t)version, w->seed, w->tileCount, w->npcCount, GOOD_COUNT };
@@ -111,7 +134,14 @@ bool save_write_version(const char *path, const World *w, const Player *p, int v
     SaveHeader h = header_for(w, version);
     SavedPlayer sp = { p->day, p->tile, { 0 } };
     for (int g = 0; g < GOOD_COUNT; g++) sp.count[g] = p->inv.count[g];
-    bool ok = fwrite(&h, sizeof h, 1, f) == 1 && fwrite(&sp, sizeof sp, 1, f) == 1;
+    bool ok = fwrite(&h, sizeof h, 1, f) == 1;
+    if (ok && version >= 4) {
+        SaveHeaderV4 x = { world_id(w), { 0 } };
+        int c = p->tile >= 0 && p->tile < w->tileCount ? w->city[p->tile] : -1;
+        if (c >= 0) snprintf(x.place, sizeof x.place, "%s", w->cities[c].name);
+        ok = fwrite(&x, sizeof x, 1, f) == 1;
+    }
+    ok = ok && fwrite(&sp, sizeof sp, 1, f) == 1;
     for (int i = 0; ok && i < w->npcCount; i++) {
         const Npc *n = &w->npcs[i];
         if (version == 2) {
@@ -132,19 +162,35 @@ bool save_write_version(const char *path, const World *w, const Player *p, int v
     return rename(tmp, path) == 0;
 }
 
-/* Opens a save for this world in a version we can read (2 or 3). Saves made
- * before goods were added hold fewer goods (the header says how many); goods
- * are only ever added at the end, so the missing ones are simply zero. */
-static FILE *open_checked(const char *path, const World *w, int *version, int *goods)
+/* Reads the header of any version we understand (2 to 4). Versions before 4
+ * have no world record and are Earth saves. */
+static FILE *open_header(const char *path, SaveHeader *h, SaveHeaderV4 *x)
 {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
+    memset(x, 0, sizeof *x);
+    x->world = WORLD_ID_EARTH;
+    if (fread(h, sizeof *h, 1, f) != 1 || memcmp(h->magic, "HXMS", 4) != 0 || h->version < 2 || h->version > SAVE_VERSION ||
+        h->goodCount < 1 || h->goodCount > GOOD_COUNT || (h->version >= 4 && fread(x, sizeof *x, 1, f) != 1)) {
+        fclose(f);
+        return NULL;
+    }
+    x->place[sizeof x->place - 1] = 0;
+    return f;
+}
+
+/* Opens a save for this world. Saves made before goods were added hold fewer
+ * goods (the header says how many); goods are only ever added at the end, so
+ * the missing ones are simply zero. */
+static FILE *open_checked(const char *path, const World *w, int *version, int *goods)
+{
     SaveHeader h, want = header_for(w, SAVE_VERSION);
-    if (fread(&h, sizeof h, 1, f) != 1 || (h.version != 2 && h.version != SAVE_VERSION) ||
-        h.goodCount < 1 || h.goodCount > GOOD_COUNT) { fclose(f); return NULL; }
+    SaveHeaderV4 x;
+    FILE *f = open_header(path, &h, &x);
+    if (!f) return NULL;
     want.version = h.version;
     want.goodCount = h.goodCount;
-    if (memcmp(&h, &want, sizeof h) != 0) { fclose(f); return NULL; }
+    if (memcmp(&h, &want, sizeof h) != 0 || x.world != world_id(w)) { fclose(f); return NULL; }
     if (version) *version = (int)h.version;
     *goods = h.goodCount;
     return f;
@@ -171,6 +217,23 @@ static bool valid_player(const World *w, const SavedPlayer *sp)
 {
     if (sp->day < 1 || sp->tile < 0 || sp->tile >= w->tileCount) return false;
     for (int g = 0; g < GOOD_COUNT; g++) if (sp->count[g] < 0) return false;
+    return true;
+}
+
+bool save_info(const char *path, SaveInfo *out)
+{
+    SaveHeader h;
+    SaveHeaderV4 x;
+    FILE *f = open_header(path, &h, &x);
+    if (!f) return false;
+    SavedPlayer sp;
+    bool ok = read_player(f, h.goodCount, &sp) && sp.day >= 1;
+    fclose(f);
+    if (!ok) return false;
+    Inventory inv = { 0 };
+    for (int g = 0; g < GOOD_COUNT; g++) inv.count[g] = sp.count[g];
+    *out = (SaveInfo){ (int)h.version, x.world, sp.day, sp.tile, inv_purse(&inv), { 0 } };
+    snprintf(out->place, sizeof out->place, "%s", x.place);
     return true;
 }
 

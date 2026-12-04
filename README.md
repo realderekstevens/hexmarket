@@ -36,8 +36,14 @@ Milestone 1 in progress. Working now:
   skip them all; turn it off in Options. `HEXMARKET_SPLASH=<seconds>` renders
   one frame of it.
 - **Title screen and saves:** a menu you can drive with the mouse or Up/Down
-  and Enter, with the globe off to the right. Continue or start a new game. The game autosaves after
-  deals, on arrival and on quit (`~/.local/share/hexmarket/save.dat`).
+  and Enter, with the globe off to the right. Continue or start a new game.
+  New game asks which world: Earth, Anno 1300 (begin in Constantinople) or
+  the Hanse, Anno 1400 (begin in Lübeck), and warns if it would replace that
+  world's save. The game autosaves after deals, on arrival and on quit. Each
+  world keeps its own save (`~/.local/share/hexmarket/save.dat` for Earth,
+  `save-L6.dat` and so on for finer Earth levels, `save-hanse.dat` for the
+  Hanse). Saves record their world and the town you're in (version 4);
+  older saves load as Earth.
 
 - **Haggling:** put fewer coins in your offer than they ask and press Offer.
   Each trader has a temperament (frugal, haggle, close-to-deal, reaching-deal):
@@ -92,7 +98,7 @@ Milestone 1 in progress. Working now:
   44–56° N, 2–20° E (dashed box) and tilts 24° so the Earth's curve shows.
   56 real cities, the 17 largest always labelled (`src/regions.c`).
   `HEXMARKET_MAP=4` or `5` opens them directly.
-- **Hanseatic League** (Regions, level 9, ~14 km hexes): the Baltic and North
+- **The Hanse, Anno 1400** (its own section of the map menu, level 9, ~14 km hexes): the Baltic and North
   Sea c. 1400, 50.5–61.5° N, 2° W–34° E. Leading Hanse towns in gold, the four
   Kontore (London, Bruges, Bergen, Novgorod) as blue squares, 47 places in
   all. `HEXMARKET_MAP=6`. Unlike the other streamed maps, its region box is
@@ -104,7 +110,9 @@ Milestone 1 in progress. Working now:
   and its own goods list and origins (stockfish from Bergen's Kalmar Union, wax
   and furs from Novgorod, amber and pitch from the Order, Flemish cloth and
   southern spices through Bruges). Coastal boats already reach Visby (10 days
-  from Lübeck), London and Bergen. It becomes a New game choice next.
+  from Lübeck), London and Bergen. Choose it under New game to play it; on
+  this map a click picks the stored tile, so markets and travel work as on
+  Earth. `HEXMARKET_MAP=6` still opens it in explore mode.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth
@@ -144,7 +152,8 @@ Tests: `ctest --test-dir build` (or `./build/test_economy --routes`).
 view, saves a screenshot and exits. Use tile `-2` to select the tile under
 lat,lon. Add `HEXMARKET_MARKET=1` to open the local market (and
 `HEXMARKET_HAGGLE=1` to offer 85% of the price in coins; `HEXMARKET_MOUSE=x,y` holds the mouse there for hover states; `HEXMARKET_BALANCE=1` or `short` puts coins in the sample deal; `HEXMARKET_DRAG=spot,good` holds a tile as if dragged; `HEXMARKET_TALK=0..3` asks who/needs/advice/goodbye, with `HEXMARKET_REP=n` for reputation; `HEXMARKET_TRADER=i` picks a trader, `HEXMARKET_REACT=0..7` holds an expression), `HEXMARKET_TRAVEL=1` to set out for the
-selected tile, `HEXMARKET_START=<city>` to begin elsewhere, or
+selected tile, `HEXMARKET_START=<city>` to begin elsewhere, `HEXMARKET_WORLD=6` to play the
+Hanse instead of Earth, `HEXMARKET_NEWGAME=1` for the world picker, or
 `HEXMARKET_GIVE=<good index>:<count>` to add goods, `HEXMARKET_ROUTE=lat,lon,lat,lon` to draw a route on the Hanse map, or `HEXMARKET_LEVEL=7` for the trading map's level, `HEXMARKET_OPTIONS=1` for the
 Options screen, `HEXMARKET_MAPS=1` for the map menu, `HEXMARKET_MAP=1..3` to explore
 the level 10 map (`HEXMARKET_FRAMES=n` sets the screenshot frame and logs FPS). Screenshot runs only write a

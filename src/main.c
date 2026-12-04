@@ -151,7 +151,7 @@ static void update_journey(App *app, float dt)
             if (city >= 0) app_log(app, "Arrived in %s on day %d after %.0f days; provisions cost %d d.", w->cities[city].name, app->player.day, j->daysSpent, j->paid);
             else app_log(app, "The caravan halts in the %s on day %d.", TextToLower(terrain_name(w->terrain[app->player.tile])), app->player.day);
             route_free(&j->trip);
-            app->globe.selectedTile = app->player.tile;
+            globe_select_tile(&app->globe, &app->world, app->player.tile);
             j->planTarget = -1;
             app_save(app);
         } else {
@@ -172,7 +172,7 @@ MapDef MAPS[] = {
       10, WORLD_IMPLICIT, &REGION_HRE },
     { "Holy Roman Empire: level 11", "The same region on ~3.4 km hexes: 4x the detail, valleys and coasts in finer steps.",
       11, WORLD_IMPLICIT, &REGION_HRE },
-    { "Hanseatic League: level 9", "The Baltic and North Sea, c. 1400, on ~14 km hexes. Lübeck, Hamburg, Danzig, Riga and the Kontore from London to Novgorod.",
+    { "The Hanse, Anno 1400", "The trading game in the Baltic and North Sea, on ~14 km hexes. Lübeck, Hamburg, Danzig, Riga and the Kontore from London to Novgorod.",
       9, WORLD_IMPLICIT, &REGION_HANSE, &WORLD_HANSE_1400 },
 };
 
@@ -338,26 +338,41 @@ static void reset_session(App *app)
 static void begin_play(App *app)
 {
     World *w = &app->world;
-    app->globe.selectedTile = app->player.tile; /* so "Enter market" is right there */
+    globe_select_tile(&app->globe, &app->world, app->player.tile); /* so "Enter market" is right there */
     app->sidePanelOpen = true;
     app->logOpen = true;
     app->screen = SCREEN_GAME;
+    globe_set_region(&app->globe, w, MAPS[app->mapLoaded].region);   /* regional worlds: low, tilted camera */
     globe_look_at(&app->globe, w->lat[app->player.tile], w->lon[app->player.tile]);
-    app->globe.targetDistance = w->radius * 2.4f;
+    if (!app->globe.region) app->globe.targetDistance = w->radius * 2.4f;
 }
 
-static void ensure_trading_map(App *app)
+bool app_map_playable(int index)
 {
-    if (app->mapLoaded != 0 || app->loadedLevel != MAPS[0].level) app_load_map(app, 0);
+    return index >= 0 && index < MAP_COUNT && (MAPS[index].detail == WORLD_FULL || MAPS[index].world);
+}
+
+/* Earth keeps a save per level; a regional world has one save of its own. */
+static const char *save_path_for_map(int index)
+{
+    return MAPS[index].world ? save_path_for_world(MAPS[index].world->key) : save_path_for_level(MAPS[index].level);
+}
+
+/* Load the selected world for play (Earth if a test map is selected). */
+static void ensure_world(App *app)
+{
+    int i = app_map_playable(app->mapSelected) ? app->mapSelected : 0;
+    if (app->mapLoaded != i || app->loadedLevel != MAPS[i].level) app_load_map(app, i);
     app->viewOnly = false;
-    app->mapSelected = 0;
+    app->mapSelected = i;
 }
 
 void app_new_game(App *app)
 {
-    ensure_trading_map(app);
+    ensure_world(app);
     World *w = &app->world;
     reset_session(app);
+    const char *start = w->def && w->def->start ? w->def->start : "Constantinople";
 
     /* Start with a packhorse, some coin and a little wool to sell. */
     app->player = (Player){ .day = 1, .tile = -1 };
@@ -365,19 +380,20 @@ void app_new_game(App *app)
     app->player.inv.count[GOOD_PACKHORSE] = 1;
     app->player.inv.count[GOOD_RAW_WOOL] = 3;
     for (int c = 0; c < w->cityCount; c++)
-        if (TextIsEqual(w->cities[c].name, "Constantinople")) app->player.tile = w->cities[c].tile;
+        if (TextIsEqual(w->cities[c].name, start)) app->player.tile = w->cities[c].tile;
+    if (app->player.tile < 0) app->player.tile = w->cities[0].tile;
 
     begin_play(app);
-    app_log(app, "Welcome to Hexmarket. %d cities, %d realms, %d traders.", w->cityCount, w->realmCount, w->npcCount);
-    app_log(app, "Your caravan rests in Constantinople. Buy low, travel, sell high.");
+    app_log(app, "Welcome to %s. %d towns, %d realms, %d traders.", MAPS[app->mapLoaded].name, w->cityCount, w->realmCount, w->npcCount);
+    app_log(app, "Your caravan rests in %s. Buy low, travel, sell high.", w->cities[w->city[app->player.tile]].name);
     app_save(app);
 }
 
 void app_continue_game(App *app)
 {
-    ensure_trading_map(app);
+    ensure_world(app);
     reset_session(app);
-    if (!save_read(save_path_for_level(app->loadedLevel), &app->world, &app->player)) {
+    if (!save_read(save_path_for_map(app->mapLoaded), &app->world, &app->player)) {
         app_new_game(app);
         app_log(app, "The saved game could not be read, so a new one was started.");
         return;
@@ -391,21 +407,28 @@ void app_continue_game(App *app)
 void app_save(App *app)
 {
     if (app->screen != SCREEN_GAME || app->noSave || app->viewOnly) return;
-    if (!save_write(save_path_for_level(app->loadedLevel), &app->world, &app->player))
-        app_log(app, "Could not save the game to %s.", save_path_for_level(app->loadedLevel));
+    if (!save_write(save_path_for_map(app->mapLoaded), &app->world, &app->player))
+        app_log(app, "Could not save the game to %s.", save_path_for_map(app->mapLoaded));
+}
+
+bool app_save_summary(const App *app, int index, char *out, int len)
+{
+    SaveInfo info;
+    if (!app_map_playable(index) || !save_info(save_path_for_map(index), &info)) return false;
+    if (info.world != (MAPS[index].world ? MAPS[index].world->id : WORLD_ID_EARTH)) return false;
+    const char *place = info.place[0] ? info.place : "the wilds";
+    /* Saves before version 4 don't name the town: look it up if that world is loaded. */
+    const World *w = &app->world;
+    if (info.version < 4 && app->mapLoaded == index && app->loadedLevel == MAPS[index].level && info.tile >= 0 &&
+        info.tile < w->tileCount && w->city[info.tile] >= 0)
+        place = w->cities[w->city[info.tile]].name;
+    snprintf(out, (size_t)len, "Day %d in %s, with %d d in your purse", info.day, place, info.purse);
+    return true;
 }
 
 void app_refresh_save_summary(App *app)
 {
-    Player p = { 0 };
-    app->hasSave = false;
-    if (app->mapLoaded != 0) return;   /* the save belongs to the trading map */
-    app->hasSave = save_peek(save_path_for_level(app->loadedLevel), &app->world, &p);
-    if (app->hasSave) {
-        int city = app->world.city[p.tile];
-        snprintf(app->saveSummary, sizeof app->saveSummary, "Day %d in %s, with %d d in your purse",
-                 p.day, city >= 0 ? app->world.cities[city].name : "the wilds", inv_purse(&p.inv));
-    }
+    app->hasSave = app_save_summary(app, app->mapSelected, app->saveSummary, sizeof app->saveSummary);
 }
 
 void app_to_title(App *app)
@@ -466,6 +489,10 @@ int main(void)
     app.globe.distance = app.globe.targetDistance;
     app.globe.selectedTile = -1;
     /* Screenshot/debug hooks below start straight in the game. */
+    /* HEXMARKET_WORLD=<map index> picks the world those hooks start in. */
+    if (getenv("HEXMARKET_WORLD") && app_map_playable(atoi(getenv("HEXMARKET_WORLD")))) app.mapSelected = atoi(getenv("HEXMARKET_WORLD"));
+    app_refresh_save_summary(&app);
+    if (getenv("HEXMARKET_NEWGAME")) app.screen = SCREEN_NEWGAME;
     if (!getenv("HEXMARKET_MAP") && (getenv("HEXMARKET_LOOK") || getenv("HEXMARKET_MARKET") || getenv("HEXMARKET_TRAVEL"))) app_new_game(&app);
     /* HEXMARKET_GIVE=<good index>:<count> adds goods to your pack (testing). */
     if (getenv("HEXMARKET_GIVE") && app.screen == SCREEN_GAME) {
@@ -495,7 +522,7 @@ int main(void)
         for (int c = 0; c < app.world.cityCount; c++)
             if (TextIsEqual(app.world.cities[c].name, getenv("HEXMARKET_START"))) {
                 app.player.tile = app.world.cities[c].tile;
-                app.globe.selectedTile = app.player.tile;
+                globe_select_tile(&app.globe, &app.world, app.player.tile);
                 globe_look_at(&app.globe, app.world.lat[app.player.tile], app.world.lon[app.player.tile]);
             }
     }
@@ -511,7 +538,7 @@ int main(void)
         globe_look_at(&app.globe, la, lo);
         app.globe.distance = app.globe.targetDistance = zoom * app.world.radius;
         if (tile == -2) tile = world_tile_nearest(&app.world, earth_latlon_to_unit(la, lo));
-        if (tile >= 0 && tile < app.world.tileCount) { app.globe.selectedTile = tile; on_selection(&app); }
+        if (tile >= 0 && tile < app.world.tileCount) { globe_select_tile(&app.globe, &app.world, tile); on_selection(&app); }
     }
     /* HEXMARKET_ROUTE=lat,lon,lat,lon plans a route on a stored-tile map and
      * draws it (testing regional tiles before the map has towns). */
@@ -609,7 +636,7 @@ int main(void)
         }
 
         bool pointerOnUi = ui_begin_frame(&app);
-        if (app.screen == SCREEN_TITLE || app.screen == SCREEN_OPTIONS || app.screen == SCREEN_MAPS) {
+        if (app.screen == SCREEN_TITLE || app.screen == SCREEN_OPTIONS || app.screen == SCREEN_MAPS || app.screen == SCREEN_NEWGAME) {
             app.globe.yaw += 0.07f * dt;          /* slow drift on the title screen */
             float shift = app.screen == SCREEN_TITLE ? 0.22f * fminf(1.0f, GetScreenWidth() / (float)GetScreenHeight() / 1.5f) : 0.0f;
             app.globe.shiftX = Lerp(app.globe.shiftX, shift, 1.0f - expf(-5.0f * dt));
@@ -644,7 +671,7 @@ int main(void)
             globe_draw_route(&app.globe, &app.world, testRoute.tiles, testRoute.count, 0,
                              app.world.tiles[testRoute.tiles[0]].center, app.uiScale, NORD13);
         if (app.screen == SCREEN_GAME && app.globe.region)
-            globe_draw_region(&app.globe, &app.world, app.fontMedium, app.fontBold, app.uiScale);
+            globe_draw_region(&app.globe, &app.world, app.fontMedium, app.fontBold, app.uiScale, app.viewOnly);   /* in play the towns label themselves */
         ui_draw(&app);
         if (app.fade > 0) {   /* ease in from the intro */
             DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(THEME_SPACE, app.fade));

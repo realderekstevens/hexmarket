@@ -615,6 +615,20 @@ int main(int argc, char **argv)
             n->reputation = 7;
         }
 
+        /* Version 4 records the world and the town; the title screen reads
+         * that without building the world. */
+        CHECK(save_write(path, &w, &p), "v4 save writes");
+        SaveInfo info;
+        CHECK(save_info(path, &info) && info.version == 4 && info.world == WORLD_ID_EARTH && info.day == 42 &&
+              info.purse == inv_purse(&p.inv) && !strcmp(info.place, "Venice"), "v4 save info: Earth, day 42 in Venice");
+
+        /* A version 3 save still loads, as Earth, with no place recorded. */
+        CHECK(save_write_version(path, &w, &p, 3), "v3 save writes");
+        n->reputation = 0;
+        CHECK(save_read(path, &w, &back) && n->reputation == 7 && back.day == 42, "v3 save loads");
+        CHECK(save_info(path, &info) && info.version == 3 && info.world == WORLD_ID_EARTH && info.place[0] == 0 &&
+              info.tile == p.tile, "v3 save info: Earth, place looked up from the tile");
+
         /* A save from a different world is refused and changes nothing. */
         World other = w;
         other.seed = w.seed + 1;
@@ -733,6 +747,41 @@ int main(int argc, char **argv)
         }
         if (argc > 2 && !strcmp(argv[1], "--hanse"))
             for (int c = 0; c < hw.cityCount; c++) if (!strcmp(hw.cities[c].name, argv[2])) dump_city(&hw, c);
+
+        /* Save and load in the Hanse world; a Hanse save never loads into
+         * Earth, nor an Earth save into the Hanse. */
+        {
+            const char *path = "test_save_hanse.dat";
+            int lubeck = -1;
+            for (int c = 0; c < hw.cityCount; c++) if (!strcmp(hw.cities[c].name, "Lübeck")) lubeck = c;
+            Player p = { .day = 17, .tile = hw.cities[lubeck].tile };
+            inv_set_purse(&p.inv, 777);
+            p.inv.count[GOOD_STOCKFISH] = 4;
+            Npc *n = &hw.npcs[hw.cities[lubeck].firstNpc];
+            n->reputation = 11;
+            n->mood = 30;
+            n->moodDay = 16;
+            Inventory stock = n->stock;
+            CHECK(save_write(path, &hw, &p), "Hanse save writes");
+            SaveInfo info;
+            CHECK(save_info(path, &info) && info.world == WORLD_ID_HANSE && info.day == 17 && !strcmp(info.place, "Lübeck"),
+                  "Hanse save info: day 17 in Lübeck");
+            n->reputation = 0;
+            n->mood = 0;
+            memset(&n->stock, 0, sizeof n->stock);
+            Player back = { 0 };
+            CHECK(save_read(path, &hw, &back) && back.day == 17 && back.tile == p.tile && back.inv.count[GOOD_STOCKFISH] == 4 &&
+                  inv_purse(&back.inv) == 777, "Hanse player restored");
+            CHECK(n->reputation == 11 && n->mood == 30 && n->moodDay == 16 && memcmp(&n->stock, &stock, sizeof stock) == 0,
+                  "Hanse trader restored");
+            Player untouched = { .day = 9 };
+            CHECK(!save_read(path, &w, &untouched) && !save_peek(path, &w, &untouched) && untouched.day == 9,
+                  "Hanse save refused by Earth");
+            /* Same sizes but recorded as Earth (a v3 file has no world): refused. */
+            CHECK(save_write_version(path, &hw, &p, 3), "Hanse-sized v3 save writes");
+            CHECK(!save_read(path, &hw, &untouched) && untouched.day == 9, "a v3 save is Earth's, refused by the Hanse");
+            remove(path);
+        }
         world_free(&hw);
     }
 

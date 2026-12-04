@@ -92,7 +92,12 @@ typedef struct WorldDef {
     int level;              /* regional worlds: grid level, and the lat/lon box */
     float box[4];           /* lat0, lat1, lon0, lon1 (level 0 = the whole Earth) */
     int8_t origin[GOOD_COUNT];   /* the realm each good comes from, NO_REALM, or NOT_IN_WORLD */
+    int id;                 /* recorded in saves: WORLD_ID_EARTH, WORLD_ID_HANSE */
+    const char *key;        /* short name for files: "earth", "hanse" */
+    const char *start;      /* the town a new game begins in */
 } WorldDef;
+
+enum { WORLD_ID_EARTH = 0, WORLD_ID_HANSE = 1 };
 
 extern const WorldDef WORLD_EARTH_1300;     /* world_earth.c */
 extern const WorldDef WORLD_HANSE_1400;     /* world_hanse.c */

@@ -82,6 +82,7 @@ const WorldDef WORLD_HANSE_1400 = {
     CITIES, (int)(sizeof CITIES / sizeof CITIES[0]),
     NULL, 0,                     /* no banned goods yet (an open question) */
     .realmReachDeg = 2.5f,
+    .id = WORLD_ID_HANSE, .key = "hanse", .start = "Lübeck",
     .level = 9,
     .box = { 50.5f, 61.5f, -2.0f, 34.0f },
     .origin = {

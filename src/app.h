@@ -49,7 +49,7 @@ typedef struct Journey {
     int paid;               /* provisions paid so far */
 } Journey;
 
-typedef enum Screen { SCREEN_SPLASH, SCREEN_TITLE, SCREEN_GAME, SCREEN_OPTIONS, SCREEN_MAPS } Screen;
+typedef enum Screen { SCREEN_SPLASH, SCREEN_TITLE, SCREEN_GAME, SCREEN_OPTIONS, SCREEN_MAPS, SCREEN_NEWGAME } Screen;
 
 /* Saved in settings.ini next to the saves. */
 typedef struct Settings {
@@ -116,7 +116,10 @@ void app_close_options(App *app);           /* applies and saves settings */
 void app_apply_settings(App *app);
 void app_set_trading_level(App *app, int level);   /* pick the trading map's detail (5..8) */
 void app_save(App *app);                    /* autosave; no-op outside a game */
-void app_refresh_save_summary(App *app);
+void app_refresh_save_summary(App *app);   /* for the selected map */
+bool app_map_playable(int index);           /* a trading world (Earth or a regional world), not a test map */
+/* "Day 42 in Venice, with 900 d in your purse" for that map's save, if it has one. */
+bool app_save_summary(const App *app, int index, char *out, int len);
 int  app_player_city(const App *app);       /* city index the caravan is in, or -1 */
 void app_open_market(App *app, int city);
 void app_close_market(App *app);
