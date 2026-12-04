@@ -633,8 +633,8 @@ static void middle_column(App *app, Npc *n, Deal *d)
 {
     World *w = &app->world;
     Market *m = &app->market;
-    static bool doDeal, doClear, doBalance, talk[4];
-    for (int t = 0; t < 4; t++) {
+    static bool doDeal, doClear, doBalance, talk[TALK_COUNT];
+    for (int t = 0; t < TALK_COUNT; t++) {
         if (!talk[t]) continue;
         talk[t] = false;
         char line[256];
@@ -699,10 +699,15 @@ static void middle_column(App *app, Npc *n, Deal *d)
 
         /* Things to say. */
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 8, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-            static const char *TALK[4] = { "Who are you?", "What do you need?", "Any advice?", "Goodbye" };
+            static const char *TALK[TALK_COUNT] = { [TALK_WHO] = "Who are you?", [TALK_NEEDS] = "What do you need?", [TALK_ADVICE] = "Any advice?",
+                                                    [TALK_GOODBYE] = "Goodbye", [TALK_TRADE] = "How's trade?" };
+            static const int ROWS[2][3] = { { TALK_WHO, TALK_NEEDS, TALK_TRADE }, { TALK_ADVICE, TALK_GOODBYE, -1 } };
             for (int row = 0; row < 2; row++) {
                 CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 8 } }) {
-                    for (int t = row * 2; t < row * 2 + 2; t++) ui_control("Talk", t, CTRL_BUTTON, TALK[t], &talk[t], 0, 38, false);
+                    for (int k = 0; k < 3 && ROWS[row][k] >= 0; k++) {
+                        int t = ROWS[row][k];
+                        ui_control("Talk", t, CTRL_BUTTON, TALK[t], &talk[t], 0, 38, false);
+                    }
                 }
             }
         }

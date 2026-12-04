@@ -270,6 +270,14 @@ Milestone 1 in progress. Working now:
   than it grows", "The salt pans turn out more than Lüneburg can use",
   "Plenty sold in Visby lately". After two months grain runs from x0.59
   in Danzig to x1.38 in London.
+- **How's trade?** A new thing to ask any trader. They talk about their
+  town: one of its three worst shortages (the trader and the day choose
+  which), the nearest town that has it cheap, and what its works make
+  cheap. "We drink more beer than we brew, so it's dear here. Bring some
+  from Hamburg and you'll do well. Flemish cloth is cheap here, with the
+  looms on our doorstep." The wording varies; what they say always
+  matches the prices. Advice now gives the reason too: "They pay well for
+  grain in London, I hear: London eats more than it grows."
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth

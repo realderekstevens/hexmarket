@@ -1304,6 +1304,39 @@ int main(int argc, char **argv)
                 supply_reset(&hw, 1);
             }
 
+            /* How's trade? Traders talk about their town, and it matches the prices. */
+            {
+                supply_reset(&hw, 1);
+                supply_settle(&hw, 61);
+                bool allSay = true, honest = true;
+                for (int c = 0; c < hw.cityCount; c++) {
+                    if (!hw.cities[c].npcCount) continue;
+                    Npc *t = &hw.npcs[hw.cities[c].firstNpc];
+                    Inventory none = { 0 };
+                    char line[320];
+                    allSay &= dialogue_say(&hw, t, &none, c, 61, TALK_TRADE, line, sizeof line) && strlen(line) > 20 && line[0] == '"';
+                    int cheap, dear, from;
+                    dialogue_town_picks(&hw, c, (int)((t->seed ^ (61u * 2654435761u)) % 3), &cheap, &dear, &from);
+                    if (cheap >= 0) honest &= supply_level(&hw, c, cheap) < 0.95f && strstr(line, GOODS[cheap].name + 1) != NULL;
+                    if (dear >= 0) honest &= supply_level(&hw, c, dear) > 1.05f && strstr(line, GOODS[dear].name + 1) != NULL;
+                    if (from >= 0) honest &= dear >= 0 && supply_level(&hw, from, dear) < supply_level(&hw, c, dear) && strstr(line, hw.cities[from].name) != NULL;
+                    if (!honest) { printf("  %s: %s\n", hw.cities[c].name, line); break; }
+                }
+                CHECK(allSay, "every town's traders talk about trade");
+                CHECK(honest, "what they say matches the prices");
+                int cheap, dear, from;
+                dialogue_town_picks(&hw, city[LON], 0, &cheap, &dear, &from);
+                CHECK(dear == GOOD_GRAIN && from == city[DAN], "in London: grain is dear, bring it from Danzig");
+                dialogue_town_picks(&hw, city[LUN], 0, &cheap, &dear, &from);
+                CHECK(cheap == GOOD_SALT, "in Lüneburg: salt is cheap");
+                Npc *lt = &hw.npcs[hw.cities[city[LUN]].firstNpc];
+                Inventory none = { 0 };
+                char line[320];
+                dialogue_say(&hw, lt, &none, city[LUN], 61, TALK_TRADE, line, sizeof line);
+                CHECK(strstr(line, "salt pans") != NULL, "Lüneburg: %s", line);
+                supply_reset(&hw, 1);
+            }
+
             /* Ten years of the Hanse with nobody trading: mints, the drain on coin,
              * mining policy and road upkeep should settle into cycles, not run away. */
             {

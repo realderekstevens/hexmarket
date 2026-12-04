@@ -28,6 +28,8 @@ int   works_employed(const struct World *w, int city);
 float town_need_d(int good);
 /* Units of a good a town uses a day. */
 float town_use(const struct World *w, int city, int good);
+/* The town's work making a good, or NULL. */
+const struct WorkDef *town_work(const struct World *w, int city, int good);
 /* d a day of a good made at a town's works (good < 0: of everything). */
 float work_made_d(const struct World *w, int city, int good);
 /* Why a good is cheap or dear in a town, in a short phrase ("the salt

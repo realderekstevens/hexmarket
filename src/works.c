@@ -102,3 +102,10 @@ void town_price_reason(const World *w, int city, int good, char *out, int len)
     }
     if (out[0] >= 'a' && out[0] <= 'z') out[0] = (char)(out[0] - 'a' + 'A');
 }
+
+const WorkDef *town_work(const World *w, int city, int good)
+{
+    for (int i = 0; w->def && i < w->def->workCount; i++)
+        if (w->def->works[i].good == good && work_city(w, &w->def->works[i]) == city) return &w->def->works[i];
+    return NULL;
+}

@@ -857,7 +857,7 @@ int main(void)
         for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g))
             if (n->stock.count[g]) { app.market.basket.buy[g] = 1; break; }
         if (app.market.from < 0) app.market.basket.sell[GOOD_RAW_WOOL] = 2;
-        /* HEXMARKET_TALK=0..3 asks the trader something (who, needs, advice, goodbye). */
+        /* HEXMARKET_TALK=0..4 asks the trader something (who, needs, advice, goodbye, trade). */
         if (getenv("HEXMARKET_TALK")) {
             n->reputation = getenv("HEXMARKET_REP") ? atoi(getenv("HEXMARKET_REP")) : n->reputation;
             dialogue_say(&app.world, n, &app.player.inv, app.market.city, app.player.day, (TalkTopic)atoi(getenv("HEXMARKET_TALK")),

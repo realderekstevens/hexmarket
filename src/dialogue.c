@@ -4,6 +4,8 @@
 #include "world.h"
 #include "law.h"
 #include "haggle.h"
+#include "supply.h"
+#include "works.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -150,8 +152,15 @@ static bool price_tip(const struct World *w, const Npc *n, const Inventory *play
     good_in_text(bestG, name, sizeof name);
     const char *verb = carrying ? "Take your" : "Buy";
     const char *town = w->cities[bestC].name;
-    if (rep >= ADVICE_REP_PRICE) {
+    char why[160];
+    town_price_reason(w, bestC, bestG, why, sizeof why);
+    if (why[0] && !strstr(why, "lately")) why[0] = (char)tolower((unsigned char)why[0]); else why[0] = 0;
+    if (rep >= ADVICE_REP_PRICE && why[0]) {
+        snprintf(out, len, "\"%s %s to %s: %s. Traders there pay up to %d d.\"", verb, name, town, why, bestP);
+    } else if (rep >= ADVICE_REP_PRICE) {
         snprintf(out, len, "\"%s %s to %s. Traders there pay up to %d d.\"", verb, name, town, bestP);
+    } else if (rep >= ADVICE_REP_TOWN && why[0]) {
+        snprintf(out, len, "\"They pay well for %s in %s, I hear: %s.\"", name, town, why);
     } else if (rep >= ADVICE_REP_TOWN) {
         if (carrying) snprintf(out, len, "\"They pay well for %s in %s, I hear.\"", name, town);
         else snprintf(out, len, "\"%c%s fetches more in %s than here, I hear.\"", toupper((unsigned char)name[0]), name + 1, town);
@@ -202,6 +211,93 @@ static bool advice(const struct World *w, Npc *n, const Inventory *player, int c
     return market_tip(w, city, day, out, len);
 }
 
+/* "Iron bars" take "are"; "salt" takes "is" (not "glass"). */
+static bool good_plural(int g)
+{
+    size_t n = strlen(GOODS[g].name);
+    return n > 2 && GOODS[g].name[n - 1] == 's' && GOODS[g].name[n - 2] != 's';
+}
+
+void dialogue_town_picks(const struct World *w, int city, int pick, int *cheap, int *dear, int *from)
+{
+    *cheap = *dear = *from = -1;
+    float lo = 0.95f;
+    int top[3] = { -1, -1, -1 };
+    for (int g = 0; g < GOOD_COUNT; g++) {
+        if (good_is_coin(g) || !world_has_good(w, g) || good_has_tag(g, TAG_ANIMAL)) continue;
+        float l = supply_level(w, city, g);
+        if (l < lo) { lo = l; *cheap = g; }
+        if (l <= 1.05f) continue;
+        for (int k = 0; k < 3; k++)    /* keep the three dearest, dearest first */
+            if (top[k] < 0 || l > supply_level(w, city, top[k])) {
+                for (int j = 2; j > k; j--) top[j] = top[j - 1];
+                top[k] = g;
+                break;
+            }
+    }
+    int count = 0;
+    while (count < 3 && top[count] >= 0) count++;
+    if (!count) return;
+    *dear = top[(pick < 0 ? 0 : pick) % count];
+    float here = supply_level(w, city, *dear), bestD = 1e9f;
+    for (int c = 0; c < w->cityCount; c++) {
+        if (c == city) continue;
+        float l = supply_level(w, c, *dear);
+        float d = city_distance(w, city, c);
+        if (l < 0.95f && l < here * 0.9f && d < bestD) { bestD = d; *from = c; }
+    }
+}
+
+/* How's trade? One of the town's shortages and where to fetch it, and
+ * what its works make cheap. Wording varies with the trader and the day. */
+static void trade_talk(const struct World *w, const Npc *n, int city, int day, char *out, int len)
+{
+    uint32_t roll = n->seed ^ ((uint32_t)day * 2654435761u);
+    int cheap, dear, from;
+    dialogue_town_picks(w, city, (int)(roll % 3), &cheap, &dear, &from);
+    char said[320] = "", name[40];
+    size_t u = 0;
+    if (dear >= 0) {
+        good_in_text(dear, name, sizeof name);
+        bool pl = good_plural(dear);
+        const char *is = pl ? "they're" : "it's";
+        if (town_use(w, city, dear) <= 0) {
+            u += snprintf(said + u, sizeof said - u, "%c%s %s been bought up lately, so %s dear here.", toupper((unsigned char)name[0]), name + 1, pl ? "have" : "has", is);
+        } else {
+            const char *verb = work_made_d(w, city, dear) > 0 ? "go through more" :
+                               good_has_tag(dear, TAG_FOOD) ? "eat more" : good_has_tag(dear, TAG_DRINK) ? "drink more" : "go through more";
+            bool fish = dear == GOOD_SALT_FISH || dear == GOOD_STOCKFISH, crop = dear == GOOD_GRAIN || dear == GOOD_FLAX;
+            const char *than = work_made_d(w, city, dear) > 0 ? "make" : fish ? "catch" : crop ? "grow" :
+                               good_has_tag(dear, TAG_DRINK) ? "brew" : "make";
+            switch ((roll >> 4) % 3) {
+            case 0: u += snprintf(said + u, sizeof said - u, "We %s %s than we %s, so %s dear here.", verb, name, than, is); break;
+            case 1: u += snprintf(said + u, sizeof said - u, "Folk here can't get enough %s, and %s dear for it.", name, is); break;
+            default: u += snprintf(said + u, sizeof said - u, "%c%s is what %s is short of.", toupper((unsigned char)name[0]), name + 1, w->cities[city].name); break;
+            }
+        }
+        if (from >= 0) {
+            const char *f = w->cities[from].name;
+            switch ((roll >> 8) % 3) {
+            case 0: u += snprintf(said + u, sizeof said - u, " Bring some from %s and you'll do well.", f); break;
+            case 1: u += snprintf(said + u, sizeof said - u, " %s has plenty, if you're going that way.", f); break;
+            default: u += snprintf(said + u, sizeof said - u, " They have %s cheap in %s.", pl ? "them" : "it", f); break;
+            }
+        }
+    }
+    if (cheap >= 0 && u < sizeof said) {
+        good_in_text(cheap, name, sizeof name);
+        const WorkDef *wk = town_work(w, city, cheap);
+        const char *verb = good_plural(cheap) ? "are" : "is";
+        const char *sp = u ? " " : "";
+        if (wk && (roll >> 12) % 2)
+            u += snprintf(said + u, sizeof said - u, "%s%c%s %s cheap here, with %s on our doorstep.", sp, toupper((unsigned char)name[0]), name + 1, verb, wk->about);
+        else if (wk) u += snprintf(said + u, sizeof said - u, "%sThanks to %s, %s %s cheap here.", sp, wk->about, name, verb);
+        else u += snprintf(said + u, sizeof said - u, "%sSomeone's sold us plenty of %s lately, so %s %s cheap.", sp, name, good_plural(cheap) ? "they" : "it", verb);
+    }
+    if (!said[0]) snprintf(said, sizeof said, "Quiet. Prices are much as they always are in %s.", w->cities[city].name);
+    snprintf(out, len, "\"%s\"", said);
+}
+
 static void goodbye(const Npc *n, int day, char *out, int len)
 {
     if (n->haggleLockDay == day) snprintf(out, len, "\"Off with you, then.\"");
@@ -217,6 +313,8 @@ bool dialogue_say(const struct World *w, Npc *n, const Inventory *player, int ci
     case TALK_NEEDS:   needs(w, n, out, len); return true;
     case TALK_ADVICE:  return advice(w, n, player, city, day, out, len);
     case TALK_GOODBYE: goodbye(n, day, out, len); return true;
+    case TALK_TRADE:   trade_talk(w, n, city, day, out, len); return true;
+    case TALK_COUNT:   break;
     }
     return false;
 }
