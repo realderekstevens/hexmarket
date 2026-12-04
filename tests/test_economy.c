@@ -1231,6 +1231,30 @@ int main(int argc, char **argv)
                 supply_reset(&hw, 1);
             }
 
+            /* Consumption: the towns eat, drink and dress, by their numbers. */
+            {
+                int bru = city[BRU], dan = city[DAN], lub = city[LUB], vis = city[VIS], lon = city[LON], ham = city[HAM];
+                CHECK(town_use(&hw, bru, GOOD_GRAIN) > town_use(&hw, lub, GOOD_GRAIN) && town_use(&hw, lub, GOOD_GRAIN) > town_use(&hw, vis, GOOD_GRAIN) &&
+                      town_use(&hw, bru, GOOD_PEPPER) == 0, "the more people, the more grain eaten; nobody lives on pepper");
+                CHECK(fabsf(town_use(&hw, bru, GOOD_GRAIN) * GOODS[GOOD_GRAIN].value - 40.0f * TOWN_GRAIN_D) < 0.01f, "Bruges eats %.1f d of grain a day", town_use(&hw, bru, GOOD_GRAIN) * GOODS[GOOD_GRAIN].value);
+                bool earthIdle = true;
+                for (int c = 0; c < w.cityCount; c++) earthIdle &= town_use(&w, c, GOOD_GRAIN) == 0;
+                CHECK(earthIdle, "Earth's cities have no numbers, so no appetite");
+
+                supply_reset(&hw, 1);
+                supply_settle(&hw, 61);
+                float gBru = supply_level(&hw, bru, GOOD_GRAIN), gDan = supply_level(&hw, dan, GOOD_GRAIN), gVis = supply_level(&hw, vis, GOOD_GRAIN),
+                      gLub = supply_level(&hw, lub, GOOD_GRAIN), gLon = supply_level(&hw, lon, GOOD_GRAIN);
+                CHECK(gBru > 1.25f && gDan < 0.8f, "grain is dear in Bruges (x%.2f), cheap in Danzig (x%.2f)", gBru, gDan);
+                CHECK(gLon > gLub && gLub > gVis && gVis >= 1.0f, "dearer the bigger the town: London x%.2f, Lübeck x%.2f, Visby x%.2f", gLon, gLub, gVis);
+                CHECK(supply_level(&hw, ham, GOOD_BEER) < 0.85f && supply_level(&hw, lon, GOOD_BEER) > 1.15f, "Hamburg brews beer for itself and more; London thirsts");
+                CHECK(supply_level(&hw, city[LUN], GOOD_SALT) < 0.95f, "Lüneburg still has salt to spare (x%.2f)", supply_level(&hw, city[LUN], GOOD_SALT));
+                bool bounded = true;
+                for (int c = 0; c < hw.cityCount; c++) for (int g = 0; g < GOOD_COUNT; g++) bounded &= supply_level(&hw, c, g) <= SUPPLY_MAX_LEVEL;
+                CHECK(bounded, "no price runs past the cap");
+                supply_reset(&hw, 1);
+            }
+
             /* Ten years of the Hanse with nobody trading: mints, the drain on coin,
              * mining policy and road upkeep should settle into cycles, not run away. */
             {

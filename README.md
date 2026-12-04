@@ -253,6 +253,14 @@ Milestone 1 in progress. Working now:
   x0.78 in Lüneburg, Hamburg beer x0.63, Bergen stockfish x0.54. The town
   panel lists them ("Lüneburg saltworks · 800 at work"); townspeople at
   works never pass 40% of a town.
+- **Consumption:** every town's people use a staple basket each day, in d
+  per 1,000 people: grain 1.25, beer 0.8, salted herring 0.4, salt,
+  stockfish, cloth and timber 0.3, wine 0.2, linen 0.15. A town's price for
+  a staple now follows what its works make against what its people use:
+  grain sells at x1.58 in London, x1.50 in Bruges and Cologne, x1.25 in
+  Lübeck, about x1.1 in the small towns and x0.68 in Danzig with the
+  Vistula grain; Hamburg's beer is cheap at home (x0.74) and dear in
+  London (x1.34). Selling grain to the great cities pays.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth

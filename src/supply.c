@@ -64,7 +64,7 @@ void supply_settle(World *w, int day)
                 float *s = &w->cities[c].surplus[g];
                 if (*s == 0.0f) continue;
                 *s *= keep;
-                if (fabsf(*s) < 0.05f) *s = 0.0f;
+                if (fabsf(*s) < 0.001f) *s = 0.0f;   /* small enough for a village's daily wine */
             }
         mint_day(w);
         works_day(w);

@@ -21,7 +21,14 @@ int   work_city(const struct World *w, const struct WorkDef *wk);
 float work_output(const struct WorkDef *wk);
 /* Townspeople at a town's works (rural workers not counted). */
 int   works_employed(const struct World *w, int city);
-/* One day of every work's output. */
+/* What a town's people use up, in d of goods per 1,000 people a day: a
+ * staple basket (grain, beer, fish, salt, cloth, timber, a little wine and
+ * linen). Towns without a population (Earth) use nothing. */
+#define TOWN_GRAIN_D 1.25f
+float town_need_d(int good);
+/* Units of a good a town uses a day. */
+float town_use(const struct World *w, int city, int good);
+/* One day of every work's output, and of every town's needs. */
 void  works_day(struct World *w);
 
 #endif
