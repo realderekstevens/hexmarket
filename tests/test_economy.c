@@ -15,6 +15,7 @@
 #include "hydro.h"
 #include "supply.h"
 #include "coins.h"
+#include "mint.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -950,6 +951,7 @@ int main(int argc, char **argv)
                       coin_local(&hw, city[LON]) == GOOD_ENGLISH_GROAT && coin_local(&hw, city[BRU]) == GOOD_FLEMISH_GROAT &&
                       coin_local(&hw, nov) == GOOD_NOVGOROD_SILVER && coin_local(&w, 0) == GOOD_DUCAT, "every realm mints its own");
                 supply_reset(&hw, 1);
+                mint_reset(&hw);
                 int gCol = coin_worth(&hw, col, GOOD_RHENISH_GULDEN), gNov = coin_worth(&hw, nov, GOOD_RHENISH_GULDEN);
                 CHECK(gCol == 110 && gNov < gCol, "gulden are worth more in Cologne (%d d) than in Novgorod (%d d)", gCol, gNov);
                 CHECK(coin_worth(&hw, nov, GOOD_PENNY) == 1 && coin_worth(&w, 0, GOOD_GROAT) == 10, "pennies are the unit of account; Earth's groat is 10 d");
@@ -1011,6 +1013,60 @@ int main(int argc, char **argv)
                 CHECK(!inv_pay(&p3, 1000) && inv_purse(&p3) == 66, "a short purse pays nothing");
                 inv_receive(&p3, 100, GOOD_PRUSSIAN_SCHILLING);
                 CHECK(p3.count[GOOD_PRUSSIAN_SCHILLING] == 10 && inv_purse(&p3) == 166, "received in Prussian schillings");
+            }
+
+            /* Mining and minting: Rammelsberg silver goes to the Empire's mints,
+             * so a year of it cheapens the Empire's coin; copper and iron from the
+             * Swedish mines keep those metals cheap in Stockholm. */
+            {
+                int col = city[COL], lub = city[LUB], sto = city[STO];
+                const MineDef *ram = NULL;
+                for (int i = 0; i < hw.def->mineCount; i++) if (!strcmp(hw.def->mines[i].name, "Rammelsberg")) ram = &hw.def->mines[i];
+                CHECK(ram && mine_realm(&hw, ram) == hw.cities[col].realm && ram->good == GOOD_RHENISH_GULDEN, "Rammelsberg silver feeds the Empire's mint");
+                supply_reset(&hw, 1);
+                mint_reset(&hw);
+                CHECK(mint_power(&hw, hw.cities[col].realm) == 1.0f && mint_index(&hw, hw.cities[col].realm) == 100, "prices start at 100");
+                int gulden0 = coin_worth(&hw, col, GOOD_RHENISH_GULDEN), sch0 = coin_worth(&hw, lub, GOOD_LUBECK_SCHILLING);
+                Npc *gt = NULL;
+                for (int i = 0; i < hw.cities[col].npcCount && !gt; i++) {
+                    Npc *t = &hw.npcs[hw.cities[col].firstNpc + i];
+                    if (npc_will_buy(&hw, t, GOOD_GRAIN)) gt = t;
+                }
+                CHECK(gt != NULL, "a grain trader in Cologne");
+                npc_restock(&hw, gt, 1);
+                int coins0 = gt->stock.count[GOOD_RHENISH_GULDEN];
+                float grainInGulden0 = (float)npc_sell_price(&hw, gt, GOOD_GRAIN) / gulden0;
+
+                supply_settle(&hw, 366);   /* a year */
+                int gulden1 = coin_worth(&hw, col, GOOD_RHENISH_GULDEN);
+                float grainInGulden1 = (float)npc_sell_price(&hw, gt, GOOD_GRAIN) / gulden1;
+                int idx = mint_index(&hw, hw.cities[col].realm);
+                CHECK(gulden1 < gulden0 && gulden1 >= gulden0 * 85 / 100, "a year of Goslar silver: a gulden is worth %d d, not %d d", gulden1, gulden0);
+                CHECK(grainInGulden1 > grainInGulden0, "grain costs more gulden (%.4f vs %.4f)", grainInGulden1, grainInGulden0);
+                CHECK(idx >= 103 && idx <= 115, "the Empire's price index is %d after a year", idx);
+                CHECK(coin_worth(&hw, lub, GOOD_LUBECK_SCHILLING) == sch0 && mint_index(&hw, hw.cities[lub].realm) == 100,
+                      "Lübeck has no mine: its schilling holds (%d d)", sch0);
+                gt->stockDay = -1;
+                npc_restock(&hw, gt, 1);
+                CHECK(gt->stock.count[GOOD_RHENISH_GULDEN] >= coins0, "more coin about: traders hold %d gulden (was %d)", gt->stock.count[GOOD_RHENISH_GULDEN], coins0);
+                CHECK(supply_level(&hw, sto, GOOD_COPPER) < 0.85f && supply_level(&hw, sto, GOOD_IRON) < 0.85f,
+                      "Falun copper (x%.2f) and Bergslagen iron (x%.2f) are cheap in Stockholm",
+                      supply_level(&hw, sto, GOOD_COPPER), supply_level(&hw, sto, GOOD_IRON));
+
+                /* Saved with the game. */
+                const char *mpath = "test_save_mint.dat";
+                Player mp = { .day = 366, .tile = hw.cities[col].tile };
+                float minted = hw.realms[hw.cities[col].realm].minted;
+                CHECK(minted > 0 && save_write(mpath, &hw, &mp), "mint saves");
+                mint_reset(&hw);
+                Player mback = { 0 };
+                CHECK(save_read(mpath, &hw, &mback) && hw.realms[hw.cities[col].realm].minted == minted, "minted coin restored");
+                CHECK(save_write_version(mpath, &hw, &mp, 6) && save_read(mpath, &hw, &mback) && hw.realms[hw.cities[col].realm].minted == 0,
+                      "a v6 save starts the mints afresh");
+                remove(mpath);
+                mint_reset(&hw);
+                supply_reset(&hw, 1);
+                gt->stockDay = -1;
             }
 
             /* Buying. */

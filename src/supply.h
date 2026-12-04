@@ -22,6 +22,7 @@ float supply_depth(const struct World *w, int city, int good);
 float supply_level(const struct World *w, int city, int good);
 /* Units sold into a town's market (> 0) or bought out of it (< 0). */
 void  supply_record(struct World *w, int city, int good, int units);
+void  supply_add(struct World *w, int city, int good, float units);   /* fractional (mines) */
 /* Everything a deal moved: what you sold the town and what you bought. */
 void  supply_record_deal(struct World *w, int city, const struct Basket *b);
 /* Let surpluses fade up to `day`. */

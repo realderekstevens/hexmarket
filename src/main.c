@@ -1,4 +1,5 @@
 /* main.c - Hexmarket entry point: window, main loop, frame order. */
+#include "mint.h"
 #include "coins.h"
 #include "supply.h"
 #include "app.h"
@@ -509,11 +510,27 @@ static void announce_seasons(App *app)
     app->seasonDay = app->player.day;
 }
 
+/* Prices rising in a realm's coin: news every 5 points of its index. */
+static void announce_prices(App *app)
+{
+    const World *w = &app->world;
+    for (int r = 0; r < w->realmCount && r < 16; r++) {
+        int step = mint_index(w, r) / 5;
+        if (step <= app->priceNews[r]) continue;
+        app->priceNews[r] = step;
+        int coin = coin_of_realm(w, r);
+        if (coin < 0 || !w->def) continue;
+        app_log(app, "News: prices counted in %s are up %d%% since %d, with new silver at the mints.",
+                TextToLower(GOODS[coin].name), mint_index(w, r) - 100, w->def->startYear);
+    }
+}
+
 /* Enter the game view at the caravan's position. */
 static void begin_play(App *app)
 {
     World *w = &app->world;
     app->seasonDay = app->player.day;
+    for (int r = 0; r < 16; r++) app->priceNews[r] = r < w->realmCount ? mint_index(w, r) / 5 : 0;
     globe_select_tile(&app->globe, &app->world, app->player.tile); /* so "Enter market" is right there */
     app->sidePanelOpen = true;
     app->logOpen = true;
@@ -861,6 +878,7 @@ int main(void)
                 update_journey(&app, dt);
                 announce_seasons(&app);
     supply_settle(&app.world, app.player.day);
+    announce_prices(&app);
                 if (cargoHook && !app.journey.active) { cargoHook = false; app_open_cargo(&app, atoi(getenv("HEXMARKET_CARGO"))); }
             }
         }

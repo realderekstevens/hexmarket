@@ -2,6 +2,7 @@
 #include "coins.h"
 #include "world.h"
 #include "supply.h"
+#include "mint.h"
 
 #include <math.h>
 
@@ -32,6 +33,7 @@ int coin_worth(const World *w, int city, int coin)
     float v = (float)GOODS[coin].value;
     int origin = world_good_origin(w, coin);
     if (origin >= 0 && origin != w->cities[city].realm) v *= 1.0f - COIN_FOREIGN_PCT / 100.0f;
+    if (origin >= 0) v *= mint_power(w, origin);   /* new coin from its mines buys less */
     v *= supply_level(w, city, coin);
     int r = (int)lroundf(v);
     return r < 1 ? 1 : r;

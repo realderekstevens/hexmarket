@@ -2,6 +2,7 @@
 #include "supply.h"
 #include "world.h"
 #include "trade.h"
+#include "mint.h"
 
 #include <math.h>
 #include <string.h>
@@ -30,9 +31,14 @@ float supply_level(const World *w, int city, int good)
 
 void supply_record(World *w, int city, int good, int units)
 {
+    supply_add(w, city, good, (float)units);
+}
+
+void supply_add(World *w, int city, int good, float units)
+{
     if (city < 0 || city >= w->cityCount || good == GOOD_PENNY) return;
     float *s = &w->cities[city].surplus[good];
-    *s += (float)units;
+    *s += units;
     /* Past the bounds more units change nothing, so don't bank them. */
     float cap = supply_depth(w, city, good) * 1.2f;
     if (*s > cap) *s = cap;
@@ -48,13 +54,18 @@ void supply_record_deal(World *w, int city, const Basket *b)
 void supply_settle(World *w, int day)
 {
     if (day <= w->supplyDay) return;
-    float keep = powf(0.5f, (float)(day - w->supplyDay) / SUPPLY_HALF_LIFE);
-    for (int c = 0; c < w->cityCount; c++)
-        for (int g = 0; g < GOOD_COUNT; g++) {
-            float *s = &w->cities[c].surplus[g];
-            *s *= keep;
-            if (fabsf(*s) < 0.05f) *s = 0.0f;
-        }
+    float keep = powf(0.5f, 1.0f / SUPPLY_HALF_LIFE);
+    /* Day by day: surpluses fade, then the mines add theirs. */
+    for (int d = w->supplyDay; d < day; d++) {
+        for (int c = 0; c < w->cityCount; c++)
+            for (int g = 0; g < GOOD_COUNT; g++) {
+                float *s = &w->cities[c].surplus[g];
+                if (*s == 0.0f) continue;
+                *s *= keep;
+                if (fabsf(*s) < 0.05f) *s = 0.0f;
+            }
+        mint_day(w);
+    }
     w->supplyDay = day;
 }
 

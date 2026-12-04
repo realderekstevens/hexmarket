@@ -171,6 +171,11 @@ bool save_write_version(const char *path, const World *w, const Player *p, int v
         ok = fwrite(hdr, sizeof hdr, 1, f) == 1;
         for (int c = 0; ok && c < w->cityCount; c++) ok = fwrite(w->cities[c].surplus, sizeof(float), GOOD_COUNT, f) == GOOD_COUNT;
     }
+    if (ok && version >= 7) {   /* coin minted per realm */
+        int32_t n = w->realmCount;
+        ok = fwrite(&n, sizeof n, 1, f) == 1;
+        for (int r = 0; ok && r < w->realmCount; r++) ok = fwrite(&w->realms[r].minted, sizeof(float), 1, f) == 1;
+    }
     ok = (fclose(f) == 0) && ok;
     if (!ok) { remove(tmp); return false; }
 #ifdef _WIN32
@@ -310,8 +315,15 @@ bool save_read(const char *path, World *w, Player *p)
             for (int g = 0; ok && g < goods; g++) ok = isfinite(surplus[c][g]);
         }
     }
+    float minted[WORLD_MAX_REALMS] = { 0 };
+    if (ok && version >= 7) {
+        int32_t n = 0;
+        ok = fread(&n, sizeof n, 1, f) == 1 && n == w->realmCount;
+        for (int r = 0; ok && r < n; r++) ok = fread(&minted[r], sizeof(float), 1, f) == 1 && isfinite(minted[r]) && minted[r] >= 0;
+    }
     fclose(f);
     if (ok) {
+        for (int r = 0; r < w->realmCount; r++) w->realms[r].minted = minted[r];
         p->day = sp.day;
         p->tile = sp.tile;
         for (int g = 0; g < GOOD_COUNT; g++) p->inv.count[g] = sp.count[g];

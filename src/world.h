@@ -54,6 +54,7 @@ typedef struct Realm {
     const char *name;
     Color color;
     int capital;            /* index into World.cities */
+    float minted;           /* d of new coin minted since the start (mint.h) */
 } Realm;
 
 typedef struct City {
@@ -97,7 +98,10 @@ typedef struct SeasonDef {
     const char *about;      /* "the Scania herring market" */
     const char *what;       /* the good in a sentence: "herring" */
 } SeasonDef;
-typedef struct BanDef { int realm, good; } BanDef;      /* a good a realm forbids */
+typedef struct BanDef { int realm, good; } BanDef;
+/* A mine: its output (units a day) goes to a town. Coin goods are minted
+ * there (new money for the realm); other goods reach its market. */
+typedef struct MineDef { const char *name; int good; float perDay; const char *town; } MineDef;      /* a good a realm forbids */
 
 typedef struct WorldDef {
     const char *name;
@@ -115,6 +119,8 @@ typedef struct WorldDef {
     const SeasonDef *seasons; int seasonCount;
     bool shipOnlySea;       /* caravans hire no coastal boats: the sea is for your ships */
     int kontorPct;          /* better prices for you at Kontor towns (you're a League merchant) */
+    const MineDef *mines; int mineCount;
+    float moneyStock;       /* d of each realm's coin in circulation at the start (0 = no minting) */
 } WorldDef;
 
 enum { WORLD_ID_EARTH = 0, WORLD_ID_HANSE = 1 };

@@ -97,6 +97,17 @@ static const SeasonDef SEASONS[] = {
     { "Bruges",   GOOD_WOOL_CLOTH, 60, 151, -20,  5, "the spring cloth fairs", "Flemish cloth" },
 };
 
+/* Mines. Rammelsberg by Goslar was the Empire's great silver mine; Mansfeld
+ * copper went down the Saale and Elbe through Magdeburg; Falun (Stora
+ * Kopparberg) copper and Bergslagen iron were shipped out of Stockholm.
+ * (Kutná Hora's silver lies south of this map.) */
+static const MineDef MINES[] = {
+    { "Mansfeld copper",  GOOD_COPPER,         0.6f, "Magdeburg" },
+    { "Falun copper",     GOOD_COPPER,         1.2f, "Stockholm" },
+    { "Bergslagen iron",  GOOD_IRON,           2.0f, "Stockholm" },
+    { "Rammelsberg",      GOOD_RHENISH_GULDEN, 0.3f, "Magdeburg" },   /* ~33 d of silver a day to the mint */
+};
+
 const WorldDef WORLD_HANSE_1400 = {
     "The Hanse, Anno 1400",
     REALMS, H_COUNT,
@@ -108,6 +119,8 @@ const WorldDef WORLD_HANSE_1400 = {
     .seasons = SEASONS, .seasonCount = (int)(sizeof SEASONS / sizeof SEASONS[0]),
     .shipOnlySea = true,                  /* no hired coastal boats: Visby, London, Bergen by ship */
     .kontorPct = 10,                      /* you trade as a League merchant */
+    .mines = MINES, .mineCount = (int)(sizeof MINES / sizeof MINES[0]),
+    .moneyStock = 200000.0f,              /* each realm's coin in circulation in 1400, in d */
     .level = 9,
     .box = { 50.5f, 61.5f, -2.0f, 34.0f },
     .origin = {

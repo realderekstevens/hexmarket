@@ -5,6 +5,7 @@
 #include "law.h"
 #include "supply.h"
 #include "coins.h"
+#include "mint.h"
 #include "raymath.h"
 
 #include <math.h>
@@ -502,6 +503,9 @@ void npc_restock(const struct World *w, Npc *n, int day)
             if (maxQ < rule->min) maxQ = rule->min;
             int qty = rng_range(&r, rule->min, maxQ);
             if (coinGood >= 0) qty = qty * GOODS[rule->good].value / GOODS[coinGood].value;
+            /* More coin about: a realm whose coin buys less, traders hold more of it. */
+            int mintOf = coin ? world_good_origin(w, coinGood >= 0 ? coinGood : rule->good) : -1;
+            if (mintOf >= 0) qty = (int)lroundf((float)qty / mint_power(w, mintOf));
 
             for (int u = 0; u < qty; u++) {
                 int g = coinGood >= 0 ? coinGood : rule->good >= 0 ? rule->good : pick_good_with_tag(w, &r, rule->tag, n->realm);

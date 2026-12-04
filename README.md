@@ -175,6 +175,16 @@ Milestone 1 in progress. Working now:
   at face. The top bar shows what your purse is worth where you stand;
   coin tooltips give face value, the mint and the local rate. Earth's
   penny, groat and ducat float the same way, gently.
+- **Mining and minting (inflation):** mines work every day. Rammelsberg
+  silver goes to the Empire's mints as new gulden; Mansfeld copper reaches
+  Magdeburg's market, Falun copper and Bergslagen iron Stockholm's, keeping
+  those metals cheap there. Each realm starts with 200,000 d of its coin in
+  circulation, and every coin minted on top makes each one buy less, so
+  prices counted in that coin rise: after a year a gulden is worth 104 d
+  instead of 110 and the Empire's price index stands at 106. Traders hold
+  more of a coin that buys less. Town panels show the realm's coin, its
+  price index and the mines that ship there; the log brings news at every
+  5 points.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth

@@ -105,6 +105,7 @@ typedef struct App {
     Journey journey;
     int cargoShip;          /* the Cargo window is open for this ship, -1 = closed */
     int seasonDay;          /* seasons announced up to this day */
+    int priceNews[16];      /* each realm's price index announced, in steps of 5 */
 
     bool sidePanelOpen;
     bool logOpen;

@@ -1,4 +1,5 @@
 /* ui.c - Nord-themed HUD: Clay layout + renderer, raygui controls. */
+#include "mint.h"
 #include "coins.h"
 #include "vessel.h"
 #include "ui.h"
@@ -569,6 +570,19 @@ static void side_panel(App *app)
                 info_row("Market day", toMarket == 0 ? ui_fmt("today (%s)", weekday_name(w->cities[ci].marketDay))
                                                      : ui_fmt("%s, in %d day%s", weekday_name(w->cities[ci].marketDay), toMarket, toMarket == 1 ? "" : "s"),
                          BLANK, false);
+                /* The realm's coin and how far its prices have risen; the mines that ship here. */
+                int realmCoin = coin_of_realm(w, w->cities[ci].realm);
+                if (realmCoin >= 0) {
+                    int idx = mint_index(w, w->cities[ci].realm);
+                    info_row("Coin", ui_fmt("%s, %d d", GOODS[realmCoin].name, coin_worth(w, ci, realmCoin)), BLANK, false);
+                    if (w->def && w->def->moneyStock > 0)
+                        info_row("Prices", ui_fmt("%d (%d = 100)", idx, w->def->startYear), idx > 100 ? NORD12 : BLANK, idx > 100);
+                }
+                for (int mi = 0; w->def && mi < w->def->mineCount; mi++) {
+                    const MineDef *md = &w->def->mines[mi];
+                    if (mine_city(w, md) != ci) continue;
+                    info_row(good_is_coin(md->good) ? "Silver mine" : "Mine", good_is_coin(md->good) ? ui_fmt("%s, to the mint", md->name) : ui_str(md->name), NORD8, true);
+                }
                 if (w->cities[ci].kontor && w->def && w->def->kontorPct)
                     info_row("Hanse Kontor", ui_fmt("%d%% better terms for you", w->def->kontorPct), NORD8, true);
                 /* Goods that follow the year here. */
