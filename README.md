@@ -260,7 +260,16 @@ Milestone 1 in progress. Working now:
   grain sells at x1.58 in London, x1.50 in Bruges and Cologne, x1.25 in
   Lübeck, about x1.1 in the small towns and x0.68 in Danzig with the
   Vistula grain; Hamburg's beer is cheap at home (x0.74) and dear in
-  London (x1.34). Selling grain to the great cities pays.
+  London. Selling grain to the great cities pays.
+- **Underlying value:** a town's market is as deep as the square root of
+  its people (10,000 = 1; never under half), so 20 bolts of cloth flood
+  Visby and barely move London; Earth, with no figures, keeps capitals at
+  x1.5. Each good's worth in a town (its value at the town's level) is
+  what the traders' own tastes build on, and the market tooltip says
+  where it stands and why: "London here: dear, +38%. London eats more
+  than it grows", "The salt pans turn out more than Lüneburg can use",
+  "Plenty sold in Visby lately". After two months grain runs from x0.59
+  in Danzig to x1.38 in London.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth

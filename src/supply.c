@@ -18,7 +18,11 @@ float supply_depth(const World *w, int city, int good)
         if (d < 3.0f) d = 3.0f;
         if (d > 200.0f) d = 200.0f;
     }
-    if (city >= 0 && city < w->cityCount && w->cities[city].capital) d *= 1.5f;   /* bigger markets */
+    if (city >= 0 && city < w->cityCount) {
+        int pop = w->cities[city].population;
+        if (pop > 0) d *= fmaxf(SUPPLY_DEPTH_MIN_K, sqrtf((float)pop / SUPPLY_DEPTH_POP));   /* more people, deeper market */
+        else if (w->cities[city].capital) d *= 1.5f;      /* no figures (Earth): capitals are bigger markets */
+    }
     return d;
 }
 
@@ -77,4 +81,9 @@ void supply_reset(World *w, int day)
 {
     for (int c = 0; c < w->cityCount; c++) memset(w->cities[c].surplus, 0, sizeof w->cities[c].surplus);
     w->supplyDay = day;
+}
+
+float town_worth(const World *w, int city, int good)
+{
+    return (float)GOODS[good].value * supply_level(w, city, good);
 }

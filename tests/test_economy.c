@@ -1255,6 +1255,55 @@ int main(int argc, char **argv)
                 supply_reset(&hw, 1);
             }
 
+            /* Underlying value: market depth follows the town's numbers, and each
+             * town's worth for a good says why. */
+            {
+                int vis = city[VIS], lon = city[LON], lun = city[LUN], lub = city[LUB], dan = city[DAN];
+                supply_reset(&hw, 1);
+                supply_record(&hw, vis, GOOD_WOOL_CLOTH, 20);
+                supply_record(&hw, lon, GOOD_WOOL_CLOTH, 20);
+                float dVis = -logf(supply_level(&hw, vis, GOOD_WOOL_CLOTH)), dLon = -logf(supply_level(&hw, lon, GOOD_WOOL_CLOTH));
+                CHECK(dVis > 2.5f * dLon && dLon > 0, "20 bolts flood Visby (x%.2f) and barely move London (x%.2f)",
+                      supply_level(&hw, vis, GOOD_WOOL_CLOTH), supply_level(&hw, lon, GOOD_WOOL_CLOTH));
+                CHECK(supply_depth(&hw, lon, GOOD_GRAIN) > supply_depth(&hw, lub, GOOD_GRAIN) && supply_depth(&hw, lub, GOOD_GRAIN) > supply_depth(&hw, vis, GOOD_GRAIN),
+                      "deeper markets in bigger towns");
+                CHECK(supply_depth(&w, 0, GOOD_GRAIN) == (w.cities[0].capital ? 1.5f : 1.0f) * supply_depth(&w, -1, GOOD_GRAIN), "Earth keeps its old depths");
+
+                supply_reset(&hw, 1);
+                supply_settle(&hw, 61);
+                CHECK(fabsf(town_worth(&hw, lun, GOOD_SALT) - GOODS[GOOD_SALT].value * supply_level(&hw, lun, GOOD_SALT)) < 1e-4f, "a town's worth is the good's value at its level");
+                int dear = 0, cheap = 0, worksTowns = 0, towns = 0;
+                bool spread = true;
+                for (int c = 0; c < hw.cityCount; c++) {
+                    float lo = 9, hi = 0;
+                    for (int g = 0; g < GOOD_COUNT; g++) {
+                        if (good_is_coin(g) || !world_has_good(&hw, g)) continue;
+                        float l = supply_level(&hw, c, g);
+                        if (l < lo) lo = l;
+                        if (l > hi) hi = l;
+                    }
+                    if (hw.cities[c].population >= 2000) { towns++; dear += hi > 1.05f; }   /* villages want little */
+                    cheap += lo < 0.9f;
+                    worksTowns += work_made_d(&hw, c, -1) > 0;
+                    spread &= lo >= SUPPLY_MIN_LEVEL && hi <= 2.0f;
+                }
+                CHECK(dear == towns && towns >= 26 && cheap >= worksTowns && worksTowns >= 12 && spread,
+                      "every town has something dear (%d), works towns something cheap (%d of %d), nothing extreme", dear, cheap, worksTowns);
+                char why[160];
+                town_price_reason(&hw, lun, GOOD_SALT, why, sizeof why);
+                CHECK(strstr(why, "salt pans") != NULL, "Lüneburg salt: \"%s\"", why);
+                town_price_reason(&hw, lon, GOOD_GRAIN, why, sizeof why);
+                CHECK(strstr(why, "London") != NULL, "London grain: \"%s\"", why);
+                town_price_reason(&hw, dan, GOOD_GRAIN, why, sizeof why);
+                CHECK(strstr(why, "Vistula") != NULL, "Danzig grain: \"%s\"", why);
+                town_price_reason(&hw, lub, GOOD_PEPPER, why, sizeof why);
+                CHECK(why[0] == 0, "nothing to say about pepper in Lübeck");
+                supply_record(&hw, vis, GOOD_PEPPER, 10);
+                town_price_reason(&hw, vis, GOOD_PEPPER, why, sizeof why);
+                CHECK(strstr(why, "lately") != NULL, "pepper you sold in Visby: \"%s\"", why);
+                supply_reset(&hw, 1);
+            }
+
             /* Ten years of the Hanse with nobody trading: mints, the drain on coin,
              * mining policy and road upkeep should settle into cycles, not run away. */
             {

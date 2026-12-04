@@ -13,6 +13,14 @@ struct World;
 struct Basket;
 
 #define SUPPLY_HALF_LIFE 10.0f      /* days for a surplus or shortage to halve */
+/* Market depth grows with the square root of a town's people, 1 at
+ * SUPPLY_DEPTH_POP (never below SUPPLY_DEPTH_MIN_K): London's market is
+ * three times as deep as Visby's. Towns with no figures use 1, x1.5 for
+ * capitals. */
+#define SUPPLY_DEPTH_POP 10000.0f
+#define SUPPLY_DEPTH_MIN_K 0.5f
+/* A good's underlying worth in a town: its value at the town's level. */
+float town_worth(const struct World *w, int city, int good);
 #define SUPPLY_MIN_LEVEL 0.35f      /* the cheapest a flood makes a good */
 #define SUPPLY_MAX_LEVEL 2.5f       /* the dearest a shortage makes it */
 

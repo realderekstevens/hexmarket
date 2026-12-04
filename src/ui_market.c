@@ -2,6 +2,7 @@
  * to face on a three-column screen (their goods, the trader, your goods). */
 #include "coins.h"
 #include "supply.h"
+#include "works.h"
 #include "ui_internal.h"
 #include "icons.h"
 #include "npc.h"
@@ -859,8 +860,12 @@ static void tooltip(App *app)
             int pct = world_season_pct(w, n->city, g, n->stockDay >= 0 ? n->stockDay : app->player.day);
             float lvl = supply_level(w, n->city, g);
             int lp = (int)roundf((lvl - 1.0f) * 100.0f);
-            if (lp <= -3) CLAY_TEXT(ui_fmt("Plenty in town lately: %d%%", lp), ui_text(FONT_MEDIUM, 14, NORD14));
-            else if (lp >= 3) CLAY_TEXT(ui_fmt("Scarce in town lately: %+d%%", lp), ui_text(FONT_MEDIUM, 14, NORD12));
+            char why[160];
+            town_price_reason(w, n->city, g, why, sizeof why);
+            if (lp <= -3 || lp >= 3) {
+                CLAY_TEXT(ui_fmt("%s here: %s, %+d%%", w->cities[n->city].name, lp < 0 ? "cheap" : "dear", lp), ui_text(FONT_MEDIUM, 14, lp < 0 ? NORD14 : NORD12));
+                if (!good_is_coin(g) && why[0]) CLAY_TEXT(ui_fmt("%s", why), ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 190)));
+            }
             if (sd && pct) CLAY_TEXT(ui_fmt("%s here: %+d%%", pct < 0 ? "In season" : "Out of season", pct), ui_text(FONT_MEDIUM, 14, pct < 0 ? NORD14 : NORD12));
             if (!good_is_coin(g) && npc_kontor_bonus(w, n)) CLAY_TEXT(ui_fmt("Kontor terms: %d%% better", npc_kontor_bonus(w, n)), ui_text(FONT_MEDIUM, 14, NORD8));
         }
