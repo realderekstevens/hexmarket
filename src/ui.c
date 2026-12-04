@@ -1,5 +1,6 @@
 /* ui.c - Nord-themed HUD: Clay layout + renderer, raygui controls. */
 #include "mint.h"
+#include "works.h"
 #include "coins.h"
 #include "vessel.h"
 #include "ui.h"
@@ -52,6 +53,15 @@ Clay_String ui_fmt(const char *f, ...)
 }
 
 Clay_String ui_str(const char *s) { return (Clay_String){ .length = (int32_t)strlen(s), .chars = s }; }
+
+/* "2,500" (static text, for building longer strings). */
+static const char *ui_thousands_text(int v)
+{
+    static char buf[4][24]; static int k;
+    char *b = buf[k++ & 3];
+    if (v >= 1000) snprintf(b, 24, "%d,%03d", v / 1000, v % 1000); else snprintf(b, 24, "%d", v);
+    return b;
+}
 
 Clay_String ui_thousands(int v, const char *suffix)
 {
@@ -607,6 +617,12 @@ static void side_panel(App *app)
                     if (mine_city(w, md) != ci) continue;
                     info_row(good_is_coin(md->good) ? "Silver mine" : "Mine", good_is_coin(md->good) ? ui_fmt("%s, to the mint", md->name) : ui_str(md->name), NORD8, true);
                 }
+                for (int wi = 0; w->def && wi < w->def->workCount; wi++) {   /* what is made here */
+                    const WorkDef *wk = &w->def->works[wi];
+                    if (work_city(w, wk) != ci) continue;
+                    info_row(wk->mine ? "Mine" : "Works", ui_fmt("%s · %s %s", wk->name, ui_thousands_text(wk->workers), wk->rural ? "up country" : "at work"),
+                             NORD14, true);
+                }
                 for (int ei = 0; w->def && ei < w->def->exportCount; ei++) {   /* what may leave the realm */
                     const ExportDef *ed = &w->def->exports[ei];
                     if (ed->realm != w->cities[ci].realm) continue;
@@ -1139,6 +1155,13 @@ static void realms_layout(App *app)
                     }
                     /* Mines in its lands. */
                     char mines[160] = "";
+                    for (int m = 0; m < w->def->workCount; m++) {
+                        const WorkDef *wk = &w->def->works[m];
+                        int wc = work_city(w, wk);
+                        if (!wk->mine || wc < 0 || w->cities[wc].realm != r) continue;
+                        size_t len = strlen(mines);
+                        snprintf(mines + len, sizeof mines - len, "%s%s", len ? ", " : "", wk->name);
+                    }
                     for (int m = 0; m < w->def->mineCount; m++) {
                         if (mine_realm(w, &w->def->mines[m]) != r) continue;
                         size_t len = strlen(mines);

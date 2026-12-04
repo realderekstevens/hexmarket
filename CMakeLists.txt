@@ -41,6 +41,7 @@ add_library(hexcore STATIC
   src/supply.c
   src/coins.c
   src/mint.c
+  src/works.c
   src/save.c
   src/haggle.c
   src/dialogue.c

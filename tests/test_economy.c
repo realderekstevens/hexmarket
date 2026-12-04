@@ -16,6 +16,7 @@
 #include "supply.h"
 #include "coins.h"
 #include "mint.h"
+#include "works.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1198,6 +1199,36 @@ int main(int argc, char **argv)
                 bool earthNone = true;
                 for (int c = 0; c < w.cityCount; c++) earthNone &= w.cities[c].population == 0;
                 CHECK(earthNone, "Earth's cities have no figures yet");
+            }
+
+            /* Works: the town's people at the salt pans, looms and breweries. */
+            {
+                CHECK(hw.def->workCount >= 12 && w.def->workCount == 0, "the Hanse has %d works; Earth none", hw.def->workCount);
+                bool towns = true, staffed = true;
+                for (int i = 0; i < hw.def->workCount; i++) towns &= work_city(&hw, &hw.def->works[i]) >= 0;
+                for (int c = 0; c < hw.cityCount; c++) staffed &= works_employed(&hw, c) * 100 <= hw.cities[c].population * 40;
+                CHECK(towns, "every work belongs to a town");
+                CHECK(staffed, "no town has more than 40%% of its people at the works");
+                int lun = city[LUN], lub = city[LUB], sto = city[STO], bru = city[BRU], ber = city[BER];
+                CHECK(works_employed(&hw, lun) > 0 && works_employed(&hw, sto) == 0, "Lüneburg's people work the pans; Falun's miners live up country (%d)", works_employed(&hw, sto));
+                const WorkDef *salt = NULL, *falun = NULL;
+                for (int i = 0; i < hw.def->workCount; i++) {
+                    if (hw.def->works[i].good == GOOD_SALT && work_city(&hw, &hw.def->works[i]) == lun) salt = &hw.def->works[i];
+                    if (!strcmp(hw.def->works[i].name, "Falun copper")) falun = &hw.def->works[i];
+                }
+                CHECK(salt && falun && falun->mine, "Lüneburg saltworks, and Falun is a mine");
+                WorkDef twice = *salt; twice.workers *= 2;
+                CHECK(fabsf(work_output(&twice) - 2 * work_output(salt)) < 1e-4f && work_output(salt) > 0, "output follows the workers");
+
+                supply_reset(&hw, 1);
+                supply_settle(&hw, 61);
+                float sLun = supply_level(&hw, lun, GOOD_SALT), sLub = supply_level(&hw, lub, GOOD_SALT);
+                CHECK(sLun < 0.85f && sLub > 0.99f, "two months on, salt is cheap at Lüneburg (x%.2f), not at Lübeck (x%.2f)", sLun, sLub);
+                CHECK(supply_level(&hw, bru, GOOD_WOOL_CLOTH) < 0.8f && supply_level(&hw, ber, GOOD_STOCKFISH) < 0.8f, "Bruges cloth and Bergen stockfish are cheap at home");
+                bool bounded = true;
+                for (int c = 0; c < hw.cityCount; c++) for (int g = 0; g < GOOD_COUNT; g++) bounded &= supply_level(&hw, c, g) >= SUPPLY_MIN_LEVEL;
+                CHECK(bounded, "levels stay within bounds");
+                supply_reset(&hw, 1);
             }
 
             /* Ten years of the Hanse with nobody trading: mints, the drain on coin,

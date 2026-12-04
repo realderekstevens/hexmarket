@@ -112,10 +112,35 @@ static const SeasonDef SEASONS[] = {
  * Kopparberg) copper and Bergslagen iron were shipped out of Stockholm.
  * (Kutná Hora's silver lies south of this map.) */
 static const MineDef MINES[] = {
-    { "Mansfeld copper",  GOOD_COPPER,         0.6f, "Magdeburg" },
-    { "Falun copper",     GOOD_COPPER,         1.2f, "Stockholm" },
-    { "Bergslagen iron",  GOOD_IRON,           2.0f, "Stockholm" },
     { "Rammelsberg",      GOOD_RHENISH_GULDEN, 0.3f, "Magdeburg" },   /* ~33 d of silver a day to the mint */
+};
+
+/* Works c. 1400, and the people at them (rounded guesses at the scale; what
+ * matters is which towns make what, and roughly how much). Lüneburg's
+ * saltworks fed the herring trade; Hamburg was "the brewhouse of the
+ * Hanse" with hundreds of brewers, Wismar not far behind; Danzig shipped
+ * Prussian timber and Vistula grain; Bruges wove fine Flemish cloth;
+ * Bergen's stockfish was dried on the racks of Lofoten; the Scania fair
+ * salted herring by the barrel; the Rhine's vineyards sent their wine down
+ * to Cologne; Lincolnshire's wool clip went out through Boston; Livonian
+ * flax through Riga; trappers brought Novgorod its furs; Mansfeld copper
+ * came down to Magdeburg, Falun copper and Bergslagen iron to Stockholm. */
+static const WorkDef WORKS[] = {
+    { "Lüneburg saltworks",   "Lüneburg",  GOOD_SALT,       800, false, false, "the salt pans" },
+    { "Hamburg breweries",    "Hamburg",   GOOD_BEER,      1500, false, false, "the breweries" },
+    { "Wismar breweries",     "Wismar",    GOOD_BEER,       600, false, false, "the breweries" },
+    { "Danzig timber yards",  "Danzig",    GOOD_TIMBER,     700, false, false, "the timber yards" },
+    { "Vistula grain",        "Danzig",    GOOD_GRAIN,     2500, true,  false, "the Vistula grain barges" },
+    { "Bruges looms",         "Bruges",    GOOD_WOOL_CLOTH, 2500, false, false, "the looms" },
+    { "Lofoten stockfish",    "Bergen",    GOOD_STOCKFISH, 2000, true,  false, "the stockfish racks" },
+    { "Scania salteries",     "Skanör",    GOOD_SALT_FISH, 1500, true,  false, "the herring salteries" },
+    { "Rhine vineyards",      "Cologne",   GOOD_WINE,      2000, true,  false, "the Rhine vineyards" },
+    { "Lincolnshire wool",    "Boston",    GOOD_RAW_WOOL,  2000, true,  false, "the wool clip" },
+    { "Livonian flax",        "Riga",      GOOD_FLAX,      1500, true,  false, "the flax fields" },
+    { "Novgorod trappers",    "Novgorod",  GOOD_FURS,      1500, true,  false, "the trappers" },
+    { "Mansfeld copper",      "Magdeburg", GOOD_COPPER,     700, true,  true,  "the Mansfeld copper mines" },
+    { "Falun copper",         "Stockholm", GOOD_COPPER,    1200, true,  true,  "the Falun copper mine" },
+    { "Bergslagen iron",      "Stockholm", GOOD_IRON,      2000, true,  true,  "the Bergslagen iron mines" },
 };
 
 /* What may leave a realm. England's "great custom" took about a third of
@@ -159,6 +184,7 @@ const WorldDef WORLD_HANSE_1400 = {
     .mines = MINES, .mineCount = (int)(sizeof MINES / sizeof MINES[0]),
     .exports = EXPORTS, .exportCount = (int)(sizeof EXPORTS / sizeof EXPORTS[0]),
     .roads = ROADS, .roadCount = (int)(sizeof ROADS / sizeof ROADS[0]),
+    .works = WORKS, .workCount = (int)(sizeof WORKS / sizeof WORKS[0]),
     .moneyStock = 200000.0f,              /* each realm's coin in circulation in 1400, in d */
     .level = 9,
     .box = { 50.5f, 61.5f, -2.0f, 34.0f },

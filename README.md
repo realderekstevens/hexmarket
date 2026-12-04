@@ -241,6 +241,18 @@ Milestone 1 in progress. Working now:
   Skanör, a village of 800 outside the herring fair. About 400,000 in all.
   The town panel shows it. They stay in the background: the coming steps
   put them to work and at table, and the traders talk about it.
+- **Works:** fifteen works make the Hanse's goods, each with its people:
+  Lüneburg's saltworks (800), the breweries of Hamburg (1,500) and Wismar,
+  Danzig's timber yards and the Vistula grain, the looms of Bruges, the
+  Lofoten stockfish racks behind Bergen, the Scania salteries, the Rhine
+  vineyards behind Cologne, the Lincolnshire wool clip at Boston, Livonian
+  flax at Riga, Novgorod's trappers, and the Mansfeld, Falun and
+  Bergslagen mines (now works; Rammelsberg stays the Empire's silver mine).
+  Each worker turns out 0.025 d of goods a day into the town's market, so
+  a work's pull on local prices follows its headcount: salt sells at about
+  x0.78 in Lüneburg, Hamburg beer x0.63, Bergen stockfish x0.54. The town
+  panel lists them ("Lüneburg saltworks · 800 at work"); townspeople at
+  works never pass 40% of a town.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth

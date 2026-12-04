@@ -113,7 +113,11 @@ typedef struct ExportDef { int realm, good, dutyPct; } ExportDef;
 /* A road: the towns it joins, in order (NULL ends the list). The way
  * between each pair is laid over the land when the world is built. */
 typedef struct RoadDef { const char *name; const char *towns[8]; } RoadDef;
-typedef struct MineDef { const char *name; int good; float perDay; const char *town; } MineDef;      /* a good a realm forbids */
+typedef struct MineDef { const char *name; int good; float perDay; const char *town; } MineDef;
+/* A work: a town's salt pans, looms, breweries, or a mine or fishery up
+ * country whose output comes to the town. `workers` people work there;
+ * rural ones live outside the town (not counted in its population). */
+typedef struct WorkDef { const char *name; const char *town; int good; int workers; bool rural; bool mine; const char *about; } WorkDef;
 
 typedef struct WorldDef {
     const char *name;
@@ -134,6 +138,7 @@ typedef struct WorldDef {
     const MineDef *mines; int mineCount;
     const ExportDef *exports; int exportCount;
     const RoadDef *roads; int roadCount;
+    const WorkDef *works; int workCount;
     float moneyStock;       /* d of each realm's coin in circulation at the start (0 = no minting) */
 } WorldDef;
 
