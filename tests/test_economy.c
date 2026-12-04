@@ -13,6 +13,7 @@
 #include "looks.h"
 #include "vessel.h"
 #include "hydro.h"
+#include "supply.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -875,6 +876,66 @@ int main(int argc, char **argv)
                 int buyO = npc_sell_price(&hw, kt, GOOD_WOOL_CLOTH), sellO = npc_buy_price(&hw, kt, GOOD_WOOL_CLOTH);
                 hw.cities[city[BRU]].kontor = true;
                 CHECK(buyK < buyO && sellK > sellO, "Bruges Kontor: cloth bought at %d d (not %d), sold at %d d (not %d)", buyK, buyO, sellK, sellO);
+            }
+
+            /* Supply and demand: each town's price for a good follows how much
+             * of it has come in or gone out lately, and drifts back over weeks. */
+            {
+                int ham = city[HAM];
+                Npc *gt = NULL, *lt = NULL;
+                for (int i = 0; i < hw.npcCount; i++) {
+                    Npc *t = &hw.npcs[i];
+                    if (t->traveller || !npc_will_buy(&hw, t, GOOD_GRAIN)) continue;
+                    if (!gt && t->city == ham) gt = t;
+                    if (!lt && t->city == city[LUB]) lt = t;
+                }
+                CHECK(gt && lt, "grain buyers in Hamburg and Lübeck");
+                supply_reset(&hw, 1);
+                CHECK(supply_level(&hw, ham, GOOD_GRAIN) == 1.0f && supply_level(&w, 0, GOOD_GRAIN) == 1.0f, "markets start level");
+                int before = npc_buy_price(&hw, gt, GOOD_GRAIN), lubBefore = npc_buy_price(&hw, lt, GOOD_GRAIN);
+                int askBefore = npc_sell_price(&hw, gt, GOOD_GRAIN);
+                supply_record(&hw, ham, GOOD_GRAIN, 100);
+                int after = npc_buy_price(&hw, gt, GOOD_GRAIN);
+                CHECK(after * 10 <= before * 7, "100 grain sold in Hamburg drops its price (%d d -> %d d)", before, after);
+                CHECK(npc_sell_price(&hw, gt, GOOD_GRAIN) < askBefore, "and what they ask for grain too");
+                CHECK(npc_buy_price(&hw, lt, GOOD_GRAIN) == lubBefore, "Lübeck's grain price is untouched (%d d)", lubBefore);
+                supply_settle(&hw, 11);
+                int mid = npc_buy_price(&hw, gt, GOOD_GRAIN);
+                CHECK(mid > after && mid < before, "ten days on it's recovering (%d d)", mid);
+                supply_settle(&hw, 36);
+                int later = npc_buy_price(&hw, gt, GOOD_GRAIN);
+                CHECK(later * 10 >= before * 9, "five weeks on it's back (%d d of %d d)", later, before);
+
+                /* Scarcity: buying a town out raises the price; dear goods move faster. */
+                supply_reset(&hw, 1);
+                supply_record(&hw, ham, GOOD_GRAIN, -40);
+                CHECK(supply_level(&hw, ham, GOOD_GRAIN) > 1.15f, "buying 40 grain out of Hamburg makes it dearer (x%.2f)", supply_level(&hw, ham, GOOD_GRAIN));
+                CHECK(supply_depth(&hw, ham, GOOD_SILK) < supply_depth(&hw, ham, GOOD_GRAIN) / 10,
+                      "a few bolts of silk move its price like a cartload of grain (%.0f vs %.0f)",
+                      supply_depth(&hw, ham, GOOD_SILK), supply_depth(&hw, ham, GOOD_GRAIN));
+                CHECK(supply_level(&hw, ham, GOOD_GRAIN) <= SUPPLY_MAX_LEVEL, "prices stay within bounds");
+                supply_record(&hw, ham, GOOD_GRAIN, 100000);
+                CHECK(supply_level(&hw, ham, GOOD_GRAIN) >= SUPPLY_MIN_LEVEL, "even a flood keeps a floor");
+
+                /* A deal records what moved: sold into the town, bought out of it; coins don't count. */
+                supply_reset(&hw, 1);
+                Basket deal = { 0 };
+                deal.sell[GOOD_GRAIN] = 20; deal.buy[GOOD_SALT] = 5; deal.sell[GOOD_GROAT] = 3;
+                supply_record_deal(&hw, ham, &deal);
+                CHECK(hw.cities[ham].surplus[GOOD_GRAIN] == 20 && hw.cities[ham].surplus[GOOD_SALT] == -5 &&
+                      hw.cities[ham].surplus[GOOD_GROAT] == 0, "a deal shifts the town's supply");
+
+                /* Saved with the game; older saves start level. */
+                const char *spath = "test_save_supply.dat";
+                Player sp = { .day = 1, .tile = hw.cities[ham].tile };
+                CHECK(save_write(spath, &hw, &sp), "supply saves");
+                supply_reset(&hw, 1);
+                Player back = { 0 };
+                CHECK(save_read(spath, &hw, &back) && hw.cities[ham].surplus[GOOD_GRAIN] == 20 && hw.supplyDay == 1, "supply restored");
+                CHECK(save_write_version(spath, &hw, &sp, 5) && save_read(spath, &hw, &back) &&
+                      hw.cities[ham].surplus[GOOD_GRAIN] == 0, "a v5 save loads with level markets");
+                remove(spath);
+                supply_reset(&hw, 1);
             }
 
             /* Buying. */

@@ -66,6 +66,7 @@ typedef struct City {
     int tile;               /* tile the city sits on */
     int firstNpc, npcCount; /* range in World.npcs */
     int marketDay;          /* weekday of the weekly market, 0 = Monday */
+    float surplus[GOOD_COUNT];  /* units sold in lately (< 0: bought out), see supply.h */
 } City;
 
 typedef struct Segment { Vector3 a, b; } Segment;
@@ -162,6 +163,7 @@ typedef struct World {
 
     Npc *npcs;
     int npcCount;
+    int supplyDay;          /* town surpluses have faded up to this day */
 
     /* Precomputed line work for the renderer. */
     Segment *coast;   int coastCount;

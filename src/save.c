@@ -2,6 +2,7 @@
 #include "save.h"
 #include "vessel.h"
 
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -165,6 +166,11 @@ bool save_write_version(const char *path, const World *w, const Player *p, int v
             ok = fwrite(&sn, sizeof sn, 1, f) == 1;
         }
     }
+    if (ok && version >= 6) {   /* town supply: the day it's settled to, then cityCount x GOOD_COUNT surpluses */
+        int32_t hdr[2] = { w->supplyDay, w->cityCount };
+        ok = fwrite(hdr, sizeof hdr, 1, f) == 1;
+        for (int c = 0; ok && c < w->cityCount; c++) ok = fwrite(w->cities[c].surplus, sizeof(float), GOOD_COUNT, f) == GOOD_COUNT;
+    }
     ok = (fclose(f) == 0) && ok;
     if (!ok) { remove(tmp); return false; }
 #ifdef _WIN32
@@ -294,6 +300,16 @@ bool save_read(const char *path, World *w, Player *p)
         sn[i].mood = fields[2];
         sn[i].moodDay = fields[3];
     }
+    /* Town supply (v6): saved with the save's good count. Older saves: level markets. */
+    float (*surplus)[GOOD_COUNT] = calloc(w->cityCount ? w->cityCount : 1, sizeof *surplus);
+    int32_t supplyHdr[2] = { sp.day, w->cityCount };
+    if (ok && version >= 6) {
+        ok = fread(supplyHdr, sizeof supplyHdr, 1, f) == 1 && supplyHdr[1] == w->cityCount;
+        for (int c = 0; ok && c < w->cityCount; c++) {
+            ok = fread(surplus[c], sizeof(float), (size_t)goods, f) == (size_t)goods;
+            for (int g = 0; ok && g < goods; g++) ok = isfinite(surplus[c][g]);
+        }
+    }
     fclose(f);
     if (ok) {
         p->day = sp.day;
@@ -308,7 +324,10 @@ bool save_read(const char *path, World *w, Player *p)
             w->npcs[i].moodDay = sn[i].moodDay;
             for (int g = 0; g < GOOD_COUNT; g++) w->npcs[i].stock.count[g] = sn[i].count[g];
         }
+        for (int c = 0; c < w->cityCount; c++) memcpy(w->cities[c].surplus, surplus[c], sizeof w->cities[c].surplus);
+        w->supplyDay = supplyHdr[0];
     }
+    free(surplus);
     free(sn);
     return ok;
 }

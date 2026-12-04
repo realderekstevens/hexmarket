@@ -3,6 +3,7 @@
 #include "world.h"
 #include "travel.h"
 #include "law.h"
+#include "supply.h"
 #include "raymath.h"
 
 #include <math.h>
@@ -173,7 +174,9 @@ static int season_pct(const struct World *w, const Npc *n, int good)
 
 static float npc_value(const struct World *w, const Npc *n, int good)
 {
-    return GOODS[good].value * (1.0f + npc_bias(w, n, good) / 100.0f) * (1.0f + season_pct(w, n, good) / 100.0f);
+    /* Residents price by their town's supply; travellers bring their own prices. */
+    float market = n->traveller ? 1.0f : supply_level(w, n->city, good);
+    return GOODS[good].value * (1.0f + npc_bias(w, n, good) / 100.0f) * (1.0f + season_pct(w, n, good) / 100.0f) * market;
 }
 
 int npc_kontor_bonus(const struct World *w, const Npc *n)

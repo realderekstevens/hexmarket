@@ -156,6 +156,13 @@ Milestone 1 in progress. Working now:
 - **Ship-only sea:** in the Hanse there are no coastal boats for hire, so
   Visby, Copenhagen, Skanör, Bergen, Stockholm, London and Boston are
   reached only by your own ships.
+- **Supply and demand:** every town remembers what's been sold into its
+  market and bought out of it lately. Plenty makes a good cheap there,
+  scarcity dear, and both fade back over the weeks (half gone in ten days).
+  Cheap bulk goods have deep markets and dear ones shallow: a cartload of
+  grain moves Hamburg's price as much as a few bolts of silk. Dump 100
+  grain in Hamburg and it falls from 12 d to 6 d; five weeks later it's
+  back. The price tooltip says when a good is plentiful or scarce in town.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth
@@ -199,7 +206,8 @@ selected tile, `HEXMARKET_START=<city>` to begin elsewhere, `HEXMARKET_WORLD=6` 
 Hanse instead of Earth, `HEXMARKET_BUY=cb` to buy a cog and a barge there, `HEXMARKET_SAIL=<ship>` to sail
 it to the selected town, `HEXMARKET_LOAD=<good>:<n>` to fill ship 0's hold,
 `HEXMARKET_CARGO=<ship>` to open the Cargo window (after any voyage),
-`HEXMARKET_FROM=<ship>` to trade from a hold, `HEXMARKET_DAY=<n>` to set the day, `HEXMARKET_NEWGAME=1` for the world picker, or
+`HEXMARKET_FROM=<ship>` to trade from a hold, `HEXMARKET_DAY=<n>` to set the day, `HEXMARKET_SUPPLY=<good>:<units>` to record units sold into the
+start town, `HEXMARKET_NEWGAME=1` for the world picker, or
 `HEXMARKET_GIVE=<good index>:<count>` to add goods, `HEXMARKET_ROUTE=lat,lon,lat,lon` to draw a route on the Hanse map, or `HEXMARKET_LEVEL=7` for the trading map's level, `HEXMARKET_OPTIONS=1` for the
 Options screen, `HEXMARKET_MAPS=1` for the map menu, `HEXMARKET_MAP=1..3` to explore
 the level 10 map (`HEXMARKET_FRAMES=n` sets the screenshot frame and logs FPS). Screenshot runs only write a

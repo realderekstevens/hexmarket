@@ -1,4 +1,5 @@
 /* main.c - Hexmarket entry point: window, main loop, frame order. */
+#include "supply.h"
 #include "app.h"
 #include "vessel.h"
 #include "dialogue.h"
@@ -747,6 +748,12 @@ int main(void)
                 app_log(&app, "Test route: %d tiles, %.1f days.", testRoute.count - 1, testRoute.days);
         }
     }
+    /* HEXMARKET_SUPPLY=<good>:<units> records units sold into the start town (testing supply). */
+    if (getenv("HEXMARKET_SUPPLY") && app.screen == SCREEN_GAME) {
+        int g = 0, units = 0;
+        if (sscanf(getenv("HEXMARKET_SUPPLY"), "%d:%d", &g, &units) == 2 && g >= 0 && g < GOOD_COUNT && app.player.tile >= 0)
+            supply_record(&app.world, app.world.city[app.player.tile], g, units);
+    }
     /* HEXMARKET_MARKET=1 opens the market where the caravan stands, with a
      * sample basket, for screenshots. */
     if (getenv("HEXMARKET_MARKET") && app_player_city(&app) >= 0) {
@@ -849,6 +856,7 @@ int main(void)
                 update_plan(&app);
                 update_journey(&app, dt);
                 announce_seasons(&app);
+    supply_settle(&app.world, app.player.day);
                 if (cargoHook && !app.journey.active) { cargoHook = false; app_open_cargo(&app, atoi(getenv("HEXMARKET_CARGO"))); }
             }
         }

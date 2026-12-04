@@ -1,5 +1,6 @@
 /* ui_market.c - the city market: pick a trader at their stall, then trade face
  * to face on a three-column screen (their goods, the trader, your goods). */
+#include "supply.h"
 #include "ui_internal.h"
 #include "icons.h"
 #include "npc.h"
@@ -137,6 +138,7 @@ static void deal_done(App *app, Npc *n, const Basket *before, int paid, bool hag
     else if (paid < 0) snprintf(app->market.status, sizeof app->market.status, "Deal%s! %s paid you %d d for %d item(s).", how, n->name, -paid, items);
     else snprintf(app->market.status, sizeof app->market.status, "Deal! An even swap with %s.", n->name);
     app_log(app, "%s", app->market.status);
+    supply_record_deal(&app->world, app->market.city, before);   /* the town's market feels it */
     snitch_check(app, n, before);
     app_save(app);
 }
@@ -839,6 +841,10 @@ static void tooltip(App *app)
         if (!n->traveller) {   /* the year's trade and the Kontor's terms */
             const SeasonDef *sd = world_season(w, n->city, g);
             int pct = world_season_pct(w, n->city, g, n->stockDay >= 0 ? n->stockDay : app->player.day);
+            float lvl = supply_level(w, n->city, g);
+            int lp = (int)roundf((lvl - 1.0f) * 100.0f);
+            if (lp <= -3) CLAY_TEXT(ui_fmt("Plenty in town lately: %d%%", lp), ui_text(FONT_MEDIUM, 14, NORD14));
+            else if (lp >= 3) CLAY_TEXT(ui_fmt("Scarce in town lately: %+d%%", lp), ui_text(FONT_MEDIUM, 14, NORD12));
             if (sd && pct) CLAY_TEXT(ui_fmt("%s here: %+d%%", pct < 0 ? "In season" : "Out of season", pct), ui_text(FONT_MEDIUM, 14, pct < 0 ? NORD14 : NORD12));
             if (!good_is_coin(g) && npc_kontor_bonus(w, n)) CLAY_TEXT(ui_fmt("Kontor terms: %d%% better", npc_kontor_bonus(w, n)), ui_text(FONT_MEDIUM, 14, NORD8));
         }
