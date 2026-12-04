@@ -28,6 +28,7 @@ void app_log(App *app, const char *fmt, ...)
     vsnprintf(dst, sizeof(app->log.lines[0]), fmt, ap);
     va_end(ap);
     app->log.count++;
+    if (getenv("HEXMARKET_ECHO")) fprintf(stderr, "LOG: %s\n", dst);   /* testing: the log on stderr */
 }
 
 int app_player_city(const App *app)
@@ -563,7 +564,28 @@ static void announce_prices(App *app)
         int coin = coin_of_realm(w, r);
         if (coin < 0 || !w->def) continue;
         app_log(app, "News: prices counted in %s are up %d%% since %d, with new silver at the mints.",
-                TextToLower(GOODS[coin].name), mint_index(w, r) - 100, w->def->startYear);
+                GOODS[coin].name, mint_index(w, r) - 100, w->def->startYear);   /* proper names keep their capitals */
+    }
+}
+
+static int8_t realm_road_state(const World *w, int r)
+{
+    float c = travel_realm_road_cond(w, r);
+    return c < 0 ? -1 : (int8_t)travel_road_state(c);
+}
+
+/* News when a realm's roads get worse, or are mended. */
+static void announce_roads(App *app)
+{
+    const World *w = &app->world;
+    for (int r = 0; r < w->realmCount && r < 16; r++) {
+        int8_t st = realm_road_state(w, r);
+        if (st == app->roadNews[r] || st < 0) continue;
+        bool worse = st > app->roadNews[r];
+        app->roadNews[r] = st;
+        const char *from = w->realms[r].capital >= 0 ? w->cities[w->realms[r].capital].name : w->realms[r].name;
+        if (worse) app_log(app, "News from %s: the roads hereabouts are %s now, and slower to travel.", from, travel_road_state_name(st));
+        else app_log(app, "News from %s: the roads hereabouts are mended, and %s again.", from, travel_road_state_name(st));
     }
 }
 
@@ -573,6 +595,8 @@ static void begin_play(App *app)
     World *w = &app->world;
     app->seasonDay = app->player.day;
     for (int r = 0; r < 16; r++) app->priceNews[r] = r < w->realmCount ? mint_index(w, r) / 5 : 0;
+    for (int r = 0; r < 16; r++) app->roadNews[r] = r < w->realmCount ? realm_road_state(w, r) : -1;
+    app->realmsOpen = false;
     globe_select_tile(&app->globe, &app->world, app->player.tile); /* so "Enter market" is right there */
     app->sidePanelOpen = true;
     app->logOpen = true;
@@ -734,7 +758,7 @@ int main(void)
     if (getenv("HEXMARKET_WORLD") && app_map_playable(atoi(getenv("HEXMARKET_WORLD")))) app.mapSelected = atoi(getenv("HEXMARKET_WORLD"));
     app_refresh_save_summary(&app);
     if (getenv("HEXMARKET_NEWGAME")) app.screen = SCREEN_NEWGAME;
-    if (!getenv("HEXMARKET_MAP") && (getenv("HEXMARKET_LOOK") || getenv("HEXMARKET_MARKET") || getenv("HEXMARKET_TRAVEL"))) app_new_game(&app);
+    if (!getenv("HEXMARKET_MAP") && (getenv("HEXMARKET_LOOK") || getenv("HEXMARKET_MARKET") || getenv("HEXMARKET_REALMS") || getenv("HEXMARKET_TRAVEL"))) app_new_game(&app);
     /* HEXMARKET_START=<city> moves the caravan there (testing). */
     if (getenv("HEXMARKET_START") && app.screen == SCREEN_GAME) {
         for (int c = 0; c < app.world.cityCount; c++)
@@ -821,6 +845,8 @@ int main(void)
         if (sscanf(getenv("HEXMARKET_SUPPLY"), "%d:%d", &g, &units) == 2 && g >= 0 && g < GOOD_COUNT && app.player.tile >= 0)
             supply_record(&app.world, app.world.city[app.player.tile], g, units);
     }
+    /* HEXMARKET_REALMS=1 opens the Realms window. */
+    if (getenv("HEXMARKET_REALMS") && app.screen == SCREEN_GAME) app.realmsOpen = true;
     /* HEXMARKET_MARKET=1 opens the market where the caravan stands, with a
      * sample basket, for screenshots. */
     if (getenv("HEXMARKET_MARKET") && app_player_city(&app) >= 0) {
@@ -916,7 +942,7 @@ int main(void)
             globe_update(&app.globe, &app.world, true, dt);
         } else {
             app.globe.shiftX = Lerp(app.globe.shiftX, 0.0f, 1.0f - expf(-8.0f * dt));
-            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0) app_to_title(&app);
+            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen) app_to_title(&app);
             globe_update(&app.globe, &app.world, pointerOnUi, dt);
             if (!app.viewOnly) {
                 if (app.globe.selectionChanged) on_selection(&app);
@@ -926,6 +952,7 @@ int main(void)
     supply_settle(&app.world, app.player.day);
     for (const char *news; (news = mint_policy(&app.world)); ) app_log(&app, "%s", news);
     announce_prices(&app);
+    announce_roads(&app);
                 if (cargoHook && !app.journey.active) { cargoHook = false; app_open_cargo(&app, atoi(getenv("HEXMARKET_CARGO"))); }
             }
         }

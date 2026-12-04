@@ -1215,6 +1215,15 @@ int main(int argc, char **argv)
                       "the decayed road is slower: %.1f days, was %.1f", nr1.days, days0);
                 route_free(&nr1);
 
+                /* A realm's roads on the whole, for the Realms window and the news. */
+                int novR = hw.cities[nov].realm, lubR = hw.cities[lub].realm, kalR = hw.cities[city[STO]].realm;
+                float novAvg = travel_realm_road_cond(&hw, novR), lubAvg = travel_realm_road_cond(&hw, lubR);
+                CHECK(novAvg > 0 && novAvg < 0.6f && lubAvg > 0.95f, "realm roads: Novgorod %.2f, Wendish %.2f", novAvg, lubAvg);
+                CHECK(travel_realm_road_cond(&hw, kalR) < 0, "Kalmar has no roads on the map");
+                CHECK(travel_road_state(1.0f) == ROAD_SOUND && travel_road_state(0.7f) == ROAD_WORN &&
+                      travel_road_state(0.5f) == ROAD_RUTTED && travel_road_state(0.2f) == ROAD_RUINED &&
+                      !strcmp(travel_road_state_name(travel_road_state(novAvg)), "rutted"), "road states");
+
                 /* Saved with the game. */
                 const char *rpath = "test_save_roads.dat";
                 Player rp = { .day = 1, .tile = hw.cities[lub].tile };

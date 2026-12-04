@@ -341,6 +341,8 @@ static void top_bar(App *app)
         else stat_chip("Day", ui_fmt("%d · %.3s", app->player.day, weekday_name(world_weekday(app->player.day))), NORD6);
         stat_chip("Load", ui_fmt("%.0f / %d", inv_weight(inv), inv_capacity(inv)), NORD14);
         if (app->player.shipCount) stat_chip("Ships", ui_fmt("%d", app->player.shipCount), NORD9);
+        if (w->def && (w->def->moneyStock > 0 || w->def->roadCount))
+            ui_control("RealmsToggle", 0, CTRL_TOGGLE, "Realms", &app->realmsOpen, 116, 40, false);
         ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, 116, 40, false);
         }
     }
@@ -555,7 +557,7 @@ static void side_panel(App *app)
                     for (int k = 0; k < w->roadPaths[ri].count; k++) if (w->roadPaths[ri].tiles[k] == t) { rn = w->def->roads[w->roadPaths[ri].road].name; break; }
                 if (rn) {
                     float cond = w->roadCond ? w->roadCond[t] : 1.0f;
-                    const char *state = cond > 0.85f ? "sound" : cond > 0.6f ? "worn" : cond > 0.35f ? "rutted" : "ruined";
+                    const char *state = travel_road_state_name(travel_road_state(cond));
                     info_row("Road", ui_fmt("%s, %s", rn, state), (Color){ 222, 190, 140, 255 }, true);
                     int r = w->realm[t];
                     if (r >= 0 && w->def && r < w->def->realmCount)
@@ -1054,6 +1056,122 @@ static void cargo_layout(App *app)
     }
 }
 
+/* ------------------------------------------------------------- realms */
+
+/* One cell of the Realms table: a fixed share of the width. */
+static void realm_cell(float width, Clay_String text, Color col, int font)
+{
+    CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(width), CLAY_SIZING_FIT(0) } } }) {
+        CLAY_TEXT(text, ui_text_wrap(font, 15, col));
+    }
+}
+
+/* The realms side by side: their coin and what it fetches where you are,
+ * prices since the start, mines, what they won't let go, tolls and roads. */
+static void realms_layout(App *app)
+{
+    const World *w = &app->world;
+    if (IsKeyPressed(KEY_ESCAPE) || !w->def) { app->realmsOpen = false; return; }
+    float sw = GetScreenWidth() / app->uiScale, sh = GetScreenHeight() / app->uiScale;
+    float cardW = fminf(1500, sw - 40), inner = cardW - 48;
+    /* Columns: realm, coin, worth here, prices, mines, export rules, toll, roads. */
+    static const float share[8] = { 0.17f, 0.13f, 0.09f, 0.08f, 0.17f, 0.17f, 0.08f, 0.11f };
+    float colW[8];
+    for (int i = 0; i < 8; i++) colW[i] = share[i] * (inner - 7 * 10);
+    int here = coin_place(w, app->player.tile);
+    static const char *heads[8] = { "REALM", "COIN", "WORTH HERE", "PRICES", "MINES", "EXPORTS", "TOLL", "ROADS" };
+    CLAY({ .id = CLAY_ID("RealmsShade"),
+           .floating = { .attachTo = CLAY_ATTACH_TO_ROOT, .zIndex = 20 },
+           .layout = { .sizing = { CLAY_SIZING_FIXED(sw), CLAY_SIZING_FIXED(sh) },
+                       .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } },
+           .backgroundColor = { 20, 23, 30, 150 } }) {
+        CLAY({ .id = CLAY_ID("Realms"),
+               .layout = { .sizing = { CLAY_SIZING_FIXED(cardW), CLAY_SIZING_FIT(0, sh - 40) }, .padding = CLAY_PADDING_ALL(24), .childGap = 12,
+                           .layoutDirection = CLAY_TOP_TO_BOTTOM },
+               .backgroundColor = cc(NORD0), .cornerRadius = CLAY_CORNER_RADIUS(14),
+               .border = { .color = cc(NORD3), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                CLAY({ .layout = { .childGap = 4, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                    ui_section_title("REALMS");
+                    CLAY_TEXT(ui_fmt("Coin, prices and roads%s%s", here >= 0 ? " · worth counted at " : "", here >= 0 ? w->cities[here].name : ""),
+                              ui_text(FONT_BOLD, 26, NORD6));
+                }
+                ui_spacer();
+                ui_control("RealmsClose", 0, CTRL_TOGGLE, "Close", &app->realmsOpen, 120, 40, false);
+            }
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .padding = { 0, 0, 4, 4 } } }) {
+                for (int c = 0; c < 8; c++) realm_cell(colW[c], ui_str(heads[c]), dim(NORD4, 140), FONT_BOLD);
+            }
+            CLAY({ .id = CLAY_ID("RealmsRows"),
+                   .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 2, .layoutDirection = CLAY_TOP_TO_BOTTOM },
+                   .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() } }) {
+            for (int r = 0; r < w->realmCount && r < w->def->realmCount; r++) {
+                const Realm *rm = &w->realms[r];
+                const RealmDef *rd = &w->def->realms[r];
+                int coin = coin_of_realm(w, r);
+                Clay_Color rowBg = r % 2 ? cca(NORD1, 255) : cca(NORD1, 120);
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .padding = { 0, 0, 8, 8 } },
+                       .backgroundColor = rowBg, .cornerRadius = CLAY_CORNER_RADIUS(6) }) {
+                    /* Realm, with its capital. */
+                    CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(colW[0]), CLAY_SIZING_FIT(0) }, .childGap = 8 } }) {
+                        CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10) } },
+                               .backgroundColor = cc(rm->color), .cornerRadius = CLAY_CORNER_RADIUS(5) }) {}
+                        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                            CLAY_TEXT(ui_str(rm->name), ui_text_wrap(FONT_MEDIUM, 15, rm->color));
+                            if (rm->capital >= 0) CLAY_TEXT(ui_str(w->cities[rm->capital].name), ui_text(FONT_REGULAR, 13, dim(NORD4, 140)));
+                        }
+                    }
+                    if (coin >= 0) {
+                        realm_cell(colW[1], ui_fmt("%s · %d d", GOODS[coin].name, GOODS[coin].value), NORD6, FONT_REGULAR);
+                        int worth = coin_worth(w, here, coin);
+                        Color wc = worth > GOODS[coin].value ? NORD14 : worth < GOODS[coin].value ? NORD12 : NORD6;
+                        realm_cell(colW[2], ui_fmt("%d d", worth), wc, FONT_MEDIUM);
+                        int idx = mint_index(w, r);
+                        realm_cell(colW[3], ui_fmt("%d", idx), idx >= 115 ? NORD11 : idx > 102 ? NORD13 : NORD6, FONT_MEDIUM);
+                    } else {
+                        realm_cell(colW[1], CLAY_STRING("—"), dim(NORD4, 140), FONT_REGULAR);
+                        realm_cell(colW[2], CLAY_STRING("—"), dim(NORD4, 140), FONT_REGULAR);
+                        realm_cell(colW[3], CLAY_STRING("—"), dim(NORD4, 140), FONT_REGULAR);
+                    }
+                    /* Mines in its lands. */
+                    char mines[160] = "";
+                    for (int m = 0; m < w->def->mineCount; m++) {
+                        if (mine_realm(w, &w->def->mines[m]) != r) continue;
+                        size_t len = strlen(mines);
+                        snprintf(mines + len, sizeof mines - len, "%s%s%s", len ? ", " : "", w->def->mines[m].name, mine_open(w, m) ? "" : " (shut)");
+                    }
+                    realm_cell(colW[4], ui_fmt("%s", mines[0] ? mines : "—"), mines[0] ? NORD6 : dim(NORD4, 140), FONT_REGULAR);
+                    /* What it taxes or forbids on the way out. */
+                    char ex[200] = "";
+                    for (int e = 0; e < w->def->exportCount; e++) {
+                        const ExportDef *ed = &w->def->exports[e];
+                        if (ed->realm != r) continue;
+                        size_t len = strlen(ex);
+                        if (ed->dutyPct == LAW_EXPORT_BANNED) snprintf(ex + len, sizeof ex - len, "%sno %s", len ? ", " : "", GOODS[ed->good].name);
+                        else snprintf(ex + len, sizeof ex - len, "%s%s %d%%", len ? ", " : "", GOODS[ed->good].name, ed->dutyPct);
+                    }
+                    realm_cell(colW[5], ui_fmt("%s", ex[0] ? ex : "free"), ex[0] ? NORD13 : dim(NORD4, 140), FONT_REGULAR);
+                    /* Roads. */
+                    float rc = travel_realm_road_cond(w, r);
+                    if (rc >= 0) {
+                        realm_cell(colW[6], ui_fmt("%d d / 10", rd->toll), NORD6, FONT_REGULAR);
+                        RoadState st = travel_road_state(rc);
+                        Color sc = st == ROAD_SOUND ? NORD14 : st == ROAD_WORN ? NORD13 : NORD11;
+                        realm_cell(colW[7], ui_fmt("%s (%d%%)", travel_road_state_name(st), (int)(rc * 100 + 0.5f)), sc, FONT_MEDIUM);
+                    } else {
+                        realm_cell(colW[6], CLAY_STRING("—"), dim(NORD4, 140), FONT_REGULAR);
+                        realm_cell(colW[7], CLAY_STRING("no roads"), dim(NORD4, 140), FONT_REGULAR);
+                    }
+                }
+            }
+            }
+            CLAY_TEXT(CLAY_STRING("Worth here: what a market trader gives for one coin where you are (foreign coin loses the money changer's cut). "
+                                  "Prices: 100 at the start; new silver from the mints pushes them up."),
+                      ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 140)));
+        }
+    }
+}
+
 /* ------------------------------------------------------------- maps */
 
 typedef struct { int level; const char *title; const char *note; } LevelInfo;
@@ -1233,7 +1351,7 @@ bool ui_begin_frame(App *app)
     Clay_SetPointerState((Clay_Vector2){ m.x / s, m.y / s }, IsMouseButtonDown(MOUSE_BUTTON_LEFT));
     Clay_UpdateScrollContainers(false, (Clay_Vector2){ 0, GetMouseWheelMove() * 48.0f }, GetFrameTime());
 
-    if (app->market.open) return true;
+    if (app->market.open || app->realmsOpen) return true;
     static const char *panels[] = { "TopBar", "SidePanel", "MapCard", "LogPanel" };
     for (int i = 0; i < 4; i++)
         if (Clay_PointerOver(Clay_GetElementId(ui_str(panels[i])))) return true;
@@ -1290,12 +1408,16 @@ void ui_draw(App *app)
         g_layer = 1;
         cargo_layout(app);
         g_layer = 0;
+    } else if (app->realmsOpen) {
+        g_layer = 1;
+        realms_layout(app);
+        g_layer = 0;
     }
     Clay_RenderCommandArray cmds = Clay_EndLayout();
 
     g_zMax = UI_Z_OVER_CONTROLS - 1;
     ui_render_commands(cmds, s);
-    draw_controls(s, app->market.open || app->cargoShip >= 0 ? 1 : 0);
+    draw_controls(s, app->market.open || app->cargoShip >= 0 || app->realmsOpen ? 1 : 0);
     g_zMin = UI_Z_OVER_CONTROLS; g_zMax = 32767;
     ui_render_commands(cmds, s);
     g_zMin = -32768;

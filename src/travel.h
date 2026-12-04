@@ -41,6 +41,11 @@ int   travel_route_tolls(const World *w, const Route *r);
 #define TRAVEL_ROAD_DRIFT_DAYS 240.0f
 void  travel_roads_day(World *w);
 void  travel_roads_reset(World *w);   /* every road sound again */
+/* The average repair of a realm's road tiles, or -1 if it has none. */
+float travel_realm_road_cond(const World *w, int realm);
+typedef enum { ROAD_SOUND, ROAD_WORN, ROAD_RUTTED, ROAD_RUINED } RoadState;
+RoadState   travel_road_state(float cond);
+const char *travel_road_state_name(RoadState s);   /* "sound", "worn", ... */
 void  route_free(Route *r);
 
 #endif

@@ -221,3 +221,23 @@ void travel_roads_reset(World *w)
     if (!w->roadCond) return;
     for (int t = 0; t < w->tileCount; t++) w->roadCond[t] = 1.0f;
 }
+
+float travel_realm_road_cond(const World *w, int realm)
+{
+    if (!w->road || !w->roadCond) return -1;
+    double sum = 0; int n = 0;
+    for (int t = 0; t < w->tileCount; t++)
+        if (w->road[t] && w->realm[t] == realm) { sum += w->roadCond[t]; n++; }
+    return n ? (float)(sum / n) : -1;
+}
+
+RoadState travel_road_state(float cond)
+{
+    return cond > 0.85f ? ROAD_SOUND : cond > 0.6f ? ROAD_WORN : cond > 0.35f ? ROAD_RUTTED : ROAD_RUINED;
+}
+
+const char *travel_road_state_name(RoadState s)
+{
+    static const char *names[] = { "sound", "worn", "rutted", "ruined" };
+    return names[s];
+}

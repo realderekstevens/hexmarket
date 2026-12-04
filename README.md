@@ -215,6 +215,13 @@ Milestone 1 in progress. Working now:
   open country. The panel shows a road's state (sound, worn, rutted,
   ruined) and its toll; repair is saved (v9). Travelling traders now plan
   their rounds by the roads too.
+- **Realms window:** the Realms button in the top bar (Hanse) lays the
+  realms side by side: each one's coin and face value, what a trader gives
+  for it where you stand (foreign coin loses the money changer's cut),
+  its price index since 1400, its mines (and whether they're shut), what
+  it taxes or forbids at the border, its road toll and the state of its
+  roads. The news reports a realm's roads wearing (or mended), from its
+  capital: "News from Novgorod: the roads hereabouts are rutted now".
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth
