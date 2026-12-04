@@ -43,6 +43,8 @@ void app_open_market(App *app, int city)
     memset(&app->market, 0, sizeof(app->market));
     app->market.open = true;
     app->market.city = city;
+    app->market.from = -1;
+    app->cargoShip = -1;
     app->market.npc = c->firstNpc;   /* start with the merchant, who is always there */
     for (int i = 0; i < w->npcCount; i++)   /* yesterday's quarrels fade */
         if (npc_trading_in(w, &w->npcs[i], city, app->player.day) || w->npcs[i].city == city) npc_mood_settle(&w->npcs[i], app->player.day);
@@ -51,7 +53,46 @@ void app_open_market(App *app, int city)
 
 void app_close_market(App *app)
 {
+    app_market_commit(app);
     app->market.open = false;
+    app->market.from = -1;
+}
+
+Inventory *app_market_inventory(App *app)
+{
+    Market *m = &app->market;
+    return m->open && m->from >= 0 && m->from < app->player.shipCount ? &m->store : &app->player.inv;
+}
+
+void app_market_commit(App *app)
+{
+    Market *m = &app->market;
+    if (m->open && m->from >= 0 && m->from < app->player.shipCount) cargo_trade_commit(&app->player, m->from, &m->store);
+}
+
+void app_market_set_source(App *app, int ship)
+{
+    Market *m = &app->market;
+    app_market_commit(app);
+    memset(&m->basket, 0, sizeof m->basket);
+    memset(m->concealed, 0, sizeof m->concealed);
+    memset(&m->haggle, 0, sizeof m->haggle);
+    m->status[0] = 0;
+    const Player *p = &app->player;
+    if (ship >= 0 && ship < p->shipCount && p->ships[ship].tile == app->world.cities[m->city].tile) {
+        m->from = ship;
+        m->store = cargo_trade_store(p, ship);
+    } else {
+        m->from = -1;
+    }
+}
+
+void app_open_cargo(App *app, int ship)
+{
+    const Player *p = &app->player;
+    if (ship < 0 || ship >= p->shipCount || p->ships[ship].tile != p->tile || app->journey.active) return;
+    app_close_market(app);
+    app->cargoShip = ship;
 }
 
 /* ------------------------------------------------------------ journeys */
@@ -516,6 +557,7 @@ void app_continue_game(App *app)
 
 void app_save(App *app)
 {
+    app_market_commit(app);   /* trades from a hold go back to the ship first */
     if (app->screen != SCREEN_GAME || app->noSave || app->viewOnly) return;
     if (!save_write(save_path_for_map(app->mapLoaded), &app->world, &app->player))
         app_log(app, "Could not save the game to %s.", save_path_for_map(app->mapLoaded));
@@ -594,6 +636,7 @@ int main(void)
 
     app.journey.planTarget = -1;
     app.journey.ship = -1;
+    app.cargoShip = -1;
     app.noSave = getenv("HEXMARKET_SCREENSHOT") && !getenv("HEXMARKET_SAVE");
     bool shotRun = getenv("HEXMARKET_SCREENSHOT") != NULL;
     app_to_title(&app);
@@ -619,6 +662,13 @@ int main(void)
         int g = -1, cnt = 0;
         if (sscanf(getenv("HEXMARKET_GIVE"), "%d:%d", &g, &cnt) == 2 && g >= 0 && g < GOOD_COUNT) app.player.inv.count[g] += cnt;
     }
+    /* HEXMARKET_LOAD=<good index>:<count> puts goods in ship 0's hold, and
+     * HEXMARKET_CARGO=<ship> opens the Cargo window (testing). */
+    if (getenv("HEXMARKET_LOAD") && app.player.shipCount) {
+        int g = -1, cnt = 0;
+        if (sscanf(getenv("HEXMARKET_LOAD"), "%d:%d", &g, &cnt) == 2 && g >= 0 && g < GOOD_COUNT) app.player.ships[0].hold.count[g] += cnt;
+    }
+    bool cargoHook = getenv("HEXMARKET_CARGO") != NULL;   /* opened once any voyage is over */
     /* The intro plays on a normal start (HEXMARKET_SPLASH=<seconds> shows one frame of it). */
     if (app.screen == SCREEN_TITLE && ((app.settings.intro && !shotRun) || getenv("HEXMARKET_SPLASH"))) {
         app.screen = SCREEN_SPLASH;
@@ -676,10 +726,12 @@ int main(void)
      * sample basket, for screenshots. */
     if (getenv("HEXMARKET_MARKET") && app_player_city(&app) >= 0) {
         app_open_market(&app, app_player_city(&app));
+        /* HEXMARKET_FROM=<ship> trades from that ship's hold. */
+        if (getenv("HEXMARKET_FROM")) app_market_set_source(&app, atoi(getenv("HEXMARKET_FROM")));
         Npc *n = &app.world.npcs[app.market.npc];
         for (int g = COIN_COUNT; g < GOOD_COUNT; g++)
             if (n->stock.count[g]) { app.market.basket.buy[g] = 1; break; }
-        app.market.basket.sell[GOOD_RAW_WOOL] = 2;
+        if (app.market.from < 0) app.market.basket.sell[GOOD_RAW_WOOL] = 2;
         /* HEXMARKET_TALK=0..3 asks the trader something (who, needs, advice, goodbye). */
         if (getenv("HEXMARKET_TALK")) {
             n->reputation = getenv("HEXMARKET_REP") ? atoi(getenv("HEXMARKET_REP")) : n->reputation;
@@ -765,12 +817,13 @@ int main(void)
             globe_update(&app.globe, &app.world, true, dt);
         } else {
             app.globe.shiftX = Lerp(app.globe.shiftX, 0.0f, 1.0f - expf(-8.0f * dt));
-            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open) app_to_title(&app);
+            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0) app_to_title(&app);
             globe_update(&app.globe, &app.world, pointerOnUi, dt);
             if (!app.viewOnly) {
                 if (app.globe.selectionChanged) on_selection(&app);
                 update_plan(&app);
                 update_journey(&app, dt);
+                if (cargoHook && !app.journey.active) { cargoHook = false; app_open_cargo(&app, atoi(getenv("HEXMARKET_CARGO"))); }
             }
         }
 

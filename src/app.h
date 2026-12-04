@@ -32,6 +32,8 @@ typedef struct Market {
     int haggleNpc;
     char npcLine[320];      /* the trader's last words */
     int concealed[GOOD_COUNT]; /* your goods kept out of sight this visit */
+    int from;               /* trading from: -1 the caravan, else this ship's hold */
+    Inventory store;        /* from a hold: its goods and your purse (app_market_inventory) */
 } Market;
 
 typedef struct Journey {
@@ -101,6 +103,7 @@ typedef struct App {
     MessageLog log;
     Market market;
     Journey journey;
+    int cargoShip;          /* the Cargo window is open for this ship, -1 = closed */
 
     bool sidePanelOpen;
     bool logOpen;
@@ -129,6 +132,11 @@ bool app_save_summary(const App *app, int index, char *out, int len);
 int  app_player_city(const App *app);       /* city index the caravan is in, or -1 */
 void app_open_market(App *app, int city);
 void app_close_market(App *app);
+/* What the market trades from: your caravan, or a ship's hold with your purse. */
+Inventory *app_market_inventory(App *app);
+void app_market_set_source(App *app, int ship);  /* -1 = the caravan; a ship lying in this town */
+void app_market_commit(App *app);           /* write a hold's trades back (before saving) */
+void app_open_cargo(App *app, int ship);    /* move goods between caravan and hold */
 void app_start_journey(App *app);
 void app_start_voyage(App *app, int ship);  /* sail the planned voyage aboard this ship */
 void app_rest_day(App *app);

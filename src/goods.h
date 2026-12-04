@@ -62,6 +62,8 @@ bool good_is_coin(int good);
 
 typedef struct Inventory {
     int count[GOOD_COUNT];
+    int fixedCapacity;      /* > 0: a ship's hold, whose capacity is this whatever
+                             * animals it holds (0 for a caravan) */
 } Inventory;
 
 int   inv_purse(const Inventory *inv);          /* total coin value, pennies */

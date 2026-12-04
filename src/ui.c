@@ -434,9 +434,10 @@ static void shipyard_section(App *app, int ci)
     const World *w = &app->world;
     const Player *p = &app->player;
     const City *c = &w->cities[ci];
-    static bool buy[VESSEL_COUNT], sell[MAX_SHIPS];
+    static bool buy[VESSEL_COUNT], sell[MAX_SHIPS], cargo[MAX_SHIPS];
     for (int v = 0; v < VESSEL_COUNT; v++) if (buy[v]) { buy[v] = false; app_buy_ship(app, ci, v); return; }
     for (int i = 0; i < MAX_SHIPS; i++) if (sell[i]) { sell[i] = false; app_sell_ship(app, i); return; }
+    for (int i = 0; i < MAX_SHIPS; i++) if (cargo[i]) { cargo[i] = false; app_open_cargo(app, i); return; }
 
     int docked = 0;
     for (int i = 0; i < p->shipCount; i++) docked += p->ships[i].tile == c->tile;
@@ -467,15 +468,18 @@ static void shipyard_section(App *app, int ci)
             bool empty = inv_weight(&s->hold) <= 0;
             for (int g = 0; g < GOOD_COUNT && empty; g++) empty = s->hold.count[g] == 0;
             bool canSell = c->yard && p->tile == s->tile && owed == 0 && empty;
-            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
-                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 2, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-                    CLAY_TEXT(ui_fmt("%s %s", VESSELS[s->type].name, ship_name(s)), ui_text(FONT_BOLD, 16, NORD9));
-                    CLAY_TEXT(owed ? ui_fmt("Hold %.0f / %d · wages owed %d d", inv_weight(&s->hold), VESSELS[s->type].hold, owed)
-                                   : ui_fmt("Hold %.0f / %d · crew paid", inv_weight(&s->hold), VESSELS[s->type].hold),
-                              ui_text(FONT_REGULAR, 14, owed ? NORD12 : dim(NORD4, 170)));
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 2, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                CLAY_TEXT(ui_fmt("%s %s", VESSELS[s->type].name, ship_name(s)), ui_text(FONT_BOLD, 16, NORD9));
+                CLAY_TEXT(owed ? ui_fmt("Hold %.0f / %d · wages owed %d d", inv_weight(&s->hold), VESSELS[s->type].hold, owed)
+                               : ui_fmt("Hold %.0f / %d · crew paid", inv_weight(&s->hold), VESSELS[s->type].hold),
+                          ui_text(FONT_REGULAR, 14, owed ? NORD12 : dim(NORD4, 170)));
+            }
+            if (p->tile == s->tile && !app->journey.active) {
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10 } }) {
+                    ui_control("CargoShip", i, CTRL_BUTTON, "Cargo", &cargo[i], 0, 36, false);
+                    if (c->yard)
+                        ui_control("SellShip", i, CTRL_BUTTON, ui_fmt("Sell %s", ui_thousands(ship_sale_price(s), " d").chars).chars, &sell[i], 150, 36, !canSell);
                 }
-                if (c->yard)
-                    ui_control("SellShip", i, CTRL_BUTTON, ui_fmt("Sell %s", ui_thousands(ship_sale_price(s), " d").chars).chars, &sell[i], 118, 36, !canSell);
             }
         }
         CLAY_TEXT(p->tile == c->tile ? CLAY_STRING("Select another town to plan a voyage. Crews are paid whenever you're in port.")
@@ -878,6 +882,101 @@ static void newgame_layout(App *app)
     }
 }
 
+/* ------------------------------------------------------------- cargo */
+
+/* One side of the Cargo window: the caravan or the hold, each good a row
+ * that moves to the other side when clicked (Shift five, Ctrl all). */
+static void cargo_side(App *app, int ship, bool hold, float width)
+{
+    Player *p = &app->player;
+    const Ship *s = &p->ships[ship];
+    const Inventory *inv = hold ? &s->hold : &p->inv;
+    float weight = inv_weight(inv);
+    int cap = hold ? VESSELS[s->type].hold : inv_capacity(&p->inv);
+    CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(width), CLAY_SIZING_GROW(0) }, .padding = CLAY_PADDING_ALL(16), .childGap = 8,
+                       .layoutDirection = CLAY_TOP_TO_BOTTOM },
+           .backgroundColor = cc(NORD1), .cornerRadius = CLAY_CORNER_RADIUS(10) }) {
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+            ui_section_title(hold ? "IN THE HOLD" : "YOUR CARAVAN");
+            ui_spacer();
+            CLAY_TEXT(ui_fmt("%.0f / %d", weight, cap), ui_text(FONT_MEDIUM, 15, weight > cap ? NORD11 : dim(NORD4, 180)));
+        }
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(8) } }, .backgroundColor = cc(NORD0), .cornerRadius = CLAY_CORNER_RADIUS(4) }) {
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_PERCENT(fminf(1.0f, cap > 0 ? weight / cap : 0)), CLAY_SIZING_GROW(0) } },
+                   .backgroundColor = cc(hold ? NORD9 : NORD8), .cornerRadius = CLAY_CORNER_RADIUS(4) }) {}
+        }
+        int shown = 0;
+        for (int g = COIN_COUNT; g < GOOD_COUNT; g++) {
+            if (!inv->count[g]) continue;
+            shown++;
+            bool animal = GOODS[g].carry > 0;
+            int can = cargo_movable(p, ship, g, !hold);
+            Clay_ElementId id = Clay_GetElementIdWithIndex(ui_str(hold ? "CargoHold" : "CargoPack"), (uint32_t)g);
+            bool hover = ui_hovered(id) && can > 0;
+            CLAY({ .id = id,
+                   .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 8, 10, 4, 4 }, .childGap = 10,
+                               .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
+                   .backgroundColor = cc(hover ? NORD2 : NORD1), .cornerRadius = CLAY_CORNER_RADIUS(6) }) {
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(30), CLAY_SIZING_FIXED(30) } }, .image = { .imageData = (void *)icon_image(g) } }) {}
+                CLAY_TEXT(ui_str(GOODS[g].name), ui_text(FONT_MEDIUM, 15, can > 0 ? NORD6 : dim(NORD4, 130)));
+                ui_spacer();
+                CLAY_TEXT(ui_fmt("%d", inv->count[g]), ui_text(FONT_BOLD, 15, can > 0 ? NORD6 : dim(NORD4, 130)));
+                CLAY_TEXT(animal ? CLAY_STRING("stays ashore") : (can > 0 ? (hold ? CLAY_STRING("unload") : CLAY_STRING("load"))
+                                                                       : CLAY_STRING("no room")),
+                          ui_text(FONT_REGULAR, 13, hover ? NORD8 : dim(NORD4, 120)));
+            }
+            if (ui_clicked(id) && can > 0) {
+                int n = (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL)) ? can
+                        : ((IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)) ? 5 : 1);
+                cargo_move(p, ship, g, n, !hold);
+            }
+        }
+        if (!shown) CLAY_TEXT(hold ? CLAY_STRING("Her hold is empty.") : CLAY_STRING("Your pack is empty."), ui_text(FONT_REGULAR, 15, dim(NORD4, 130)));
+    }
+}
+
+static void cargo_layout(App *app)
+{
+    static bool done;
+    int ship = app->cargoShip;
+    const Player *p = &app->player;
+    if (done || IsKeyPressed(KEY_ESCAPE) || ship >= p->shipCount || p->ships[ship].tile != p->tile) {
+        done = false;
+        app->cargoShip = -1;
+        app_save(app);
+        return;
+    }
+    const Ship *s = &p->ships[ship];
+    float sw = GetScreenWidth() / app->uiScale, sh = GetScreenHeight() / app->uiScale;
+    float cardW = fminf(980, sw - 40), sideW = (cardW - 48 - 16) / 2;
+    CLAY({ .id = CLAY_ID("CargoShade"),
+           .floating = { .attachTo = CLAY_ATTACH_TO_ROOT, .zIndex = 20 },
+           .layout = { .sizing = { CLAY_SIZING_FIXED(sw), CLAY_SIZING_FIXED(sh) },
+                       .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } },
+           .backgroundColor = { 20, 23, 30, 150 } }) {
+        CLAY({ .id = CLAY_ID("Cargo"),
+               .layout = { .sizing = { CLAY_SIZING_FIXED(cardW), CLAY_SIZING_FIT(0, sh - 40) }, .padding = CLAY_PADDING_ALL(24), .childGap = 16,
+                           .layoutDirection = CLAY_TOP_TO_BOTTOM },
+               .backgroundColor = cc(NORD0), .cornerRadius = CLAY_CORNER_RADIUS(14),
+               .border = { .color = cc(NORD3), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+            CLAY({ .layout = { .childGap = 4, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                ui_section_title("CARGO");
+                CLAY_TEXT(ui_fmt("The %s %s in %s", TextToLower(VESSELS[s->type].name), ship_name(s),
+                                 app->world.cities[app->world.city[s->tile]].name), ui_text(FONT_BOLD, 28, NORD6));
+            }
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 16 } }) {
+                cargo_side(app, ship, false, sideW);
+                cargo_side(app, ship, true, sideW);
+            }
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 16, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                CLAY_TEXT(CLAY_STRING("Click a good to move one · Shift five · Ctrl all. Coins stay in your purse and horses ashore."),
+                          ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 140)));
+                ui_control("CargoDone", 0, CTRL_BUTTON, "Done", &done, 140, 44, false);
+            }
+        }
+    }
+}
+
 /* ------------------------------------------------------------- maps */
 
 typedef struct { int level; const char *title; const char *note; } LevelInfo;
@@ -1110,10 +1209,14 @@ void ui_draw(App *app)
         g_layer = 1;
         ui_market_layout(app);
         g_layer = 0;
+    } else if (app->cargoShip >= 0) {
+        g_layer = 1;
+        cargo_layout(app);
+        g_layer = 0;
     }
     Clay_RenderCommandArray cmds = Clay_EndLayout();
 
     ui_render_commands(cmds, s);
-    draw_controls(s, app->market.open ? 1 : 0);
+    draw_controls(s, app->market.open || app->cargoShip >= 0 ? 1 : 0);
     ui_market_overlay(app);
 }

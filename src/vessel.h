@@ -91,6 +91,21 @@ int   ship_sale_price(const Ship *s);
 /* Sell a ship lying where the caravan is, with an empty hold and its crew
  * paid. Returns the pennies received, or -1. */
 int   ship_sell(Player *p, int index);
+/* Move up to n of a good between the caravan and a ship lying where the
+ * caravan is (toHold: caravan -> hold). Coins stay in your purse and horses
+ * on the quay; the hold's and the caravan's capacity limit how many go.
+ * Returns how many moved. */
+int   cargo_move(Player *p, int ship, int good, int n, bool toHold);
+/* How many of a good could move that way now. */
+int   cargo_movable(const Player *p, int ship, int good, bool toHold);
+
+/* Trading from a ship's hold: the hold's goods with your purse, and the
+ * hold's capacity (Inventory.fixedCapacity), as one inventory for the
+ * market. Commit writes it back after a deal (coins to the purse, animals
+ * to the caravan, goods to the hold) and rebuilds the store from that. */
+Inventory cargo_trade_store(const Player *p, int ship);
+void  cargo_trade_commit(Player *p, int ship, Inventory *store);
+
 /* The ship's display name, e.g. "Marienknecht". */
 const char *ship_name(const Ship *s);
 

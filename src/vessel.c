@@ -3,6 +3,7 @@
 #include "raymath.h"
 
 #include <float.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -314,6 +315,50 @@ int ship_sell(Player *p, int index)
     inv_set_purse(&p->inv, inv_purse(&p->inv) + got);
     p->ships[index] = p->ships[--p->shipCount];
     return got;
+}
+
+int cargo_movable(const Player *p, int ship, int good, bool toHold)
+{
+    if (ship < 0 || ship >= p->shipCount || good < 0 || good >= GOOD_COUNT) return 0;
+    const Ship *s = &p->ships[ship];
+    if (s->tile != p->tile || good_is_coin(good) || GOODS[good].carry > 0) return 0;
+    int have = toHold ? p->inv.count[good] : s->hold.count[good];
+    float w = GOODS[good].weight;
+    if (w <= 0) return have;
+    float room = toHold ? ship_hold_space(s) : (float)inv_capacity(&p->inv) - inv_weight(&p->inv);
+    int fit = room > 0 ? (int)floorf(room / w + 1e-4f) : 0;
+    return have < fit ? have : fit;
+}
+
+int cargo_move(Player *p, int ship, int good, int n, bool toHold)
+{
+    int can = cargo_movable(p, ship, good, toHold);
+    if (n > can) n = can;
+    if (n <= 0) return 0;
+    Inventory *from = toHold ? &p->inv : &p->ships[ship].hold, *to = toHold ? &p->ships[ship].hold : &p->inv;
+    from->count[good] -= n;
+    to->count[good] += n;
+    return n;
+}
+
+Inventory cargo_trade_store(const Player *p, int ship)
+{
+    Inventory st = p->ships[ship].hold;
+    for (int g = 0; g < COIN_COUNT; g++) st.count[g] = p->inv.count[g];
+    st.fixedCapacity = VESSELS[p->ships[ship].type].hold;
+    return st;
+}
+
+void cargo_trade_commit(Player *p, int ship, Inventory *store)
+{
+    Ship *s = &p->ships[ship];
+    for (int g = 0; g < GOOD_COUNT; g++) {
+        if (good_is_coin(g)) p->inv.count[g] = store->count[g];
+        else if (GOODS[g].carry > 0) p->inv.count[g] += store->count[g];   /* animals bought go to the caravan */
+        else s->hold.count[g] = store->count[g];
+    }
+    s->hold.fixedCapacity = 0;
+    *store = cargo_trade_store(p, ship);
 }
 
 const char *ship_name(const Ship *s)

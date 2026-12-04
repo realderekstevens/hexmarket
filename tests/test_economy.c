@@ -922,6 +922,70 @@ int main(int argc, char **argv)
             CHECK(v.day == start + (int)roundf(r.days) && ship_wages_owed(&v.ships[0], v.day) == 0, "arrived on day %d, crew paid", v.day);
             CHECK(purseBefore - inv_purse(&v.inv) <= vc.wages + vc.provisions, "the voyage cost no more than planned (%d d)", purseBefore - inv_purse(&v.inv));
             route_free(&r);
+
+            /* Ships and caravans together: load a cog in Lübeck, buy from the
+             * market straight into her hold, sail to Danzig, unload what the
+             * caravan can carry and take it inland to Thorn. */
+            Player c = { .day = 1, .tile = hw.cities[city[LUB]].tile };
+            inv_set_purse(&c.inv, 3000);
+            c.inv.count[GOOD_PACKHORSE] = 1;
+            c.inv.count[GOOD_GRAIN] = 10;
+            CHECK(ship_buy(&hw, &c, city[LUB], VESSEL_COG) == 0, "cog bought in Lübeck");
+            CHECK(cargo_move(&c, 0, GOOD_GRAIN, 99, true) == 10 && c.inv.count[GOOD_GRAIN] == 0 && c.ships[0].hold.count[GOOD_GRAIN] == 10,
+                  "grain loaded aboard");
+            CHECK(cargo_move(&c, 0, GOOD_DUCAT, 1, true) == 0 && cargo_move(&c, 0, GOOD_PACKHORSE, 1, true) == 0,
+                  "coins stay in the purse, horses on the quay");
+            c.ships[0].hold.count[GOOD_BEER] = 100;   /* 1,200 of 1,200 */
+            c.inv.count[GOOD_GRAIN] = 1;
+            CHECK(cargo_move(&c, 0, GOOD_GRAIN, 1, true) == 0, "a full hold takes no more");
+            c.inv.count[GOOD_GRAIN] = 0;
+            c.ships[0].hold.count[GOOD_BEER] = 0;
+
+            /* Trading from the hold: its goods, your purse, its capacity. */
+            Npc *seller = &hw.npcs[hw.cities[city[LUB]].firstNpc];
+            npc_restock(&hw, seller, 1);
+            int heavy = -1;
+            for (int g = COIN_COUNT; g < GOOD_COUNT; g++)
+                if (seller->stock.count[g] && GOODS[g].weight > 0 && !GOODS[g].carry &&
+                    (heavy < 0 || GOODS[g].weight * seller->stock.count[g] > GOODS[heavy].weight * seller->stock.count[heavy])) heavy = g;
+            CHECK(heavy >= 0, "the Lübeck merchant sells something heavy");
+            Inventory store = cargo_trade_store(&c, 0);
+            CHECK(inv_capacity(&store) == 1200 && inv_purse(&store) == inv_purse(&c.inv) && store.count[GOOD_GRAIN] == 10 &&
+                  store.count[GOOD_PACKHORSE] == 0, "the hold's store: its goods, your purse, its capacity");
+            Basket bk = { 0 };
+            bk.buy[heavy] = seller->stock.count[heavy];
+            store.count[GOOD_BEER] = 100;
+            CHECK(!trade_quote(&hw, seller, &store, &bk).fits, "a full hold can't take a purchase");
+            store.count[GOOD_BEER] = 0;
+            int purse0 = inv_purse(&c.inv), bought = bk.buy[heavy];
+            DealQuote dq;
+            CHECK(trade_execute(&hw, seller, &store, &bk, &dq), "bought %d %s into the hold", bought, GOODS[heavy].name);
+            cargo_trade_commit(&c, 0, &store);
+            CHECK(c.ships[0].hold.count[heavy] == bought && c.inv.count[heavy] == 0 && inv_purse(&c.inv) == purse0 - dq.net &&
+                  inv_purse(&store) == inv_purse(&c.inv), "the goods are in the hold and the coin left your purse");
+            store.count[GOOD_PACKHORSE] = 1;
+            cargo_trade_commit(&c, 0, &store);
+            CHECK(c.inv.count[GOOD_PACKHORSE] == 2 && c.ships[0].hold.count[GOOD_PACKHORSE] == 0 && store.count[GOOD_PACKHORSE] == 0,
+                  "a horse bought from the hold joins the caravan");
+            c.inv.count[GOOD_PACKHORSE] = 1;
+
+            /* Sail to Danzig (the voyage itself is checked above). */
+            int danzig = hw.cities[city[DAN]].tile;
+            CHECK(cargo_movable(&c, 0, GOOD_GRAIN, false) > 0, "unloading works in port");
+            c.tile = danzig;
+            CHECK(cargo_movable(&c, 0, GOOD_GRAIN, false) == 0, "but not while she lies elsewhere");
+            c.ships[0].tile = danzig;
+            float room = (float)inv_capacity(&c.inv) - inv_weight(&c.inv);
+            int fitGrain = (int)floorf(room / GOODS[GOOD_GRAIN].weight + 1e-4f);
+            int unloaded = cargo_move(&c, 0, GOOD_GRAIN, 10, false);
+            CHECK(unloaded == (fitGrain < 10 ? fitGrain : 10) && unloaded > 0, "unloaded %d grain in Danzig (room for %d)", unloaded, fitGrain);
+            cargo_move(&c, 0, heavy, bought, false);
+            CHECK(inv_weight(&c.inv) <= inv_capacity(&c.inv) + 1e-3f, "the caravan takes no more than it can carry (%.0f / %d)",
+                  inv_weight(&c.inv), inv_capacity(&c.inv));
+            Route inland;
+            CHECK(travel_find_route(&hw, danzig, hw.cities[city[THO]].tile, &inland) && c.inv.count[GOOD_GRAIN] > 0,
+                  "and carries it inland to Thorn (%.1f days)", inland.days);
+            route_free(&inland);
         }
 
         /* Save and load in the Hanse world; a Hanse save never loads into

@@ -8,6 +8,7 @@
 #include "dialogue.h"
 #include "looks.h"
 #include "portrait.h"
+#include "vessel.h"
 
 #include "raymath.h"
 
@@ -18,6 +19,32 @@
 
 static const Color GOOD_BADGE = { 163, 190, 140, 255 }; /* nord14 */
 static const Color BAD_BADGE  = { 191,  97, 106, 255 }; /* nord11 */
+
+static bool g_nextSource;   /* the "Trading from" button was pressed */
+
+/* Ships of yours lying in this market's town. */
+static int ships_here(const App *app)
+{
+    int n = 0, tile = app->world.cities[app->market.city].tile;
+    for (int i = 0; i < app->player.shipCount; i++) n += app->player.ships[i].tile == tile;
+    return n;
+}
+
+/* Caravan -> each ship lying here -> caravan. */
+static void next_source(App *app)
+{
+    int tile = app->world.cities[app->market.city].tile;
+    for (int i = app->market.from + 1; i < app->player.shipCount; i++)
+        if (app->player.ships[i].tile == tile) { app_market_set_source(app, i); return; }
+    app_market_set_source(app, -1);
+}
+
+static const char *source_name(const App *app)
+{
+    int s = app->market.from;
+    if (s < 0 || s >= app->player.shipCount) return "Your caravan";
+    return TextFormat("The %s's hold", ship_name(&app->player.ships[s]));
+}
 
 static int step_amount(void)
 {
@@ -90,10 +117,10 @@ static void snitch_check(App *app, Npc *n, const Basket *sold)
         if (sold->sell[g] && law_is_contraband(&app->world, g_marketRealm, g)) value += sold->sell[g] * GOODS[g].value;
     if (!value) return;
     World *w = &app->world;
-    int purse = inv_purse(&app->player.inv);
+    int purse = inv_purse(app_market_inventory(app));
     int fine = law_fine(value);
     if (fine > purse) fine = purse;
-    inv_set_purse(&app->player.inv, purse - fine);
+    inv_set_purse(app_market_inventory(app), purse - fine);
     const City *c = &w->cities[app->market.city];
     for (int i = 0; i < c->npcCount; i++) w->npcs[c->firstNpc + i].reputation -= 1;
     snprintf(app->market.status, sizeof app->market.status, "%s reported you! Guards fined you %d d for dealing in banned goods.", n->name, fine);
@@ -122,9 +149,9 @@ void ui_market_offer(App *app)
     Npc *n = &app->world.npcs[m->npc];
     Basket before = m->basket;
     bool wasHaggling = m->haggle.active;
-    int purse = inv_purse(&app->player.inv);
+    int purse = inv_purse(app_market_inventory(app));
     DealQuote q;
-    OfferResult r = trade_offer(&app->world, n, &app->player.inv, &m->basket, &m->haggle, app->player.day, &q);
+    OfferResult r = trade_offer(&app->world, n, app_market_inventory(app), &m->basket, &m->haggle, app->player.day, &q);
     int offer = q.hasCoins ? q.coinsIn - q.coinsOut : q.net;
     int price = m->haggle.active ? m->haggle.counter : q.net;
     char coins[96];
@@ -134,7 +161,7 @@ void ui_market_offer(App *app)
     case OFFER_ACCEPTED:
         react(n, m->npc, EXPR_SMILING, MOOD_DEAL);
         snprintf(m->npcLine, sizeof m->npcLine, wasHaggling || m->haggle.last == HAGGLE_ACCEPT ? "\"Done. Shake on it.\"" : "\"A pleasure doing business.\"");
-        deal_done(app, n, &before, purse - inv_purse(&app->player.inv), wasHaggling || m->haggle.last == HAGGLE_ACCEPT);
+        deal_done(app, n, &before, purse - inv_purse(app_market_inventory(app)), wasHaggling || m->haggle.last == HAGGLE_ACCEPT);
         memset(&m->haggle, 0, sizeof m->haggle);
         break;
     case OFFER_COUNTER:
@@ -203,7 +230,7 @@ static Clay_ElementId zone_id(TradeSpot spot) { return Clay_GetElementId(ui_str(
 
 static int spot_count(App *app, const Npc *n, int g, TradeSpot spot)
 {
-    return trade_spot_count(&app->market.basket, app->market.concealed, &n->stock, &app->player.inv, g, spot);
+    return trade_spot_count(&app->market.basket, app->market.concealed, &n->stock, app_market_inventory(app), g, spot);
 }
 
 /* How many a drag or click moves: Ctrl the whole stack, Shift five, else one. */
@@ -227,8 +254,9 @@ static const char *move_refusal(App *app, Npc *n, int g, TradeSpot from, TradeSp
         Basket b = app->market.basket;
         int hidden[GOOD_COUNT];
         memcpy(hidden, app->market.concealed, sizeof hidden);
-        trade_move(&b, hidden, &n->stock, &app->player.inv, g, from, to, count);
-        if (!trade_quote(w, n, &app->player.inv, &b).fits) return "\"You'll never carry all that. Get yourself a packhorse.\"";
+        trade_move(&b, hidden, &n->stock, app_market_inventory(app), g, from, to, count);
+        if (!trade_quote(w, n, app_market_inventory(app), &b).fits)
+            return app->market.from >= 0 ? "\"Your hold won't take all that.\"" : "\"You'll never carry all that. Get yourself a packhorse.\"";
     }
     return NULL;
 }
@@ -242,7 +270,7 @@ static void do_move(App *app, Npc *n, int g, TradeSpot from, TradeSpot to, int c
         react(n, m->npc, EXPR_STERN, MOOD_REFUSED);
         return;
     }
-    if (!trade_move(&m->basket, m->concealed, &n->stock, &app->player.inv, g, from, to, count)) return;
+    if (!trade_move(&m->basket, m->concealed, &n->stock, app_market_inventory(app), g, from, to, count)) return;
     /* Offering something they like or dislike shows on their face. */
     if (to == SPOT_YOUR_OFFER && !good_is_coin(g)) {
         int bias = npc_bias(&app->world, n, g);
@@ -483,9 +511,9 @@ static Deal deal_state(App *app, Npc *n)
         if (wasActive) m->npcLine[0] = 0;
     }
     d.haggling = m->haggle.active;
-    d.q = trade_quote(&app->world, n, &app->player.inv, &m->basket);
+    d.q = trade_quote(&app->world, n, app_market_inventory(app), &m->basket);
     d.price = d.haggling ? m->haggle.counter : d.q.net;
-    d.canPay = d.price <= 0 || inv_purse(&app->player.inv) >= d.price;
+    d.canPay = d.price <= 0 || inv_purse(app_market_inventory(app)) >= d.price;
     d.npcCanPay = d.price >= 0 || inv_purse(&n->stock) >= -d.price;
     d.ok = !d.q.empty && d.q.available && !d.q.refused && d.q.fits && d.canPay && d.npcCanPay;
     if (d.q.hasCoins) {   /* short offers are allowed: that's haggling */
@@ -493,14 +521,14 @@ static Deal deal_state(App *app, Npc *n)
         if (d.q.empty) d.problem = "Add some goods: coins alone aren't a deal.";
         else if (d.q.refused) d.problem = "They refuse goods they dislike.";
         else if (!d.q.available) d.problem = "You can't offer more than you have.";
-        else if (!d.q.fits) d.problem = "Too heavy. A packhorse would help.";
+        else if (!d.q.fits) d.problem = app->market.from >= 0 ? "Too much for the hold." : "Too heavy. A packhorse would help.";
         return d;
     }
     if (!d.q.empty) {
         if (d.q.refused) d.problem = "They refuse goods they dislike.";
         else if (!d.canPay) d.problem = "You don't have enough coin.";
         else if (!d.npcCanPay) d.problem = "They can't afford that much.";
-        else if (!d.q.fits) d.problem = "Too heavy. A packhorse would help.";
+        else if (!d.q.fits) d.problem = app->market.from >= 0 ? "Too much for the hold." : "Too heavy. A packhorse would help.";
     }
     return d;
 }
@@ -519,11 +547,20 @@ static void their_column(App *app, Npc *n, const Deal *d)
 static void your_column(App *app, Npc *n, const Deal *d)
 {
     World *w = &app->world;
-    Inventory *inv = &app->player.inv;
+    Inventory *inv = app_market_inventory(app);
     bool refused[GOOD_COUNT];
     for (int g = 0; g < GOOD_COUNT; g++) refused[g] = !good_is_coin(g) && !npc_will_buy(w, n, g);
 
     CLAY({ .layout = { .sizing = { CLAY_SIZING_FIT(0), CLAY_SIZING_GROW(0) }, .childGap = 14, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+        /* With a ship in port, trade from the caravan or straight from her hold. */
+        if (ships_here(app)) {
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(SIDE_W), CLAY_SIZING_FIT(0) }, .padding = { BOX_PAD, BOX_PAD, 0, 0 }, .childGap = 10,
+                               .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                ui_section_title("TRADING FROM");
+                ui_spacer();
+                ui_control("TradeSource", 0, CTRL_BUTTON, ui_fmt("%s  ›", source_name(app)).chars, &g_nextSource, 200, 34, false);
+            }
+        }
         offer_box(app, n, "YOUR OFFER", SPOT_YOUR_OFFER, d->q.sellTotal + d->q.coinsIn, "Click or drag your goods or coins here.");
 
         /* Load after the deal, as a bar. */
@@ -531,7 +568,7 @@ static void your_column(App *app, Npc *n, const Deal *d)
         Color barCol = d->q.fits ? NORD8 : BAD_BADGE;
         CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(SIDE_W), CLAY_SIZING_FIT(0) }, .padding = { BOX_PAD, BOX_PAD, 0, 0 }, .childGap = 6,
                            .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-            box_header("LOAD", ui_fmt("%.0f / %d after the deal", d->q.weightAfter, d->q.capacityAfter), d->q.fits ? dim(NORD4, 170) : BAD_BADGE);
+            box_header(app->market.from >= 0 ? "HOLD" : "LOAD", ui_fmt("%.0f / %d after the deal", d->q.weightAfter, d->q.capacityAfter), d->q.fits ? dim(NORD4, 170) : BAD_BADGE);
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(10) } }, .backgroundColor = cc(NORD1),
                    .cornerRadius = CLAY_CORNER_RADIUS(5) }) {
                 CLAY({ .layout = { .sizing = { CLAY_SIZING_PERCENT(fminf(1.0f, frac)), CLAY_SIZING_GROW(0) } }, .backgroundColor = cc(barCol),
@@ -539,8 +576,8 @@ static void your_column(App *app, Npc *n, const Deal *d)
             }
         }
 
-        goods_box(app, n, "YourGoods", "YOUR GOODS", ui_fmt("purse %s", ui_thousands(inv_purse(inv), " d").chars),
-                  SPOT_YOUR_GOODS, refused, "Your pack is empty.");
+        goods_box(app, n, "YourGoods", app->market.from >= 0 ? "IN THE HOLD" : "YOUR GOODS", ui_fmt("purse %s", ui_thousands(inv_purse(inv), " d").chars),
+                  SPOT_YOUR_GOODS, refused, app->market.from >= 0 ? "Her hold is empty." : "Your pack is empty.");
 
         /* Concealed: in your pack, out of the trader's sight, never offered. */
         ZoneLook z = zone_look(SPOT_CONCEALED, NORD1, NORD3, 140);
@@ -593,7 +630,7 @@ static void middle_column(App *app, Npc *n, Deal *d)
         if (!talk[t]) continue;
         talk[t] = false;
         char line[256];
-        dialogue_say(w, n, &app->player.inv, m->city, app->player.day, (TalkTopic)t, line, sizeof line);
+        dialogue_say(w, n, app_market_inventory(app), m->city, app->player.day, (TalkTopic)t, line, sizeof line);
         if (t == TALK_GOODBYE) {   /* back to the stalls */
             snprintf(m->status, sizeof m->status, "%s: %s", n->name, line);
             m->npc = -1;
@@ -606,7 +643,7 @@ static void middle_column(App *app, Npc *n, Deal *d)
     if (doClear) { doClear = false; memset(&m->basket, 0, sizeof(m->basket)); m->status[0] = 0; m->npcLine[0] = 0; }
     if (doBalance) {
         doBalance = false;
-        if (!trade_balance_to(w, n, &app->player.inv, &m->basket, d->price))
+        if (!trade_balance_to(w, n, app_market_inventory(app), &m->basket, d->price))
             snprintf(m->status, sizeof m->status, "The coins on hand can't even this out (yours for paying, theirs for change).");
         *d = deal_state(app, n);
     }
@@ -832,6 +869,7 @@ bool ui_market_blocks_pointer(App *app) { return app->market.open; }
 
 void ui_market_layout(App *app)
 {
+    if (g_nextSource) { g_nextSource = false; next_source(app); }
     World *w = &app->world;
     const City *city = &w->cities[app->market.city];
     const Realm *realm = &w->realms[city->realm];

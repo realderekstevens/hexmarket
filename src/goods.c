@@ -101,6 +101,7 @@ float inv_weight(const Inventory *inv)
 
 int inv_capacity(const Inventory *inv)
 {
+    if (inv->fixedCapacity > 0) return inv->fixedCapacity;
     int c = BASE_CARRY;
     for (int g = 0; g < GOOD_COUNT; g++) c += inv->count[g] * GOODS[g].carry;
     return c;
