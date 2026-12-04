@@ -47,6 +47,27 @@ bool  vessel_port_ok(const World *w, VesselType v, int city);
  * two steps of either end can be crossed as harbour approach. */
 bool  vessel_find_route(const World *w, VesselType v, int from, int to, Route *out);
 
+/* Days to sail into one tile of a voyage's route: the vessel's own cost,
+ * or the harbour approach (half a day per level-5 tile) where it couldn't
+ * otherwise go. Summed over a route's tiles this gives Route.days. */
+float voyage_step_days(const World *w, VesselType v, int tile);
+
+typedef struct VoyageCost {
+    float days;
+    int wages;              /* the crew, for every day begun */
+    int provisions;         /* you and your animals, as on land */
+    int owed;               /* wages from before, paid when she sails */
+} VoyageCost;
+VoyageCost voyage_cost(const Player *p, int ship, const Route *r);
+
+typedef enum SailCheck {
+    SAIL_OK, SAIL_NO_SHIP, SAIL_NOT_HERE, SAIL_NO_COIN, SAIL_NO_ROUTE
+} SailCheck;
+/* Can the caravan board this ship and sail the route? The ship must lie
+ * where the caravan is, and the purse cover the voyage and any wages owed. */
+SailCheck voyage_check(const Player *p, int ship, const Route *r);
+const char *voyage_check_text(SailCheck why);
+
 /* Wages the crew is owed by `day`. */
 int   ship_wages_owed(const Ship *s, int day);
 /* Pay the crew from the purse for as many whole days as it covers; returns

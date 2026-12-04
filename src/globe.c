@@ -905,15 +905,19 @@ void globe_draw_caravan(Globe *g, const World *w, Vector3 pos, float s)
     DrawTriangle(left, bottom, right, (Color){ 208, 135, 112, al });
 }
 
-void globe_draw_ship(Globe *g, const World *w, int tile, int slot, bool cog, float s)
+void globe_draw_ship(Globe *g, const World *w, Vector3 pos, int slot, bool cog, float s)
 {
     Vector2 sp; float a;
-    if (!project_facing(g, w->tiles[tile].center, &sp, &a)) return;
+    if (!project_facing(g, Vector3Scale(Vector3Normalize(pos), w->radius), &sp, &a)) return;
     unsigned char al = (unsigned char)(255 * a);
     s *= 1.4f;
-    /* Below and to the left of the town's dot, one beside the other. */
-    sp.x += (-22.0f - 22.0f * slot) * s;
-    sp.y += 16.0f * s;
+    if (slot >= 0) {   /* in port: below and to the left of the town's dot, one beside the other */
+        sp.x += (-22.0f - 22.0f * slot) * s;
+        sp.y += 16.0f * s;
+    } else {           /* under sail: centred on the route, a little larger */
+        s *= 1.25f;
+        sp.y -= 2.0f * s;
+    }
     float hw = (cog ? 9.0f : 8.0f) * s, hh = (cog ? 5.0f : 3.5f) * s, rim = 2.0f * s;
     Color dark = { 46, 52, 64, al }, hull = { 163, 120, 84, al }, sail = { 236, 239, 244, al };
     /* Hull: a trapezoid, rim first. */

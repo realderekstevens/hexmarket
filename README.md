@@ -126,7 +126,15 @@ Milestone 1 in progress. Working now:
   river (Hamburg, Bremen, Stettin, London) and covers the last 2 tiles to a
   harbour (Lübeck up the Trave, Bruges behind the Zwin). By cog, Lübeck to
   Visby is 2.8 days (10 by coastal boat), Lübeck to London 6.5; by barge,
-  Hamburg to Magdeburg 1.5. Sailing them comes next.
+  Hamburg to Magdeburg 1.5.
+- **Sailing:** with a ship in port where your caravan is, select another
+  town: the panel lists each ship's voyage (days, arrival day, crew wages
+  and provisions, plus any wages owed, which are paid when she sails) with a
+  Sail button, and the voyage is drawn on the map in blue beside the road.
+  You and your goods go aboard; the ship is your marker as she sails, wages
+  and provisions are paid day by day, and she lies in the new port when you
+  arrive, where she waits until you sail her again. Voyages play at 0.6 s a
+  day so you can watch them.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth
@@ -167,7 +175,8 @@ view, saves a screenshot and exits. Use tile `-2` to select the tile under
 lat,lon. Add `HEXMARKET_MARKET=1` to open the local market (and
 `HEXMARKET_HAGGLE=1` to offer 85% of the price in coins; `HEXMARKET_MOUSE=x,y` holds the mouse there for hover states; `HEXMARKET_BALANCE=1` or `short` puts coins in the sample deal; `HEXMARKET_DRAG=spot,good` holds a tile as if dragged; `HEXMARKET_TALK=0..3` asks who/needs/advice/goodbye, with `HEXMARKET_REP=n` for reputation; `HEXMARKET_TRADER=i` picks a trader, `HEXMARKET_REACT=0..7` holds an expression), `HEXMARKET_TRAVEL=1` to set out for the
 selected tile, `HEXMARKET_START=<city>` to begin elsewhere, `HEXMARKET_WORLD=6` to play the
-Hanse instead of Earth, `HEXMARKET_BUY=cb` to buy a cog and a barge there, `HEXMARKET_NEWGAME=1` for the world picker, or
+Hanse instead of Earth, `HEXMARKET_BUY=cb` to buy a cog and a barge there, `HEXMARKET_SAIL=<ship>` to sail
+it to the selected town, `HEXMARKET_NEWGAME=1` for the world picker, or
 `HEXMARKET_GIVE=<good index>:<count>` to add goods, `HEXMARKET_ROUTE=lat,lon,lat,lon` to draw a route on the Hanse map, or `HEXMARKET_LEVEL=7` for the trading map's level, `HEXMARKET_OPTIONS=1` for the
 Options screen, `HEXMARKET_MAPS=1` for the map menu, `HEXMARKET_MAP=1..3` to explore
 the level 10 map (`HEXMARKET_FRAMES=n` sets the screenshot frame and logs FPS). Screenshot runs only write a

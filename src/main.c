@@ -56,6 +56,13 @@ void app_close_market(App *app)
 
 /* ------------------------------------------------------------ journeys */
 
+static void journey_free(Journey *j)
+{
+    route_free(&j->plan);
+    route_free(&j->trip);
+    for (int i = 0; i < MAX_SHIPS; i++) { route_free(&j->shipPlan[i]); j->shipPlanOk[i] = false; }
+}
+
 static void update_plan(App *app)
 {
     Journey *j = &app->journey;
@@ -64,6 +71,54 @@ static void update_plan(App *app)
     route_free(&j->plan);
     j->planTarget = t;
     j->planOk = t >= 0 && t != app->player.tile && travel_find_route(&app->world, app->player.tile, t, &j->plan);
+    /* Voyages to a town, for each ship lying where the caravan is. */
+    const Player *p = &app->player;
+    for (int i = 0; i < MAX_SHIPS; i++) {
+        route_free(&j->shipPlan[i]);
+        j->shipPlanOk[i] = i < p->shipCount && t >= 0 && t != p->tile && app->world.city[t] >= 0 && p->ships[i].tile == p->tile &&
+                           vessel_find_route(&app->world, (VesselType)p->ships[i].type, p->tile, t, &j->shipPlan[i]);
+    }
+}
+
+/* Days to enter the next tile of the trip, by land or aboard ship. */
+static float trip_step_days(const App *app, int tile)
+{
+    const World *w = &app->world;
+    int s = app->journey.ship;
+    if (s >= 0 && s < app->player.shipCount) return voyage_step_days(w, (VesselType)app->player.ships[s].type, tile);
+    return travel_step_days(w, w->terrain[tile]);
+}
+
+void app_start_voyage(App *app, int ship)
+{
+    Journey *j = &app->journey;
+    Player *p = &app->player;
+    if (j->active || ship < 0 || ship >= MAX_SHIPS || !j->shipPlanOk[ship]) return;
+    SailCheck why = voyage_check(p, ship, &j->shipPlan[ship]);
+    if (why != SAIL_OK) { app_log(app, "%s.", voyage_check_text(why)); return; }
+    Ship *s = &p->ships[ship];
+    int owed = ship_pay_wages(&p->inv, s, p->day);
+    if (owed) app_log(app, "Paid the crew of the %s the %d d they were owed.", ship_name(s), owed);
+    route_free(&j->trip);
+    j->trip = j->shipPlan[ship];
+    memset(&j->shipPlan[ship], 0, sizeof(Route));
+    for (int i = 0; i < MAX_SHIPS; i++) { route_free(&j->shipPlan[i]); j->shipPlanOk[i] = false; }
+    route_free(&j->plan);
+    j->planOk = false;
+    j->planTarget = -1;
+    j->active = true;
+    j->ship = ship;
+    j->index = 0;
+    j->progress = 0;
+    j->daysSpent = 0;
+    j->startDay = p->day;
+    j->perDay = inv_upkeep_per_day(&p->inv);
+    j->paid = 0;
+    j->wagesPaid = 0;
+    app_close_market(app);
+    int dest = j->trip.tiles[j->trip.count - 1];
+    app_log(app, "The %s %s sails for %s, about %.0f days away.", TextToLower(VESSELS[s->type].name), ship_name(s),
+            app->world.cities[app->world.city[dest]].name, ceilf(j->trip.days));
 }
 
 void app_start_journey(App *app)
@@ -87,6 +142,7 @@ void app_start_journey(App *app)
     j->startDay = app->player.day;
     j->perDay = perDay;
     j->paid = 0;
+    j->ship = -1;
     app_close_market(app);
 
     int dest = j->trip.tiles[j->trip.count - 1];
@@ -116,6 +172,7 @@ void app_buy_ship(App *app, int city, int type)
     int i = ship_buy(&app->world, &app->player, city, (VesselType)type);
     if (i < 0) { app_log(app, "%s.", ship_buy_text(why)); return; }
     const Ship *s = &app->player.ships[i];
+    app->journey.planTarget = -1;   /* plan voyages for her too */
     app_log(app, "You bought the %s %s for %d d. She lies in %s; her crew costs %d d a day.", TextToLower(VESSELS[type].name), ship_name(s),
             VESSELS[type].price, app->world.cities[city].name, VESSELS[type].wage);
     app_save(app);
@@ -128,6 +185,7 @@ void app_sell_ship(App *app, int index)
     snprintf(name, sizeof name, "%s %s", TextToLower(VESSELS[app->player.ships[index].type].name), ship_name(&app->player.ships[index]));
     int got = ship_sell(&app->player, index);
     if (got < 0) { app_log(app, "The yard won't take the %s until her crew is paid and her hold is empty.", name); return; }
+    app->journey.planTarget = -1;
     app_log(app, "You sold the %s to the yard for %d d.", name, got);
     app_save(app);
 }
@@ -169,9 +227,13 @@ static void update_journey(App *app, float dt)
     if (!j->active) return;
     World *w = &app->world;
 
-    float cost = travel_step_days(w, w->terrain[j->trip.tiles[j->index + 1]]);
-    /* Same real time per day travelled, whatever the tile size. */
-    float secondsPerTile = 0.10f * w->travelScale + cost * 0.035f;
+    float cost = trip_step_days(app, j->trip.tiles[j->index + 1]);
+    /* Same real time per day travelled, whatever the tile size. Voyages are
+     * few and short in days, so they play slower to be watched. A long frame
+     * (loading, a dragged window) never skips half a journey. */
+    dt = fminf(dt, 0.1f);
+    bool sailing = j->ship >= 0;
+    float secondsPerTile = sailing ? cost * 0.6f : 0.10f * w->travelScale + cost * 0.035f;
     j->progress += dt / secondsPerTile;
     while (j->progress >= 1.0f && j->active) {
         j->progress -= 1.0f;
@@ -183,11 +245,19 @@ static void update_journey(App *app, float dt)
         int owed = travel_provisions(j->daysSpent, j->perDay) - j->paid;
         inv_set_purse(&app->player.inv, inv_purse(&app->player.inv) - owed);
         j->paid += owed;
+        Ship *ship = j->ship >= 0 && j->ship < app->player.shipCount ? &app->player.ships[j->ship] : NULL;
+        if (ship) {   /* she carries you; her crew is paid day by day */
+            ship->tile = app->player.tile;
+            j->wagesPaid += ship_pay_wages(&app->player.inv, ship, app->player.day);
+        }
         if (j->index >= j->trip.count - 1) {
             j->active = false;
             j->progress = 0;
             int city = w->city[app->player.tile];
-            if (city >= 0) app_log(app, "Arrived in %s on day %d after %.0f days; provisions cost %d d.", w->cities[city].name, app->player.day, j->daysSpent, j->paid);
+            if (ship && city >= 0)
+                app_log(app, "The %s made port in %s on day %d after %.0f days: wages %d d, provisions %d d.", ship_name(ship),
+                        w->cities[city].name, app->player.day, ceilf(j->daysSpent), j->wagesPaid, j->paid);
+            else if (city >= 0) app_log(app, "Arrived in %s on day %d after %.0f days; provisions cost %d d.", w->cities[city].name, app->player.day, j->daysSpent, j->paid);
             else app_log(app, "The caravan halts in the %s on day %d.", TextToLower(terrain_name(w->terrain[app->player.tile])), app->player.day);
             route_free(&j->trip);
             globe_select_tile(&app->globe, &app->world, app->player.tile);
@@ -195,7 +265,7 @@ static void update_journey(App *app, float dt)
             settle_wages(app);
             app_save(app);
         } else {
-            cost = travel_step_days(w, w->terrain[j->trip.tiles[j->index + 1]]);
+            cost = trip_step_days(app, j->trip.tiles[j->index + 1]);
         }
     }
     globe_follow(&app->globe, app_caravan_position(app), dt);
@@ -311,10 +381,10 @@ void app_load_map(App *app, int index)
     snprintf(msg, sizeof msg, "Building %s hexagons...", TextFormat("%lld", 10LL * (1LL << (2 * m->level)) + 2));
     draw_loading(app, msg);
     if (g_fontsReady) {
-        route_free(&app->journey.plan);
-        route_free(&app->journey.trip);
+        journey_free(&app->journey);
         memset(&app->journey, 0, sizeof(app->journey));
         app->journey.planTarget = -1;
+        app->journey.ship = -1;
         globe_unload(&app->globe);
         world_free(&app->world);
     }
@@ -366,10 +436,10 @@ static void reset_session(App *app)
         w->npcs[i].stockDay = -1;
         memset(&w->npcs[i].stock, 0, sizeof(w->npcs[i].stock));
     }
-    route_free(&app->journey.plan);
-    route_free(&app->journey.trip);
+    journey_free(&app->journey);
     memset(&app->journey, 0, sizeof(app->journey));
     app->journey.planTarget = -1;
+    app->journey.ship = -1;
     memset(&app->market, 0, sizeof(app->market));
     memset(&app->log, 0, sizeof(app->log));
 }
@@ -523,6 +593,7 @@ int main(void)
     app_apply_settings(&app);
 
     app.journey.planTarget = -1;
+    app.journey.ship = -1;
     app.noSave = getenv("HEXMARKET_SCREENSHOT") && !getenv("HEXMARKET_SAVE");
     bool shotRun = getenv("HEXMARKET_SCREENSHOT") != NULL;
     app_to_title(&app);
@@ -645,6 +716,8 @@ int main(void)
     }
     /* HEXMARKET_TRAVEL=1 sets out towards the selected tile straight away. */
     if (getenv("HEXMARKET_TRAVEL")) { update_plan(&app); app_start_journey(&app); }
+    /* HEXMARKET_SAIL=<ship> sails the voyage to the selected town (testing). */
+    if (getenv("HEXMARKET_SAIL")) { update_plan(&app); app_start_voyage(&app, atoi(getenv("HEXMARKET_SAIL"))); }
     int frame = 0;
 
     /* HEXMARKET_MOUSE=x,y holds the mouse at a window position (screenshots of hover states). */
@@ -709,16 +782,28 @@ int main(void)
         if (app.journey.active)
             globe_draw_route(&app.globe, &app.world, app.journey.trip.tiles, app.journey.trip.count, app.journey.index,
                              app_caravan_position(&app), app.uiScale, NORD13);
-        else if (app.journey.planOk)
-            globe_draw_route(&app.globe, &app.world, app.journey.plan.tiles, app.journey.plan.count, 0,
-                             app.world.tiles[app.player.tile].center, app.uiScale, NORD6);
-        globe_draw_labels(&app.globe, &app.world, app.fontMedium, app.fontBold, app.uiScale);
-        for (int i = 0; i < app.player.shipCount; i++) {
-            int slot = 0;
-            for (int k = 0; k < i; k++) slot += app.player.ships[k].tile == app.player.ships[i].tile;
-            globe_draw_ship(&app.globe, &app.world, app.player.ships[i].tile, slot, app.player.ships[i].type == VESSEL_COG, app.uiScale);
+        else {
+            if (app.journey.planOk)
+                globe_draw_route(&app.globe, &app.world, app.journey.plan.tiles, app.journey.plan.count, 0,
+                                 app.world.tiles[app.player.tile].center, app.uiScale, NORD6);
+            for (int i = 0; i < MAX_SHIPS; i++)   /* voyages in sea blue */
+                if (app.journey.shipPlanOk[i])
+                    globe_draw_route(&app.globe, &app.world, app.journey.shipPlan[i].tiles, app.journey.shipPlan[i].count, 0,
+                                     app.world.tiles[app.player.tile].center, app.uiScale, NORD8);
         }
-        globe_draw_caravan(&app.globe, &app.world, app_caravan_position(&app), app.uiScale);
+        globe_draw_labels(&app.globe, &app.world, app.fontMedium, app.fontBold, app.uiScale);
+        int aboard = app.journey.active ? app.journey.ship : -1;
+        for (int i = 0; i < app.player.shipCount; i++) {
+            if (i == aboard) continue;
+            int slot = 0;
+            for (int k = 0; k < i; k++) slot += k != aboard && app.player.ships[k].tile == app.player.ships[i].tile;
+            globe_draw_ship(&app.globe, &app.world, app.world.tiles[app.player.ships[i].tile].center, slot,
+                            app.player.ships[i].type == VESSEL_COG, app.uiScale);
+        }
+        if (aboard >= 0 && aboard < app.player.shipCount)   /* under sail: the ship is your marker */
+            globe_draw_ship(&app.globe, &app.world, app_caravan_position(&app), -1, app.player.ships[aboard].type == VESSEL_COG, app.uiScale);
+        else
+            globe_draw_caravan(&app.globe, &app.world, app_caravan_position(&app), app.uiScale);
         }
         if (app.screen == SCREEN_GAME && app.world.grid) globe_draw_rivers(&app.globe, &app.world, app.uiScale);
         if (testRoute.count)

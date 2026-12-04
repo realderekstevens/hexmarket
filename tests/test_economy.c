@@ -876,6 +876,52 @@ int main(int argc, char **argv)
             CHECK(ship_can_buy(&hw, &p, city[LUB], VESSEL_BARGE) == BUY_FLEET_FULL, "a fifth ship is too many");
             for (int a = 0; a < 4; a++)
                 for (int b = 0; b < a; b++) CHECK(p.ships[a].name != p.ships[b].name, "ships %d and %d share a name", a, b);
+
+            /* Sailing: Lübeck to Visby by cog, stepped the way the game steps
+             * a voyage (a day passes as the days add up; wages and provisions
+             * paid as they go). */
+            Player v = { .day = 1, .tile = hw.cities[city[LUB]].tile };
+            inv_set_purse(&v.inv, 2500);
+            v.inv.count[GOOD_PACKHORSE] = 1;
+            CHECK(ship_buy(&hw, &v, city[LUB], VESSEL_COG) == 0, "cog bought for the voyage");
+            Route r;
+            CHECK(vessel_find_route(&hw, VESSEL_COG, v.tile, hw.cities[city[VIS]].tile, &r), "voyage to Visby planned");
+            float sum = 0;
+            for (int k = 1; k < r.count; k++) sum += voyage_step_days(&hw, VESSEL_COG, r.tiles[k]);
+            CHECK(fabsf(sum - r.days) < 0.01f, "voyage steps add up to the route (%.2f vs %.2f days)", sum, r.days);
+            VoyageCost vc = voyage_cost(&v, 0, &r);
+            int whole = (int)ceilf(r.days);
+            CHECK(vc.wages == whole * 8 && vc.provisions == whole * inv_upkeep_per_day(&v.inv) && vc.owed == 0,
+                  "voyage cost: %d d wages, %d d provisions for %.1f days", vc.wages, vc.provisions, r.days);
+            CHECK(voyage_check(&v, 0, &r) == SAIL_OK, "ready to sail");
+            v.day = 6;
+            vc = voyage_cost(&v, 0, &r);
+            CHECK(vc.owed == 40 && voyage_check(&v, 0, &r) == SAIL_OK, "wages owed are paid when she sails (40 d)");
+            int purse = inv_purse(&v.inv);
+            inv_set_purse(&v.inv, vc.owed + vc.wages + vc.provisions - 1);
+            CHECK(voyage_check(&v, 0, &r) == SAIL_NO_COIN, "too little coin for the voyage");
+            inv_set_purse(&v.inv, purse);
+            v.ships[0].tile = hw.cities[city[HAM]].tile;
+            CHECK(voyage_check(&v, 0, &r) == SAIL_NOT_HERE, "the ship must lie where you are");
+            v.ships[0].tile = v.tile;
+            CHECK(voyage_check(&v, 1, &r) == SAIL_NO_SHIP, "no second ship");
+
+            ship_pay_wages(&v.inv, &v.ships[0], v.day);
+            int purseBefore = inv_purse(&v.inv), start = v.day, perDay = inv_upkeep_per_day(&v.inv), paidFood = 0;
+            float spent = 0;
+            for (int k = 1; k < r.count; k++) {
+                spent += voyage_step_days(&hw, VESSEL_COG, r.tiles[k]);
+                v.tile = v.ships[0].tile = r.tiles[k];
+                v.day = start + (int)roundf(spent);
+                int owe = travel_provisions(spent, perDay) - paidFood;
+                inv_set_purse(&v.inv, inv_purse(&v.inv) - owe);
+                paidFood += owe;
+                ship_pay_wages(&v.inv, &v.ships[0], v.day);
+            }
+            CHECK(v.tile == hw.cities[city[VIS]].tile && v.ships[0].tile == v.tile, "caravan and cog arrive in Visby together");
+            CHECK(v.day == start + (int)roundf(r.days) && ship_wages_owed(&v.ships[0], v.day) == 0, "arrived on day %d, crew paid", v.day);
+            CHECK(purseBefore - inv_purse(&v.inv) <= vc.wages + vc.provisions, "the voyage cost no more than planned (%d d)", purseBefore - inv_purse(&v.inv));
+            route_free(&r);
         }
 
         /* Save and load in the Hanse world; a Hanse save never loads into

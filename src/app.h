@@ -47,6 +47,12 @@ typedef struct Journey {
     int startDay;
     int perDay;             /* provisions per day, fixed at departure */
     int paid;               /* provisions paid so far */
+    int ship;               /* sailing aboard this ship of yours, -1 = by land */
+    int wagesPaid;          /* crew wages paid on this voyage */
+
+    /* Voyages from here to planTarget, one per ship lying where you are. */
+    Route shipPlan[MAX_SHIPS];
+    bool shipPlanOk[MAX_SHIPS];
 } Journey;
 
 typedef enum Screen { SCREEN_SPLASH, SCREEN_TITLE, SCREEN_GAME, SCREEN_OPTIONS, SCREEN_MAPS, SCREEN_NEWGAME } Screen;
@@ -124,6 +130,7 @@ int  app_player_city(const App *app);       /* city index the caravan is in, or 
 void app_open_market(App *app, int city);
 void app_close_market(App *app);
 void app_start_journey(App *app);
+void app_start_voyage(App *app, int ship);  /* sail the planned voyage aboard this ship */
 void app_rest_day(App *app);
 void app_buy_ship(App *app, int city, int type);    /* at the town's shipyard (VesselType) */
 void app_sell_ship(App *app, int index);            /* to the yard where she lies */                /* wait a day where you are, paying provisions */

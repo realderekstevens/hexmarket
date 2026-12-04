@@ -189,6 +189,47 @@ bool vessel_find_route(const World *w, VesselType v, int from, int to, Route *ou
     return found;
 }
 
+float voyage_step_days(const World *w, VesselType v, int tile)
+{
+    float d = vessel_step_days(w, v, tile);
+    return d < 0 ? 0.5f * w->travelScale : d;
+}
+
+VoyageCost voyage_cost(const Player *p, int ship, const Route *r)
+{
+    VoyageCost c = { r->days, 0, 0, 0 };
+    if (ship < 0 || ship >= p->shipCount) return c;
+    int whole = (int)c.days;
+    if ((float)whole < c.days) whole++;
+    c.wages = whole * VESSELS[p->ships[ship].type].wage;
+    c.provisions = travel_provisions(c.days, inv_upkeep_per_day(&p->inv));
+    c.owed = ship_wages_owed(&p->ships[ship], p->day);
+    return c;
+}
+
+SailCheck voyage_check(const Player *p, int ship, const Route *r)
+{
+    if (ship < 0 || ship >= p->shipCount) return SAIL_NO_SHIP;
+    const Ship *s = &p->ships[ship];
+    if (s->tile != p->tile) return SAIL_NOT_HERE;
+    if (!r || r->count < 2 || r->tiles[0] != s->tile) return SAIL_NO_ROUTE;
+    VoyageCost c = voyage_cost(p, ship, r);
+    if (inv_purse(&p->inv) < c.owed + c.wages + c.provisions) return SAIL_NO_COIN;
+    return SAIL_OK;
+}
+
+const char *voyage_check_text(SailCheck why)
+{
+    switch (why) {
+    case SAIL_OK:         return "Sail";
+    case SAIL_NO_SHIP:    return "No such ship";
+    case SAIL_NOT_HERE:   return "Your ship lies elsewhere";
+    case SAIL_NO_COIN:    return "Not enough coin for wages and provisions";
+    case SAIL_NO_ROUTE:   return "She can't reach it";
+    }
+    return "";
+}
+
 int ship_wages_owed(const Ship *s, int day)
 {
     int days = day - s->paidDay;

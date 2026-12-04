@@ -323,7 +323,8 @@ static void top_bar(App *app)
             ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, 116, 40, false);
         } else {
         int city = app_player_city(app);
-        stat_chip("Location", ui_str(city >= 0 ? w->cities[city].name : "On the road"), NORD8);
+        bool atSea = app->journey.active && app->journey.ship >= 0;
+        stat_chip("Location", ui_str(city >= 0 ? w->cities[city].name : (atSea ? "At sea" : "On the road")), NORD8);
         stat_chip("Purse", ui_thousands(inv_purse(inv), " d"), NORD13);
         if (app->settings.showFps) stat_chip("FPS", ui_fmt("%d", GetFPS()), GetFPS() >= 50 ? NORD14 : NORD13);
         stat_chip("Day", ui_fmt("%d · %.3s", app->player.day, weekday_name(world_weekday(app->player.day))), NORD6);
@@ -389,6 +390,44 @@ static void side_panel_grid(App *app)
     }
 }
 
+/* Voyages to the selected town aboard each ship lying where you are. */
+static void voyage_section(App *app, int t)
+{
+    const World *w = &app->world;
+    const Player *p = &app->player;
+    const Journey *j = &app->journey;
+    static bool sail[MAX_SHIPS];
+    for (int i = 0; i < MAX_SHIPS; i++) if (sail[i]) { sail[i] = false; app_start_voyage(app, i); return; }
+    int docked = 0;
+    for (int i = 0; i < p->shipCount; i++) docked += p->ships[i].tile == p->tile;
+    if (!docked || j->planTarget != t) return;
+    ui_divider();
+    ui_section_title("BY SHIP");
+    for (int i = 0; i < p->shipCount; i++) {
+        const Ship *s = &p->ships[i];
+        if (s->tile != p->tile) continue;
+        if (!j->shipPlanOk[i]) {
+            CLAY_TEXT(ui_fmt("The %s %s can't reach %s.", TextToLower(VESSELS[s->type].name), ship_name(s), w->cities[w->city[t]].name),
+                      ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 150)));
+            continue;
+        }
+        VoyageCost c = voyage_cost(p, i, &j->shipPlan[i]);
+        SailCheck why = voyage_check(p, i, &j->shipPlan[i]);
+        int days = (int)ceilf(c.days);
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 2, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                CLAY_TEXT(ui_fmt("%s %s · %d day%s, arrive day %d", VESSELS[s->type].name, ship_name(s), days, days == 1 ? "" : "s",
+                                 p->day + (int)roundf(c.days)), ui_text(FONT_BOLD, 15, NORD8));
+                CLAY_TEXT(c.owed ? ui_fmt("Crew %d d + %d d owed · provisions %d d", c.wages, c.owed, c.provisions)
+                                 : ui_fmt("Crew %d d · provisions %d d", c.wages, c.provisions),
+                          ui_text(FONT_REGULAR, 14, dim(NORD4, 170)));
+            }
+            ui_control("SailShip", i, CTRL_BUTTON, "Sail", &sail[i], 72, 36, why != SAIL_OK);
+        }
+        if (why != SAIL_OK) CLAY_TEXT(ui_str(voyage_check_text(why)), ui_text_wrap(FONT_REGULAR, 13, dim(NORD12, 220)));
+    }
+}
+
 /* The town's shipyard and your ships lying in its port. */
 static void shipyard_section(App *app, int ci)
 {
@@ -439,7 +478,8 @@ static void shipyard_section(App *app, int ci)
                     ui_control("SellShip", i, CTRL_BUTTON, ui_fmt("Sell %s", ui_thousands(ship_sale_price(s), " d").chars).chars, &sell[i], 118, 36, !canSell);
             }
         }
-        CLAY_TEXT(CLAY_STRING("Sailing comes next: for now your ships wait here, and their crews are paid whenever you're in port."),
+        CLAY_TEXT(p->tile == c->tile ? CLAY_STRING("Select another town to plan a voyage. Crews are paid whenever you're in port.")
+                                     : CLAY_STRING("Waiting for you. Wages build up until you come back."),
                   ui_text_wrap(FONT_REGULAR, 13, dim(NORD4, 130)));
     }
 }
@@ -525,8 +565,12 @@ static void side_panel(App *app)
                 info_row("Tile width", ui_fmt("~%.1f km", world_tile_spacing(w) * 6371.0f), BLANK, false);
                 CLAY_TEXT(CLAY_STRING("Explore-only test map: no cities or trading."), ui_text_wrap(FONT_REGULAR, 15, dim(NORD4, 160)));
             } else if (j->active) {
-                CLAY_TEXT(ui_fmt("On the road, %.0f of %.0f days travelled.", j->daysSpent, j->trip.days),
-                          ui_text(FONT_MEDIUM, 16, NORD13));
+                if (j->ship >= 0 && j->ship < app->player.shipCount)
+                    CLAY_TEXT(ui_fmt("Aboard the %s, %.0f of %.0f days at sea.", ship_name(&app->player.ships[j->ship]), j->daysSpent, ceilf(j->trip.days)),
+                              ui_text(FONT_MEDIUM, 16, NORD13));
+                else
+                    CLAY_TEXT(ui_fmt("On the road, %.0f of %.0f days travelled.", j->daysSpent, j->trip.days),
+                              ui_text(FONT_MEDIUM, 16, NORD13));
             } else if (here) {
                 CLAY_TEXT(CLAY_STRING("Your caravan is here."), ui_text(FONT_MEDIUM, 16, NORD13));
             } else if (j->planOk && j->planTarget == t) {
@@ -549,6 +593,7 @@ static void side_panel(App *app)
             if (ci >= 0 && !app->viewOnly)
                 ui_control("EnterMarket", 0, CTRL_BUTTON, here && !j->active ? "Enter market" : "Market (travel here first)",
                            &enterMarket, 0, 44, !here || j->active);
+            if (ci >= 0 && !app->viewOnly && !here && !j->active) voyage_section(app, t);
             if (ci >= 0 && !app->viewOnly) shipyard_section(app, ci);
         }
     }
