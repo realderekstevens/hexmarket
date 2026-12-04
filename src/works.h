@@ -36,7 +36,20 @@ float work_made_d(const struct World *w, int city, int good);
  * pans work for the whole coast", "London eats more than it grows"); ""
  * when its price is ordinary. */
 void  town_price_reason(const struct World *w, int city, int good, char *out, int len);
+/* The season: a work whose town has a SeasonDef for its good works harder
+ * in season and less out of it. In season x(1 + 3 * cheaper%), out of it
+ * x(1 - 2.5 * dearer%), at least 0.1: the Scania salteries x2.35 at the
+ * fair, about x0.13 the rest of the year. 1 for works with no season. */
+float work_season_k(const struct World *w, const struct WorkDef *wk, int day);
+/* Each year is good or poor at each work: up to 20% either way for fields
+ * and fisheries, 5% for mines, rolled from the world's seed and the year
+ * (the same world has the same years). Fills World.workYear. */
+void  works_roll_year(struct World *w, int year);
+/* This year's output of work i (1 before any year is rolled). */
+float work_year(const struct World *w, int i);
+/* News of a remarkable year at work i ("" if ordinary). */
+void  works_year_news(const struct World *w, int i, char *out, int len);
 /* One day of every work's output, and of every town's needs. */
-void  works_day(struct World *w);
+void  works_day(struct World *w, int day);
 
 #endif

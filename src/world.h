@@ -198,6 +198,9 @@ typedef struct World {
     int supplyDay;          /* town surpluses have faded up to this day */
 #define WORLD_MAX_MINES 16
     bool mineShut[WORLD_MAX_MINES];   /* closed by its realm (mint.h) */
+#define WORLD_MAX_WORKS 32
+    float workYear[WORLD_MAX_WORKS];  /* this year's output of each work, 1 = an ordinary year (works.h) */
+    int workYearOf;                   /* the year workYear was rolled for (0 = not yet) */
 
     /* Precomputed line work for the renderer. */
     Segment *coast;   int coastCount;
@@ -233,6 +236,8 @@ bool world_build_regional(World *w, const WorldDef *def, float radius, uint32_t 
 /* Day of the year (1..365) of game day `day`, or 0 if this world keeps no
  * calendar (Earth counts days only). */
 int  world_day_of_year(const World *w, int day);
+/* The calendar year of game day `day` (0 without a calendar). */
+int  world_year(const World *w, int day);
 /* "4 May 1400" ("" without a calendar); short drops the year. */
 void world_date_text(const World *w, int day, bool withYear, char *out, int len);
 /* "15 Aug" for a day of the year. */

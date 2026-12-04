@@ -859,15 +859,19 @@ int main(int argc, char **argv)
                     if (npc_will_buy(&hw, t, GOOD_SALT_FISH)) fisher = t;
                 }
                 CHECK(fisher != NULL, "a Skanör trader deals in herring");
+                /* The salteries' output fills the market through the season. */
+                supply_reset(&hw, inSeason - 30); supply_settle(&hw, inSeason);
                 fisher->stockDay = -1;
                 npc_restock(&hw, fisher, inSeason);
                 int priceIn = npc_sell_price(&hw, fisher, GOOD_SALT_FISH), stockIn = fisher->stock.count[GOOD_SALT_FISH];
+                supply_reset(&hw, 1); supply_settle(&hw, outSeason);
                 fisher->stockDay = -1;
                 npc_restock(&hw, fisher, outSeason);
                 int priceOut = npc_sell_price(&hw, fisher, GOOD_SALT_FISH), stockOut = fisher->stock.count[GOOD_SALT_FISH];
                 CHECK(priceIn * 2 < priceOut, "herring is cheap at Skanör in season and dear out of it (%d d vs %d d)", priceIn, priceOut);
                 CHECK(stockIn >= 6 && stockOut <= 1, "the season floods the market (%d in stock vs %d)", stockIn, stockOut);
                 CHECK(world_season_pct(&hw, city[HAM], GOOD_SALT_FISH, inSeason) == 0, "the season is Skanör's alone");
+                supply_reset(&hw, 1);
 
                 /* Kontore: a League merchant's terms at Bergen, Novgorod, Bruges and London. */
                 CHECK(hw.cities[city[BER]].kontor && hw.cities[city[NOV]].kontor && hw.cities[city[BRU]].kontor && hw.cities[city[LON]].kontor &&
@@ -1334,6 +1338,53 @@ int main(int argc, char **argv)
                 char line[320];
                 dialogue_say(&hw, lt, &none, city[LUN], 61, TALK_TRADE, line, sizeof line);
                 CHECK(strstr(line, "salt pans") != NULL, "Lüneburg: %s", line);
+                supply_reset(&hw, 1);
+            }
+
+            /* The year at the works: seasons drive output, and each year is good or poor. */
+            {
+                int sko = -1, vist = -1, falun = -1;
+                for (int c = 0; c < hw.cityCount; c++) if (!strcmp(hw.cities[c].name, "Skanör")) sko = c;
+                for (int i = 0; i < hw.def->workCount; i++) {
+                    if (!strcmp(hw.def->works[i].name, "Vistula grain")) vist = i;
+                    if (!strcmp(hw.def->works[i].name, "Falun copper")) falun = i;
+                }
+                CHECK(world_season_pct(&hw, sko, GOOD_SALT_FISH, 107) == 0 && world_season_pct(&hw, city[LON], GOOD_RAW_WOOL, 60) != 0,
+                      "Skanör's herring season works through the salteries now; London's wool keeps its price rule");
+                int autumn = 227 - 121 + 1, spring = 365 - 121 + 1 + 100;   /* game days of 15 Aug and 10 Apr */
+                supply_reset(&hw, autumn); supply_settle(&hw, autumn + 30);
+                float hAut = supply_level(&hw, sko, GOOD_SALT_FISH);
+                supply_reset(&hw, spring - 30); supply_settle(&hw, spring);
+                float hSpr = supply_level(&hw, sko, GOOD_SALT_FISH);
+                CHECK(hAut < 0.6f && hSpr > 0.85f, "herring at Skanör: x%.2f in the autumn fair, x%.2f in spring", hAut, hSpr);
+                CHECK(work_season_k(&hw, &hw.def->works[vist], autumn) == 1.0f, "the Vistula grain keeps no season here");
+
+                /* Years: the same world rolls the same years; fields swing more than mines. */
+                bool fieldsVary = false, bounded = true;
+                for (int y = 1400; y < 1420; y++) {
+                    works_roll_year(&hw, y);
+                    float v = hw.workYear[vist], f = hw.workYear[falun];
+                    fieldsVary |= fabsf(v - 1.0f) > 0.1f;
+                    bounded &= v >= 0.8f && v <= 1.2f && f >= 0.95f && f <= 1.05f;
+                }
+                works_roll_year(&hw, 1403);
+                float v1403 = hw.workYear[vist];
+                works_roll_year(&hw, 1404); works_roll_year(&hw, 1403);
+                CHECK(fieldsVary && bounded && hw.workYear[vist] == v1403, "years differ, within 0.8..1.2 (mines 0.95..1.05), and the same world rolls the same years");
+
+                /* A poor harvest on the Vistula: grain dearer at Danzig, but not wildly. */
+                for (int i = 0; i < hw.def->workCount; i++) hw.workYear[i] = 1.0f;
+                hw.workYearOf = 1400;
+                supply_reset(&hw, 1); supply_settle(&hw, 61);
+                float gNormal = supply_level(&hw, city[DAN], GOOD_GRAIN);
+                hw.workYear[vist] = 0.8f;
+                supply_reset(&hw, 1); supply_settle(&hw, 61);
+                float gPoor = supply_level(&hw, city[DAN], GOOD_GRAIN);
+                CHECK(gPoor > gNormal + 0.03f && gPoor < 0.9f, "a poor Vistula year: grain at Danzig x%.2f (x%.2f in a normal one)", gPoor, gNormal);
+                char why[64];
+                works_year_news(&hw, vist, why, sizeof why);
+                CHECK(strstr(why, "poor") && strstr(why, "Danzig"), "the news: %s", why);
+                hw.workYearOf = 0;
                 supply_reset(&hw, 1);
             }
 

@@ -1,5 +1,6 @@
 /* main.c - Hexmarket entry point: window, main loop, frame order. */
 #include "mint.h"
+#include "works.h"
 #include "coins.h"
 #include "supply.h"
 #include "app.h"
@@ -553,6 +554,22 @@ static void announce_seasons(App *app)
     app->seasonDay = app->player.day;
 }
 
+/* At the turn of the year (and when play begins): news of the works
+ * having a fine or a poor year. */
+static void announce_years(App *app)
+{
+    World *w = &app->world;
+    int year = world_year(w, app->player.day);
+    if (!year || year == app->harvestYear || !w->def) return;
+    if (w->workYearOf != year) works_roll_year(w, year);
+    app->harvestYear = year;
+    char news[200];
+    for (int i = 0; i < w->def->workCount; i++) {
+        works_year_news(w, i, news, sizeof news);
+        if (news[0]) app_log(app, "%s", news);
+    }
+}
+
 /* Prices rising in a realm's coin: news every 5 points of its index. */
 static void announce_prices(App *app)
 {
@@ -597,6 +614,7 @@ static void begin_play(App *app)
     for (int r = 0; r < 16; r++) app->priceNews[r] = r < w->realmCount ? mint_index(w, r) / 5 : 0;
     for (int r = 0; r < 16; r++) app->roadNews[r] = r < w->realmCount ? realm_road_state(w, r) : -1;
     app->realmsOpen = false;
+    app->harvestYear = 0;   /* this year's news when play begins */
     globe_select_tile(&app->globe, &app->world, app->player.tile); /* so "Enter market" is right there */
     app->sidePanelOpen = true;
     app->logOpen = true;
@@ -953,6 +971,7 @@ int main(void)
     for (const char *news; (news = mint_policy(&app.world)); ) app_log(&app, "%s", news);
     announce_prices(&app);
     announce_roads(&app);
+    announce_years(&app);
                 if (cargoHook && !app.journey.active) { cargoHook = false; app_open_cargo(&app, atoi(getenv("HEXMARKET_CARGO"))); }
             }
         }

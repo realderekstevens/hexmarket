@@ -289,10 +289,19 @@ static void trade_talk(const struct World *w, const Npc *n, int city, int day, c
         const WorkDef *wk = town_work(w, city, cheap);
         const char *verb = good_plural(cheap) ? "are" : "is";
         const char *sp = u ? " " : "";
+        float yr = wk ? work_year(w, (int)(wk - w->def->works)) : 1.0f;
+        const char *fine = yr >= 1.1f ? " It's been a fine year for it." : "";
         if (wk && (roll >> 12) % 2)
-            u += snprintf(said + u, sizeof said - u, "%s%c%s %s cheap here, with %s on our doorstep.", sp, toupper((unsigned char)name[0]), name + 1, verb, wk->about);
-        else if (wk) u += snprintf(said + u, sizeof said - u, "%sThanks to %s, %s %s cheap here.", sp, wk->about, name, verb);
+            u += snprintf(said + u, sizeof said - u, "%s%c%s %s cheap here, with %s on our doorstep.%s", sp, toupper((unsigned char)name[0]), name + 1, verb, wk->about, fine);
+        else if (wk) u += snprintf(said + u, sizeof said - u, "%sThanks to %s, %s %s cheap here.%s", sp, wk->about, name, verb, fine);
         else u += snprintf(said + u, sizeof said - u, "%sSomeone's sold us plenty of %s lately, so %s %s cheap.", sp, name, good_plural(cheap) ? "they" : "it", verb);
+    }
+    for (int i = 0; w->def && i < w->def->workCount && u < sizeof said; i++) {   /* a poor year at home */
+        const WorkDef *pw = &w->def->works[i];
+        if (work_city(w, pw) != city || work_year(w, i) > 0.9f || pw->good == cheap) continue;
+        good_in_text(pw->good, name, sizeof name);
+        u += snprintf(said + u, sizeof said - u, "%sIt's a poor year at %s, mind; less %s about than usual.", u ? " " : "", pw->about, name);
+        break;
     }
     if (!said[0]) snprintf(said, sizeof said, "Quiet. Prices are much as they always are in %s.", w->cities[city].name);
     snprintf(out, len, "\"%s\"", said);

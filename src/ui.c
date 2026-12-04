@@ -620,8 +620,10 @@ static void side_panel(App *app)
                 for (int wi = 0; w->def && wi < w->def->workCount; wi++) {   /* what is made here */
                     const WorkDef *wk = &w->def->works[wi];
                     if (work_city(w, wk) != ci) continue;
-                    info_row(wk->mine ? "Mine" : "Works", ui_fmt("%s · %s %s", wk->name, ui_thousands_text(wk->workers), wk->rural ? "up country" : "at work"),
-                             NORD14, true);
+                    float yr = work_year(w, (int)(wk - w->def->works));
+                    const char *year = yr >= 1.1f ? " · fine year" : yr <= 0.9f ? " · poor year" : "";
+                    info_row(wk->mine ? "Mine" : "Works", ui_fmt("%s · %s %s%s", wk->name, ui_thousands_text(wk->workers), wk->rural ? "up country" : "at work", year),
+                             yr <= 0.9f ? NORD12 : NORD14, true);
                 }
                 for (int ei = 0; w->def && ei < w->def->exportCount; ei++) {   /* what may leave the realm */
                     const ExportDef *ed = &w->def->exports[ei];
@@ -644,9 +646,13 @@ static void side_panel(App *app)
                     world_doy_text(sd->from, from, sizeof from);
                     world_doy_text(sd->to, to, sizeof to);
                     bool in = world_in_season(sd, doy);
-                    info_row(GOODS[sd->good].name, in ? ui_fmt("in season to %s (%+d%%)", to, sd->inPct)
-                                                      : ui_fmt("season %s to %s (now %+d%%)", from, to, sd->outPct),
-                             in ? NORD14 : NORD12, true);
+                    if (town_work(w, ci, sd->good))   /* the works carry the season */
+                        info_row(GOODS[sd->good].name, in ? ui_fmt("in season to %s (works busy)", to)
+                                                          : ui_fmt("season %s to %s (works quiet)", from, to),
+                                 in ? NORD14 : NORD12, true);
+                    else info_row(GOODS[sd->good].name, in ? ui_fmt("in season to %s (%+d%%)", to, sd->inPct)
+                                                           : ui_fmt("season %s to %s (now %+d%%)", from, to, sd->outPct),
+                                  in ? NORD14 : NORD12, true);
                 }
             }
 

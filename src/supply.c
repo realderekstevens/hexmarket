@@ -71,7 +71,7 @@ void supply_settle(World *w, int day)
                 if (fabsf(*s) < 0.001f) *s = 0.0f;   /* small enough for a village's daily wine */
             }
         mint_day(w);
-        works_day(w);
+        works_day(w, d + 1);
         travel_roads_day(w);
     }
     w->supplyDay = day;

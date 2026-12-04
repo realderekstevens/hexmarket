@@ -109,6 +109,7 @@ typedef struct App {
     int priceNews[16];      /* each realm's price index announced, in steps of 5 */
     int8_t roadNews[16];    /* each realm's road state announced (RoadState, -1 = no roads) */
     bool realmsOpen;        /* the Realms window */
+    int harvestYear;        /* the year whose good and poor works were announced */
 
     bool sidePanelOpen;
     bool logOpen;

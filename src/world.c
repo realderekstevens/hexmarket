@@ -3,6 +3,7 @@
 #include "earth.h"
 #include "hydro.h"
 #include "travel.h"
+#include "works.h"
 #include "theme.h"
 #include "raymath.h"
 
@@ -665,6 +666,12 @@ void world_doy_text(int doy, char *out, int len)
     snprintf(out, (size_t)len, "%d %s", d, MONTH_NAMES[m]);
 }
 
+int world_year(const World *w, int day)
+{
+    if (!w->def || !w->def->startDay) return 0;
+    return w->def->startYear + (w->def->startDay - 1 + (day - 1)) / 365;
+}
+
 void world_date_text(const World *w, int day, bool withYear, char *out, int len)
 {
     int doy = world_day_of_year(w, day);
@@ -702,6 +709,7 @@ const SeasonDef *world_season(const World *w, int city, int good)
 
 int world_season_pct(const World *w, int city, int good, int day)
 {
+    if (town_work(w, city, good)) return 0;     /* the town's works carry the season (works.h) */
     const SeasonDef *s = world_season(w, city, good);
     int doy = world_day_of_year(w, day);
     if (!s || !doy) return 0;

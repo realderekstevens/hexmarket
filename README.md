@@ -278,6 +278,17 @@ Milestone 1 in progress. Working now:
   looms on our doorstep." The wording varies; what they say always
   matches the prices. Advice now gives the reason too: "They pay well for
   grain in London, I hear: London eats more than it grows."
+- **The year at the works:** a town's season now drives its works instead
+  of setting prices on top of them: the Scania salteries run at x2.35
+  through the autumn fair and about x0.13 the rest of the year (herring
+  x0.35 at Skanör in late August, x0.9 in spring), Bergen's stockfish
+  racks are busy in summer, Novgorod's trappers in winter, the Bruges
+  looms for the spring fairs. Seasons without works (London wool,
+  Novgorod wax) keep their price rule. Every year is fine or poor at each
+  work, up to 20% either way for fields and fisheries and 5% for mines,
+  the same years for the same world. The news reports them at New Year
+  ("News from Bruges: a poor year for Flemish cloth at the looms, and less
+  of it about"), the town panel marks them, and traders mention them.
 
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth

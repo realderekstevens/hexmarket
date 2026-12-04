@@ -3,6 +3,9 @@
 #include "world.h"
 #include "supply.h"
 
+#include <ctype.h>
+#include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -51,8 +54,53 @@ float town_use(const World *w, int city, int good)
     return w->cities[city].population / 1000.0f * town_need_d(good) / (float)value;
 }
 
-void works_day(World *w)
+float work_season_k(const World *w, const WorkDef *wk, int day)
 {
+    int c = work_city(w, wk);
+    const SeasonDef *s = c >= 0 ? world_season(w, c, wk->good) : NULL;
+    int doy = world_day_of_year(w, day);
+    if (!s || !doy) return 1.0f;
+    if (world_in_season(s, doy)) return 1.0f + 3.0f * (float)(-s->inPct) / 100.0f;
+    float k = 1.0f - 2.5f * (float)s->outPct / 100.0f;
+    return k < 0.1f ? 0.1f : k;
+}
+
+void works_roll_year(World *w, int year)
+{
+    for (int i = 0; w->def && i < w->def->workCount && i < WORLD_MAX_WORKS; i++) {
+        uint32_t h = w->seed * 2654435761u ^ (uint32_t)year * 40503u ^ (uint32_t)(i + 1) * 2246822519u;
+        h ^= h >> 15; h *= 2246822519u; h ^= h >> 13; h *= 3266489917u; h ^= h >> 16;
+        float u = (float)(h % 10001) / 10000.0f * 2.0f - 1.0f;      /* -1..1 */
+        u = u * fabsf(u);                                           /* ordinary years are commoner */
+        w->workYear[i] = 1.0f + u * (w->def->works[i].mine ? 0.05f : 0.2f);
+    }
+    w->workYearOf = year;
+}
+
+float work_year(const World *w, int i)
+{
+    return w->workYearOf && i >= 0 && i < WORLD_MAX_WORKS ? w->workYear[i] : 1.0f;
+}
+
+void works_year_news(const World *w, int i, char *out, int len)
+{
+    out[0] = 0;
+    if (!w->def || i < 0 || i >= w->def->workCount) return;
+    const WorkDef *wk = &w->def->works[i];
+    float y = work_year(w, i);
+    char good[40];
+    snprintf(good, sizeof good, "%s", GOODS[wk->good].name);
+    if (wk->good != GOOD_WOOL_CLOTH) good[0] = (char)tolower((unsigned char)good[0]);
+    size_t n = strlen(good);
+    bool pl = n > 2 && good[n - 1] == 's' && good[n - 2] != 's';     /* "sable furs" */
+    if (y >= 1.1f) snprintf(out, len, "News from %s: a fine year for %s at %s; %s will be cheap there.", wk->town, good, wk->about, pl ? "they" : "it");
+    else if (y <= 0.9f) snprintf(out, len, "News from %s: a poor year for %s at %s, and less of %s about.", wk->town, good, wk->about, pl ? "them" : "it");
+}
+
+void works_day(World *w, int day)
+{
+    int year = world_year(w, day);
+    if (year && w->workYearOf != year) works_roll_year(w, year);
     for (int c = 0; c < w->cityCount; c++) {
         if (w->cities[c].population <= 0) continue;
         for (int g = 0; g < GOOD_COUNT; g++) {
@@ -63,7 +111,7 @@ void works_day(World *w)
     for (int i = 0; w->def && i < w->def->workCount; i++) {
         const WorkDef *wk = &w->def->works[i];
         int c = work_city(w, wk);
-        if (c >= 0) supply_add(w, c, wk->good, work_output(wk));
+        if (c >= 0) supply_add(w, c, wk->good, work_output(wk) * work_season_k(w, wk, day) * work_year(w, i));
     }
 }
 
