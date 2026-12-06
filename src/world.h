@@ -68,6 +68,7 @@ typedef struct City {
     int population;         /* townspeople (0 = unknown) */
     int tile;               /* tile the city sits on */
     int firstNpc, npcCount; /* range in World.npcs */
+    int firstPerson, personCount;   /* range in World.people (people.h) */
     int marketDay;          /* weekday of the weekly market, 0 = Monday */
     float surplus[GOOD_COUNT];  /* units sold in lately (< 0: bought out), see supply.h */
 } City;
@@ -117,6 +118,10 @@ typedef struct MineDef { const char *name; int good; float perDay; const char *t
 /* A work: a town's salt pans, looms, breweries, or a mine or fishery up
  * country whose output comes to the town. `workers` people work there;
  * rural ones live outside the town (not counted in its population). */
+/* A town's people by class (people.h's PopClass order: nobles, clergy,
+ * burghers, peasants, laborers, soldiers), for figures taken from Europa
+ * Universalis V or elsewhere. Towns without one split their population. */
+typedef struct PopDef { const char *town; int count[6]; } PopDef;
 typedef struct WorkDef { const char *name; const char *town; int good; int workers; bool rural; bool mine; const char *about; } WorkDef;
 
 typedef struct WorldDef {
@@ -139,6 +144,7 @@ typedef struct WorldDef {
     const ExportDef *exports; int exportCount;
     const RoadDef *roads; int roadCount;
     const WorkDef *works; int workCount;
+    const PopDef *pops; int popCount;   /* townspeople by class (people.h); may be empty */
     float moneyStock;       /* d of each realm's coin in circulation at the start (0 = no minting) */
 } WorldDef;
 
@@ -195,12 +201,15 @@ typedef struct World {
 
     Npc *npcs;
     int npcCount;
+    struct Person *people;  /* the townspeople, town by town (people.h); not saved */
+    int peopleCount;
     int supplyDay;          /* town surpluses have faded up to this day */
 #define WORLD_MAX_MINES 16
     bool mineShut[WORLD_MAX_MINES];   /* closed by its realm (mint.h) */
 #define WORLD_MAX_WORKS 32
     float workYear[WORLD_MAX_WORKS];  /* this year's output of each work, 1 = an ordinary year (works.h) */
     int workYearOf;                   /* the year workYear was rolled for (0 = not yet) */
+    int workStaff[WORLD_MAX_WORKS];   /* townspeople hired at each work (people.h); 0 = use its headcount */
 
     /* Precomputed line work for the renderer. */
     Segment *coast;   int coastCount;

@@ -2,6 +2,7 @@
 #include "works.h"
 #include "world.h"
 #include "supply.h"
+#include "people.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -26,7 +27,7 @@ int works_employed(const World *w, int city)
     int n = 0;
     for (int i = 0; w->def && i < w->def->workCount; i++) {
         const WorkDef *wk = &w->def->works[i];
-        if (!wk->rural && work_city(w, wk) == city) n += wk->workers;
+        if (!wk->rural && work_city(w, wk) == city) n += work_staff(w, i);
     }
     return n;
 }
@@ -99,7 +100,7 @@ void works_day(World *w, int day)
 {
     int year = world_year(w, day);
     if (year && w->workYearOf != year) works_roll_year(w, year);
-    for (int c = 0; c < w->cityCount; c++) {
+    for (int c = 0; c < w->cityCount && !w->peopleCount; c++) {   /* with townspeople, they buy instead (people_day) */
         if (w->cities[c].population <= 0) continue;
         for (int g = 0; g < GOOD_COUNT; g++) {
             float u = town_use(w, c, g);
@@ -109,8 +110,10 @@ void works_day(World *w, int day)
     for (int i = 0; w->def && i < w->def->workCount; i++) {
         const WorkDef *wk = &w->def->works[i];
         int c = work_city(w, wk);
-        if (c >= 0) supply_add(w, c, wk->good, work_output(wk) * work_season_k(w, wk, day) * work_year(w, i));
+        float staffed = wk->workers > 0 ? (float)work_staff(w, i) / (float)wk->workers : 1.0f;
+        if (c >= 0) supply_add(w, c, wk->good, work_output(wk) * staffed * work_season_k(w, wk, day) * work_year(w, i));
     }
+    people_day(w, day);
 }
 
 float work_made_d(const World *w, int city, int good)
@@ -118,7 +121,7 @@ float work_made_d(const World *w, int city, int good)
     float d = 0;
     for (int i = 0; w->def && i < w->def->workCount; i++) {
         const WorkDef *wk = &w->def->works[i];
-        if ((good < 0 || wk->good == good) && work_city(w, wk) == city) d += wk->workers * WORK_D_PER_WORKER;
+        if ((good < 0 || wk->good == good) && work_city(w, wk) == city) d += work_staff(w, i) * WORK_D_PER_WORKER;
     }
     return d;
 }

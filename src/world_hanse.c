@@ -125,6 +125,16 @@ static const MineDef MINES[] = {
  * to Cologne; Lincolnshire's wool clip went out through Boston; Livonian
  * flax through Riga; trappers brought Novgorod its furs; Mansfeld copper
  * came down to Magdeburg, Falun copper and Bergslagen iron to Stockholm. */
+/* Townspeople by class, for figures from Europa Universalis V: one line
+ * per town, in real people, in the order nobles, clergy, burghers,
+ * peasants, laborers, soldiers. A town listed here uses these numbers
+ * instead of splitting its population above (people.h). Empty for now:
+ * every town uses the default mix.
+ *   { "Lübeck", { 220, 660, 6600, 2640, 11440, 440 } },            */
+static const PopDef POPS[] = {
+    { NULL, { 0 } },   /* placeholder; lines with no town are skipped */
+};
+
 static const WorkDef WORKS[] = {
     { "Lüneburg saltworks",   "Lüneburg",  GOOD_SALT,       800, false, false, "the salt pans" },
     { "Hamburg breweries",    "Hamburg",   GOOD_BEER,      1500, false, false, "the breweries" },
@@ -185,6 +195,7 @@ const WorldDef WORLD_HANSE_1400 = {
     .exports = EXPORTS, .exportCount = (int)(sizeof EXPORTS / sizeof EXPORTS[0]),
     .roads = ROADS, .roadCount = (int)(sizeof ROADS / sizeof ROADS[0]),
     .works = WORKS, .workCount = (int)(sizeof WORKS / sizeof WORKS[0]),
+    .pops = POPS, .popCount = (int)(sizeof POPS / sizeof POPS[0]),
     .moneyStock = 200000.0f,              /* each realm's coin in circulation in 1400, in d */
     .level = 9,
     .box = { 50.5f, 61.5f, -2.0f, 34.0f },

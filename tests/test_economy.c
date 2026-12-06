@@ -17,6 +17,7 @@
 #include "coins.h"
 #include "mint.h"
 #include "works.h"
+#include "people.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1233,6 +1234,126 @@ int main(int argc, char **argv)
                 for (int c = 0; c < hw.cityCount; c++) for (int g = 0; g < GOOD_COUNT; g++) bounded &= supply_level(&hw, c, g) >= SUPPLY_MIN_LEVEL;
                 CHECK(bounded, "levels stay within bounds");
                 supply_reset(&hw, 1);
+            }
+
+            /* Townspeople (milestone 6): one Person per townsman, built from the seed. */
+            {
+                people_build(&hw);   /* fresh: earlier checks have run the days on */
+                int lub = city[LUB], bru = city[BRU], ham = city[HAM], ska = -1;
+                for (int c = 0; c < hw.cityCount; c++) if (!strcmp(hw.cities[c].name, "Skanör")) ska = c;
+                int pop = 0;
+                bool everyTown = true, counted = true;
+                for (int c = 0; c < hw.cityCount; c++) {
+                    pop += hw.cities[c].population;
+                    everyTown &= hw.cities[c].personCount * PEOPLE_PER_AGENT >= hw.cities[c].population;
+                    int counts[POP_CLASS_COUNT], sum = 0;
+                    int total = people_town_counts(&hw, c, counts);
+                    for (int k = 0; k < POP_CLASS_COUNT; k++) sum += counts[k];
+                    counted &= total == hw.cities[c].population && sum == total;
+                }
+                CHECK(everyTown && counted, "every town has its people, and its classes add up");
+                CHECK(hw.peopleCount * PEOPLE_PER_AGENT >= pop && hw.peopleCount <= pop + 6 * hw.cityCount, "%d people for %d townspeople", hw.peopleCount, pop);
+                CHECK(people_count(&hw, lub, -1) == 22000, "Lübeck has %d people", people_count(&hw, lub, -1));
+                CHECK(people_count(&hw, lub, POP_LABORERS) > people_count(&hw, lub, POP_BURGHERS) &&
+                      people_count(&hw, lub, POP_BURGHERS) > people_count(&hw, lub, POP_NOBLES) && people_count(&hw, lub, POP_NOBLES) > 0,
+                      "more laborers than burghers, more burghers than nobles");
+                CHECK(people_count(&hw, ska, -1) == 800 && people_count(&hw, bru, -1) == 40000, "Skanör a village, Bruges a city");
+                bool inTown = true, sane = true;
+                for (int i = 0; i < hw.peopleCount; i++) {
+                    const Person *p = &hw.people[i];
+                    const City *c = &hw.cities[p->city];
+                    inTown &= i >= c->firstPerson && i < c->firstPerson + c->personCount;
+                    sane &= p->money > 0 && p->cls < POP_CLASS_COUNT && p->wage > 0 && (p->job < 0 || p->cls == POP_LABORERS);
+                }
+                CHECK(inTown && sane, "each person lives in their own town's range, with money and an income; only laborers hold works jobs");
+                float noble = 0, laborer = 0; int nn = 0, nl = 0;
+                for (int i = 0; i < hw.cities[lub].personCount; i++) {
+                    const Person *p = &hw.people[hw.cities[lub].firstPerson + i];
+                    if (p->cls == POP_NOBLES) { noble += p->money; nn++; }
+                    if (p->cls == POP_LABORERS) { laborer += p->money; nl++; }
+                }
+                CHECK(nn && nl && noble / nn > 20.0f * laborer / nl, "a noble's purse (%.0f d) dwarfs a laborer's (%.1f d)", noble / nn, laborer / nl);
+                CHECK(strcmp(person_name(&hw, &hw.people[hw.cities[lub].firstPerson]), "someone"), "people have names");
+                /* The same seed, the same people. */
+                uint32_t a = 0;
+                for (int i = 0; i < hw.peopleCount; i += 97) a = a * 31u + hw.people[i].seed + (uint32_t)hw.people[i].money;
+                people_build(&hw);
+                uint32_t b = 0;
+                for (int i = 0; i < hw.peopleCount; i += 97) b = b * 31u + hw.people[i].seed + (uint32_t)hw.people[i].money;
+                CHECK(a == b, "rebuilding gives the same people");
+                /* Jobs: the works hire the town's laborers. */
+                int brew = -1, looms = -1, vist = -1, atBrew = 0;
+                for (int i = 0; i < hw.def->workCount; i++) {
+                    if (!strcmp(hw.def->works[i].name, "Hamburg breweries")) brew = i;
+                    if (!strcmp(hw.def->works[i].name, "Bruges looms")) looms = i;
+                    if (!strcmp(hw.def->works[i].name, "Vistula grain")) vist = i;
+                }
+                for (int i = 0; i < hw.cities[ham].personCount; i++) atBrew += hw.people[hw.cities[ham].firstPerson + i].job == brew;
+                CHECK(brew >= 0 && work_staff(&hw, brew) == 1500 && atBrew == 1500, "Hamburg's breweries hire 1,500 of its laborers (%d)", atBrew);
+                CHECK(looms >= 0 && work_staff(&hw, looms) == 2500 && works_employed(&hw, bru) == 2500, "Bruges's looms hire 2,500");
+                CHECK(vist >= 0 && work_staff(&hw, vist) == hw.def->works[vist].workers, "rural works keep their headcount");
+                CHECK(works_employed(&hw, lub) == 0, "Lübeck has no works, so no works jobs");
+                /* A work short of hands makes less. */
+                int saved = hw.workStaff[brew];
+                hw.workStaff[brew] = 750;
+                CHECK(work_staff(&hw, brew) == 750 && fabsf(work_made_d(&hw, ham, GOOD_BEER) - 750 * WORK_D_PER_WORKER) < 0.001f, "half the brewers, half the beer");
+                hw.workStaff[brew] = saved;
+                /* Pay: after a week everyone has been paid once, and nobody hoards past a month. */
+                double before = 0, after = 0;
+                for (int i = 0; i < hw.peopleCount; i++) before += hw.people[i].money;
+                for (int d = 1; d <= PEOPLE_SHOP_DAYS; d++) people_day(&hw, d);
+                bool capped = true;
+                for (int i = 0; i < hw.peopleCount; i++) {
+                    after += hw.people[i].money;
+                    capped &= hw.people[i].money <= hw.people[i].wage * PEOPLE_SAVINGS_DAYS + 0.01f;
+                }
+                CHECK(after > before && capped, "a week's pay comes in (%.0f -> %.0f d), savings capped", before, after);
+                /* Needs: people buy what they need from the market, as far as their money goes. */
+                people_build(&hw);
+                supply_reset(&hw, 1);
+                for (int d = 1; d <= 28; d++) people_day(&hw, d);
+                int fed = 0, labs = 0, nobleLux = 0, nobles = 0;
+                for (int i = 0; i < hw.cities[lub].personCount; i++) {
+                    const Person *p = &hw.people[hw.cities[lub].firstPerson + i];
+                    if (p->cls == POP_LABORERS) { labs++; fed += p->met[NEED_BASIC] > 230; }
+                    if (p->cls == POP_NOBLES) { nobles++; nobleLux += p->met[NEED_LUXURY] > 230; }
+                }
+                CHECK(fed > labs * 9 / 10, "at ordinary prices nearly every laborer eats well (%d of %d)", fed, labs);
+                CHECK(nobleLux > nobles * 9 / 10, "nobles live in luxury (%d of %d)", nobleLux, nobles);
+                CHECK(hw.cities[lub].surplus[GOOD_GRAIN] < 0 && hw.cities[lub].surplus[GOOD_FURS] < 0 && hw.cities[lub].surplus[GOOD_SALT] < 0,
+                      "what they buy leaves Lübeck's market (grain %.2f, furs %.2f)", hw.cities[lub].surplus[GOOD_GRAIN], hw.cities[lub].surplus[GOOD_FURS]);
+                /* A dear year: with every staple at its dearest, laborers go short and buy less of the rest. */
+                people_build(&hw);
+                supply_reset(&hw, 1);
+                const int staples[] = { GOOD_GRAIN, GOOD_BEER, GOOD_SALT_FISH, GOOD_SALT, GOOD_STOCKFISH };
+                float clothBefore = 0, clothAfter = 0;
+                for (int d = 1; d <= 7; d++) { float s0 = hw.cities[lub].surplus[GOOD_WOOL_CLOTH]; people_day(&hw, d); clothBefore += s0 - hw.cities[lub].surplus[GOOD_WOOL_CLOTH]; }
+                for (int d = 8; d <= 56; d++) {
+                    for (int k = 0; k < 5; k++) hw.cities[lub].surplus[staples[k]] = -supply_depth(&hw, lub, staples[k]) * 1.2f;
+                    float s0 = hw.cities[lub].surplus[GOOD_WOOL_CLOTH];
+                    people_day(&hw, d);
+                    if (d > 49) clothAfter += s0 - hw.cities[lub].surplus[GOOD_WOOL_CLOTH];
+                }
+                int hungry = 0; labs = 0;
+                for (int i = 0; i < hw.cities[lub].personCount; i++) {
+                    const Person *p = &hw.people[hw.cities[lub].firstPerson + i];
+                    if (p->cls == POP_LABORERS) { labs++; hungry += p->met[NEED_BASIC] < 230; }
+                }
+                CHECK(hungry > labs / 2, "staples at x2.5: most laborers go short (%d of %d)", hungry, labs);
+                CHECK(clothAfter < clothBefore * 0.8f, "and buy less cloth (%.3f -> %.3f a week)", clothBefore, clothAfter);
+                /* Speed: a day of the whole Hanse's people. */
+                people_build(&hw);
+                supply_reset(&hw, 1);
+                clock_t t0 = clock();
+                for (int d = 1; d <= 70; d++) people_day(&hw, d);
+                double ms = (double)(clock() - t0) * 1000.0 / CLOCKS_PER_SEC / 70.0;
+                CHECK(ms < 2.0, "a day of %d people takes %.2f ms", hw.peopleCount, ms);
+                printf("  townspeople day: %.2f ms\n", ms);
+                supply_reset(&hw, 1);
+                people_build(&hw);
+                bool earthEmpty = w.peopleCount == 0;
+                CHECK(earthEmpty, "Earth's cities have no figures, so no people");
+                printf("  townspeople: %d (%.1f MB)\n", hw.peopleCount, hw.peopleCount * sizeof(Person) / 1048576.0);
             }
 
             /* Consumption: the towns eat, drink and dress, by their numbers. */
