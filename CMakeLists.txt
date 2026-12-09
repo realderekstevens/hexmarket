@@ -46,6 +46,7 @@ add_library(hexcore STATIC
   src/save.c
   src/haggle.c
   src/dialogue.c
+  src/scene.c
   src/looks.c
   src/law.c
   src/geogrid.c
@@ -94,6 +95,9 @@ add_test(NAME economy COMMAND test_economy)
 add_executable(test_geogrid tests/test_geogrid.c)
 target_link_libraries(test_geogrid PRIVATE hexcore)
 add_test(NAME geogrid COMMAND test_geogrid)
+add_executable(test_scene tests/test_scene.c)
+target_link_libraries(test_scene PRIVATE hexcore)
+add_test(NAME scene COMMAND test_scene)
 
 # Offline tool: builds terrain data from tools/fetch_earth.py downloads.
 # Draws the goods icons the CC0 set lacks into assets/goods/ (run by hand).

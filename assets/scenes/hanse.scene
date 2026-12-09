@@ -1,0 +1,36 @@
+# Hanse world scenes. Draft text; art names are placeholders until step 6.
+
+char elder  "Elder Hinrik"    old
+char clerk  "Clerk Margarete" young
+
+@scene hanse_intro
+bg    luebeck_harbour
+show  elder left fade
+say   -     "Lübeck, in the spring of 1400. Cogs crowd the Trave, and gulls fight over the herring barrels."
+say   elder "So you are the new factor. The Council says you have a sharp eye and an empty purse."
+show  you   right slide
+say   elder "Tell me, what brings you to the Queen of the Hanse?"
+choice
+  "Herring. Everyone says there's money in herring." -> herring
+  "Cloth from Flanders, furs from Novgorod."         -> long_haul
+  "I mean to make my fortune, whatever it takes."    -> fortune
+
+label herring
+set   herring_hint
+say   elder "Then be at Skanör when the autumn fair opens. Salt from Lüneburg, barrels from here, and the fish come to you."
+goto  farewell
+
+label long_haul
+say   elder "Bruges to Novgorod is the long road of the Hanse. It needs a cog, and patience."
+goto  farewell
+
+label fortune
+say   elder "Fortunes sink as easily as cogs. Mind the Council's laws, and the Council will mind you."
+
+label farewell
+show  clerk center fade
+say   clerk "Your ledger, factor. The first page is blank. Fill it well."
+hide  clerk fade
+hide  elder fade
+say   -     "Your trade begins."
+end
