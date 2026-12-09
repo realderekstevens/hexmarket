@@ -330,12 +330,13 @@ static void top_bar(App *app)
         ui_spacer();
 
         if (app->viewOnly) {
-            stat_chip("Tiles", ui_thousands((int)w->cellCount, ""), NORD8);
-            if (w->grid) stat_chip("Detail", ui_fmt("L%d of %d%s", app->globe.streamLevel, w->subdivisions,
+            stat_chip("Tiles", ui_thousands(w->island ? w->tileCount : (int)w->cellCount, ""), NORD8);
+            if (w->island) stat_chip("Level", ui_fmt("%d", w->subdivisions), NORD6);
+            else if (w->grid) stat_chip("Detail", ui_fmt("L%d of %d%s", app->globe.streamLevel, w->subdivisions,
                                                     app->globe.streamPending ? " · loading" : ""), app->globe.streamPending ? NORD13 : NORD6);
             else stat_chip("Level", ui_fmt("%d", w->subdivisions), NORD6);
             stat_chip("FPS", ui_fmt("%d", GetFPS()), GetFPS() >= 50 ? NORD14 : (GetFPS() >= 25 ? NORD13 : NORD11));
-            if (w->grid) stat_chip("Drawn", ui_fmt("%d blocks · %.1fM tris", app->globe.chunksDrawn, app->globe.trianglesDrawn / 1e6f), NORD4);
+            if (w->grid && !w->island) stat_chip("Drawn", ui_fmt("%d blocks · %.1fM tris", app->globe.chunksDrawn, app->globe.trianglesDrawn / 1e6f), NORD4);
             else stat_chip("Drawn", ui_fmt("%d/%d chunks · %.1fM tris", app->globe.chunksDrawn, app->globe.chunkCount,
                                       app->globe.trianglesDrawn / 1e6f), NORD4);
             ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, 116, 40, false);

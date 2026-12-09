@@ -136,6 +136,19 @@ static Terrain classify_land(Vector3 dir, float lat, float lon, float elev, floa
         return TERRAIN_PLAINS;
     }
 
+    /* Japan: forested mountains with rice plains on the lowlands and in the
+     * basins. Tier-1 elevation averages away the peaks, so the bands sit
+     * lower than the real tree line. (Korea's coast is left alone.) */
+    bool japan = lat > 24.0f && lat < 46.0f && lon > 128.0f && lon < 146.5f && !(lat > 34.75f && lon < 130.5f);
+    if (japan && precip >= 900.0f) {
+        if (elev > 1150.0f) return n > 0.62f ? TERRAIN_FOREST : TERRAIN_MOUNTAINS;
+        if (elev > 600.0f) return n > 0.46f ? TERRAIN_FOREST : TERRAIN_HILLS;
+        if (elev < 5.0f && fine > 0.55f) return TERRAIN_MARSH;
+        if (elev < 140.0f) return n > 0.60f ? TERRAIN_FOREST : TERRAIN_PLAINS;
+        if (elev < 320.0f) return n > 0.40f ? TERRAIN_FOREST : TERRAIN_PLAINS;
+        return TERRAIN_FOREST;
+    }
+
     precip *= 0.75f + 0.6f * n;                    /* break up uniform bands */
     if (elev > 1200.0f && precip >= 200.0f) return TERRAIN_HILLS;
     if (precip < 200.0f) return TERRAIN_DESERT;
@@ -526,6 +539,137 @@ bool world_add_region_tiles(World *w, float lat0, float lat1, float lon0, float 
         for (int e = 0; e < w->tiles[t].cornerCount; e++)
             if (!terrain_is_water(w->terrain[w->tiles[t].neighbors[e]])) { w->terrain[t] = TERRAIN_SHALLOWS; break; }
     }
+    return true;
+}
+
+bool world_add_island_tiles(World *w, const float box[4], bool (*keep)(float lat, float lon), int ring, bool wholeLand)
+{
+    if (!world_add_region_tiles(w, box[0], box[1], box[2], box[3])) return false;
+    int n = w->tileCount;
+
+    /* Distance in tiles from the kept land, breadth-first over the box. */
+    int *dist = malloc(sizeof(int) * n), *queue = malloc(sizeof(int) * n);
+    int head = 0, tail = 0;
+    /* A landmass is kept whole if any of it is accepted, so no island is cut
+     * in two by keep()'s lines (Kunashir off Hokkaido). */
+    #define ISLAND_LAND(t) (!terrain_is_water(w->terrain[t]) || w->terrain[t] == TERRAIN_LAKE)
+    for (int t = 0; t < n; t++) dist[t] = -1;
+    for (int t0 = 0; t0 < n; t0++) {
+        if (!ISLAND_LAND(t0) || dist[t0] != -1) continue;
+        int from = tail;
+        bool ok = false;
+        queue[tail++] = t0;
+        dist[t0] = -2;      /* seen */
+        for (int q = from; q < tail; q++) {
+            int t = queue[q];
+            ok |= keep(w->lat[t], w->lon[t]);
+            for (int e = 0; e < w->tiles[t].cornerCount; e++) {
+                int nb = w->tiles[t].neighbors[e];
+                if (dist[nb] != -1 || !ISLAND_LAND(nb)) continue;
+                dist[nb] = -2;
+                queue[tail++] = nb;
+            }
+        }
+        if (!ok) { tail = from; continue; }     /* a foreign landmass: not a seed */
+        int to = from;
+        for (int q = from; q < tail; q++)       /* cut land: only the accepted part */
+            if (wholeLand || keep(w->lat[queue[q]], w->lon[queue[q]])) { dist[queue[q]] = 0; queue[to++] = queue[q]; }
+        tail = to;
+    }
+    for (int t = 0; t < n; t++) if (dist[t] == -2) dist[t] = -1;
+    #undef ISLAND_LAND
+    while (head < tail) {
+        int t = queue[head++];
+        if (dist[t] >= ring) continue;
+        for (int e = 0; e < w->tiles[t].cornerCount; e++) {
+            int nb = w->tiles[t].neighbors[e];
+            if (dist[nb] >= 0) continue;
+            dist[nb] = dist[t] + 1;
+            queue[tail++] = nb;
+        }
+    }
+    /* Keep the land and the sea around it; drop foreign land in the ring. */
+    uint8_t *kept = malloc(n);
+    for (int t = 0; t < n; t++) kept[t] = dist[t] == 0 || (dist[t] > 0 && terrain_is_water(w->terrain[t]) && w->terrain[t] != TERRAIN_LAKE);
+
+    /* Smooth the rim: fill sea notches (4+ kept neighbours) and cut sea spurs
+     * (2 or fewer), a few rounds. Land is never cut, foreign land never added. */
+    uint8_t *next = malloc(n);
+    for (int round = 0; round < 4; round++) {
+        bool changed = false;
+        for (int t = 0; t < n; t++) {
+            next[t] = kept[t];
+            if (dist[t] == 0) continue;
+            bool sea = terrain_is_water(w->terrain[t]) && w->terrain[t] != TERRAIN_LAKE;
+            if (!sea) continue;
+            int k = 0, edges = w->tiles[t].cornerCount;
+            for (int e = 0; e < edges; e++) {
+                int nb = w->tiles[t].neighbors[e];
+                k += nb != t && kept[nb];
+            }
+            if (!kept[t] && k >= 4) next[t] = 1;
+            else if (kept[t] && k <= 2) next[t] = 0;
+            changed |= next[t] != kept[t];
+        }
+        memcpy(kept, next, n);
+        if (!changed) break;
+    }
+    free(next);
+
+    /* Only the largest connected piece stays: no stray islets or sea specks. */
+    int *piece = dist;      /* reused: piece id per tile, -1 = not kept */
+    for (int t = 0; t < n; t++) piece[t] = -1;
+    int best = -1, bestSize = 0, pieces = 0;
+    for (int t0 = 0; t0 < n; t0++) {
+        if (!kept[t0] || piece[t0] >= 0) continue;
+        head = tail = 0;
+        queue[tail++] = t0;
+        piece[t0] = pieces;
+        while (head < tail) {
+            int t = queue[head++];
+            for (int e = 0; e < w->tiles[t].cornerCount; e++) {
+                int nb = w->tiles[t].neighbors[e];
+                if (!kept[nb] || piece[nb] >= 0) continue;
+                piece[nb] = pieces;
+                queue[tail++] = nb;
+            }
+        }
+        if (tail > bestSize) { bestSize = tail; best = pieces; }
+        pieces++;
+    }
+    int *remap = queue, m = 0;
+    for (int t = 0; t < n; t++) remap[t] = piece[t] == best && best >= 0 ? m++ : -1;
+    free(kept);
+    free(dist);
+    for (int t = 0; t < n; t++) {
+        int to = remap[t];
+        if (to < 0) continue;
+        Tile tile = w->tiles[t];
+        tile.id = to;
+        for (int e = 0; e < tile.cornerCount; e++) {
+            int nb = remap[tile.neighbors[e]];
+            tile.neighbors[e] = nb >= 0 ? nb : to;    /* off the map: points back at itself */
+        }
+        w->tiles[to] = tile;
+        w->terrain[to] = w->terrain[t];
+        w->lat[to] = w->lat[t]; w->lon[to] = w->lon[t];
+        w->elevation[to] = w->elevation[t]; w->precip[to] = w->precip[t];
+        w->realm[to] = w->realm[t]; w->city[to] = w->city[t];
+    }
+    free(queue);
+    w->tileCount = m;
+
+    /* The cell hash names only the tiles that are left. */
+    w->cellCap = 1;
+    while (w->cellCap < m * 2) w->cellCap <<= 1;
+    w->cellKeys = realloc(w->cellKeys, sizeof(int64_t) * w->cellCap);
+    w->cellTile = realloc(w->cellTile, sizeof(int) * w->cellCap);
+    for (int s = 0; s < w->cellCap; s++) w->cellKeys[s] = -1;
+    for (int t = 0; t < m; t++) {
+        GeoCell c = geogrid_locate(w->grid, w->tiles[t].center);
+        cell_insert(w, cell_key(w->grid, c.f, c.i, c.j), t);
+    }
+    w->island = true;
     return true;
 }
 

@@ -16,6 +16,7 @@
 #define REGION_MAX_DIST_K   1.42f
 #define REGION_START_DIST_K 1.36f
 #define REGION_TILT_DEG     24.0f
+#define ISLAND_TILT_DEG     42.0f
 
 /* Vertex colour alpha carries "distance to the tile's edge": 0 at the tile
  * centre, 1 on its outline. The fragment shader darkens a thin band near 1
@@ -76,6 +77,27 @@ static Color tile_color(const World *w, int i, const GlobeOptions *o)
     return (Color){ (unsigned char)fminf(255, c.r * k), (unsigned char)fminf(255, c.g * k), (unsigned char)fminf(255, c.b * k), 255 };
 }
 
+/* Island maps show relief: each tile stands at a height from its elevation,
+ * square-rooted so the lowlands still step up from the sea, and stretched far
+ * beyond life (3,000 m is about a tile and a half) so it reads from above.
+ * Other maps lie flat on the sphere (1). */
+float globe_tile_lift(const World *w, int t)
+{
+    if (!w->island || t < 0) return 1.0f;
+    float tile = world_tile_spacing(w) / w->radius;
+    bool water = terrain_is_water(w->terrain[t]) && w->terrain[t] != TERRAIN_LAKE;
+    if (water) return 1.0f;
+    float e = fmaxf(w->elevation[t], 0.0f);
+    return 1.0f + tile * (0.08f + 1.6f * sqrtf(fminf(e, 3500.0f) / 3000.0f));
+}
+
+/* Vertices one tile adds to a chunk: its fan, plus its walls on relief maps. */
+static int tile_vertex_cost(const World *w, int i)
+{
+    int k = w->tiles[i].cornerCount;
+    return k + 1 + (w->island ? 4 * k : 0);
+}
+
 /* raylib decides "indexed or not" by whether mesh.indices is non-NULL, even
  * when drawing from the GPU buffer. GPU-only meshes point here instead. */
 static unsigned short g_gpuOnlyIndices[1];
@@ -95,7 +117,7 @@ static void free_chunks(Globe *g)
 static GlobeChunk build_chunk(const World *w, const GlobeOptions *o, const int *order, int from, int to)
 {
     GlobeChunk ch = { 0 };
-    int tiles = to - from, maxV = tiles * (MAX_TILE_CORNERS + 1), maxI = tiles * MAX_TILE_CORNERS * 3;
+    int tiles = to - from, maxV = tiles * (MAX_TILE_CORNERS + 1) * 5, maxI = tiles * MAX_TILE_CORNERS * 9;
     Mesh *m = &ch.mesh;
     m->vertices = MemAlloc(sizeof(float) * 3 * maxV);
     m->colors = MemAlloc(4 * maxV);
@@ -108,8 +130,9 @@ static GlobeChunk build_chunk(const World *w, const GlobeOptions *o, const int *
         Color c = tile_color(w, i, o);
         int base = v;
         Vector3 pts[MAX_TILE_CORNERS + 1];
-        pts[0] = t->center;
-        for (int j = 0; j < t->cornerCount; j++) pts[j + 1] = t->corners[j];
+        float lift = globe_tile_lift(w, i);
+        pts[0] = Vector3Scale(t->center, lift);
+        for (int j = 0; j < t->cornerCount; j++) pts[j + 1] = Vector3Scale(t->corners[j], lift);
         for (int j = 0; j <= t->cornerCount; j++) {
             m->vertices[v * 3 + 0] = pts[j].x; m->vertices[v * 3 + 1] = pts[j].y; m->vertices[v * 3 + 2] = pts[j].z;
             m->colors[v * 4 + 0] = c.r; m->colors[v * 4 + 1] = c.g; m->colors[v * 4 + 2] = c.b;
@@ -124,6 +147,30 @@ static GlobeChunk build_chunk(const World *w, const GlobeOptions *o, const int *
             m->indices[ix++] = (unsigned short)base;
             m->indices[ix++] = (unsigned short)(flip ? b : a);
             m->indices[ix++] = (unsigned short)(flip ? a : b);
+        }
+        /* Relief: a wall down to each lower neighbour (the rim has its own). */
+        for (int j = 0; lift > 1.0f && j < t->cornerCount; j++) {
+            int nb = t->neighbors[j];
+            if (nb == i) continue;
+            float low = globe_tile_lift(w, nb);
+            if (low >= lift) continue;
+            Vector3 a = pts[1 + j], b = pts[1 + (j + 1) % t->cornerCount];
+            Vector3 a2 = Vector3Scale(t->corners[j], low), b2 = Vector3Scale(t->corners[(j + 1) % t->cornerCount], low);
+            Vector3 q[4] = { a, b, b2, a2 };
+            int wb = v;
+            for (int k = 0; k < 4; k++) {
+                float f = k < 2 ? 0.72f : 0.5f;     /* shade the face, darker at its foot */
+                m->vertices[v * 3 + 0] = q[k].x; m->vertices[v * 3 + 1] = q[k].y; m->vertices[v * 3 + 2] = q[k].z;
+                m->colors[v * 4 + 0] = (unsigned char)(c.r * f); m->colors[v * 4 + 1] = (unsigned char)(c.g * f);
+                m->colors[v * 4 + 2] = (unsigned char)(c.b * f); m->colors[v * 4 + 3] = 0;
+                v++;
+            }
+            Vector3 out = Vector3Subtract(Vector3Scale(Vector3Add(a, b), 0.5f), pts[0]);
+            Vector3 wn = Vector3CrossProduct(Vector3Subtract(b, a), Vector3Subtract(a2, a));
+            bool wf = Vector3DotProduct(wn, out) < 0;
+            unsigned short tri[6] = { 0, 1, 3, 1, 2, 3 };
+            if (wf) { tri[1] = 3; tri[2] = 1; tri[4] = 3; tri[5] = 2; }
+            for (int k = 0; k < 6; k++) m->indices[ix++] = (unsigned short)(wb + tri[k]);
         }
         sum = Vector3Add(sum, t->center);
     }
@@ -143,6 +190,70 @@ static GlobeChunk build_chunk(const World *w, const GlobeOptions *o, const int *
     }
     ch.angle = acosf(Clamp(minDot, -1.0f, 1.0f)) + world_tile_spacing(w) / w->radius;
     return ch;
+}
+
+/* Island maps float in space: each edge at the map's rim gets a wall down
+ * into the dark, so the map reads as a slab. Unindexed triangles, split
+ * into chunks of whole walls. */
+static void add_island_walls(Globe *g, const World *w, int *cap)
+{
+    const float depth = 1.0f - 2.5f * world_tile_spacing(w) / w->radius;
+    enum { MAX_V = 60000 };
+    float *verts = MemAlloc(sizeof(float) * 3 * MAX_V);
+    unsigned char *cols = MemAlloc(4 * MAX_V);
+    int v = 0;
+    Vector3 sum = { 0 };
+    int first = 0;  /* first vertex of this chunk, for the bounding cone */
+    for (int t = 0; t <= w->tileCount; t++) {
+        bool flush = t == w->tileCount || v + 6 * MAX_TILE_CORNERS > MAX_V;
+        if (flush && v > first) {
+            GlobeChunk ch = { 0 };
+            Mesh *m = &ch.mesh;
+            m->vertexCount = v;
+            m->triangleCount = v / 3;
+            m->vertices = verts;
+            m->colors = cols;
+            UploadMesh(m, false);
+            m->vertices = NULL; m->colors = NULL;
+            ch.dir = Vector3Normalize(sum);
+            float minDot = 1.0f;
+            for (int k = 0; k < v; k++) {
+                Vector3 p = { verts[k * 3], verts[k * 3 + 1], verts[k * 3 + 2] };
+                minDot = fminf(minDot, Vector3DotProduct(ch.dir, Vector3Normalize(p)));
+            }
+            ch.angle = acosf(Clamp(minDot, -1.0f, 1.0f));
+            if (g->chunkCount == *cap) { *cap *= 2; g->chunks = realloc(g->chunks, sizeof(GlobeChunk) * *cap); }
+            g->chunks[g->chunkCount++] = ch;
+            v = first = 0;
+            sum = (Vector3){ 0 };
+        }
+        if (t == w->tileCount) break;
+        const Tile *tl = &w->tiles[t];
+        Color c = terrain_color(w->terrain[t]);
+        Color side = { (unsigned char)(c.r * 0.62f), (unsigned char)(c.g * 0.62f), (unsigned char)(c.b * 0.62f), 0 };
+        for (int e = 0; e < tl->cornerCount; e++) {
+            if (tl->neighbors[e] != t) continue;
+            float top = globe_tile_lift(w, t);
+            Vector3 a = Vector3Scale(tl->corners[e], top), b = Vector3Scale(tl->corners[(e + 1) % tl->cornerCount], top);
+            Vector3 a2 = Vector3Scale(tl->corners[e], depth), b2 = Vector3Scale(tl->corners[(e + 1) % tl->cornerCount], depth);
+            Vector3 out = Vector3Subtract(Vector3Scale(Vector3Add(a, b), 0.5f), Vector3Scale(tl->center, top));
+            Vector3 nrm = Vector3CrossProduct(Vector3Subtract(b, a), Vector3Subtract(a2, a));
+            bool flip = Vector3DotProduct(nrm, out) < 0;
+            Vector3 q[6] = { a, b, a2, b, b2, a2 };
+            if (flip) { q[1] = a2; q[2] = b; q[4] = a2; q[5] = b2; }
+            for (int k = 0; k < 6; k++) {
+                verts[v * 3] = q[k].x; verts[v * 3 + 1] = q[k].y; verts[v * 3 + 2] = q[k].z;
+                /* Darker towards the bottom; alpha 0 keeps the grid lines off. */
+                float f = (q[k].x == a2.x && q[k].y == a2.y) || (q[k].x == b2.x && q[k].y == b2.y) ? 0.12f : 1.0f;
+                cols[v * 4] = (unsigned char)(side.r * f); cols[v * 4 + 1] = (unsigned char)(side.g * f);
+                cols[v * 4 + 2] = (unsigned char)(side.b * f); cols[v * 4 + 3] = 0;
+                v++;
+            }
+            sum = Vector3Add(sum, a);
+        }
+    }
+    MemFree(verts);
+    MemFree(cols);
 }
 
 static void rebuild_chunks(Globe *g, const World *w)
@@ -185,12 +296,13 @@ static void rebuild_chunks(Globe *g, const World *w)
         int from = count[c], end = count[c + 1];
         while (from < end) {
             int to = from, verts = 0;
-            while (to < end && verts + w->tiles[order[to]].cornerCount + 1 <= CHUNK_MAX_VERTS) verts += w->tiles[order[to++]].cornerCount + 1;
+            while (to < end && verts + tile_vertex_cost(w, order[to]) <= CHUNK_MAX_VERTS) verts += tile_vertex_cost(w, order[to++]);
             if (g->chunkCount == cap) { cap *= 2; g->chunks = realloc(g->chunks, sizeof(GlobeChunk) * cap); }
             g->chunks[g->chunkCount++] = build_chunk(w, &g->opts, order, from, to);
             from = to;
         }
     }
+    if (w->island) add_island_walls(g, w, &cap);
     free(cols); free(bandStart); free(cellOf); free(count); free(order); free(fill);
     g->builtWith = g->opts;
 }
@@ -527,6 +639,14 @@ static void draw_cell_outline(const World *w, GeoCell cell, float lift, Color fi
 
 /* ------------------------------------------------------------- lifecycle */
 
+/* Closest zoom for this map, in globe radii: near enough to see single tiles
+ * (an island map's zoom factor brings it closer still). */
+static float base_min_dist_k(const World *w)
+{
+    return fminf(1.22f, 1.0f + 40.0f * world_tile_spacing(w) / w->radius);
+}
+
+
 void globe_init(Globe *g, const World *w)
 {
     memset(g, 0, sizeof(*g));
@@ -538,9 +658,9 @@ void globe_init(Globe *g, const World *w)
     g->material = LoadMaterialDefault();
     g->material.shader = g->shader;
     /* Close enough to see individual tiles, whatever the level. */
-    g->minDistK = fminf(1.22f, 1.0f + 40.0f * world_tile_spacing(w) / w->radius);
-    if (w->grid) stream_init(g, w);
-    else rebuild_chunks(g, w);
+    g->minDistK = base_min_dist_k(w);
+    if (w->grid && !w->island) stream_init(g, w);
+    else rebuild_chunks(g, w);   /* island maps draw just their stored tiles */
 
     g->camera.up = (Vector3){ 0, 1, 0 };
     g->camera.fovy = 35.0f;
@@ -606,6 +726,11 @@ static void place_camera(Globe *g, const World *w)
     rlSetClipPlanes(nearPlane, g->distance + w->radius * 1.5);
 }
 
+static float region_zoom(const MapRegion *r)
+{
+    return r && r->zoom > 0 ? r->zoom : 1.0f;
+}
+
 static void clamp_to_region(Globe *g)
 {
     const MapRegion *r = g->region;
@@ -618,10 +743,12 @@ static void clamp_to_region(Globe *g)
 void globe_set_region(Globe *g, const World *w, const MapRegion *r)
 {
     g->region = r;
-    g->tilt = r ? REGION_TILT_DEG * DEG2RAD : 0.0f;
+    g->tilt = r ? (r->keep ? ISLAND_TILT_DEG : REGION_TILT_DEG) * DEG2RAD : 0.0f;   /* island maps lean further: relief */
+    float z = region_zoom(r);
+    g->minDistK = 1.0f + (base_min_dist_k(w) - 1.0f) / z;
     if (r) {
         globe_look_at(g, r->centerLat, r->centerLon);
-        g->targetDistance = w->radius * REGION_START_DIST_K;
+        g->targetDistance = w->radius * (1.0f + (REGION_START_DIST_K - 1.0f) / z);
     }
 }
 
@@ -703,6 +830,17 @@ void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
              * regional map picks its stored tile, none outside the box. */
             g->hoverCell = geogrid_locate(w->grid, hit.point);
             g->hoverTile = w->regional ? world_tile_of_cell(w, g->hoverCell) : 0;
+            /* Relief: tiles stand above the sphere, so meet the ray at the
+             * height of the tile found and look again (twice settles it). */
+            for (int k = 0; k < 2 && w->island; k++) {
+                float lift = globe_tile_lift(w, g->hoverTile);
+                RayCollision h2 = GetRayCollisionSphere(ray, (Vector3){ 0, 0, 0 }, w->radius * lift);
+                if (!h2.hit) break;
+                g->hoverCell = geogrid_locate(w->grid, h2.point);
+                int t2 = world_tile_of_cell(w, g->hoverCell);
+                if (t2 == g->hoverTile) break;
+                g->hoverTile = t2;
+            }
         }
         else if (hit.hit) g->hoverTile = g->lastPick = world_tile_nearest_from(w, hit.point, g->lastPick);
         /* Over a town's dot or name label: that town's tile (the label
@@ -721,6 +859,7 @@ void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
 void globe_draw_background(Globe *g, const World *w)
 {
     int sw = GetScreenWidth(), sh = GetScreenHeight();
+    if (w->island) { DrawRectangle(0, 0, sw, sh, BLACK); return; }   /* the map hangs in the dark */
     for (int i = 0; i < g->starCount; i++) {
         float s = g->starSize[i];
         unsigned char a = (unsigned char)(40 + 150 * s * s);
@@ -823,9 +962,9 @@ void globe_draw(Globe *g, const World *w)
     if (w->grid) {
         bool hover = g->hoverTile >= 0 && !(g->selectedTile >= 0 && geogrid_same(g->hoverCell, g->selectedCell));
         if (hover && Vector3DotProduct(geogrid_pos(w->grid, g->hoverCell.f, g->hoverCell.i, g->hoverCell.j), camDir) > cosH)
-            draw_cell_outline(w, g->hoverCell, 1.0f, (Color){ 236, 239, 244, 60 }, NORD8);
+            draw_cell_outline(w, g->hoverCell, globe_tile_lift(w, w->island ? g->hoverTile : -1), (Color){ 236, 239, 244, 60 }, NORD8);
         if (g->selectedTile >= 0 && Vector3DotProduct(geogrid_pos(w->grid, g->selectedCell.f, g->selectedCell.i, g->selectedCell.j), camDir) > cosH)
-            draw_cell_outline(w, g->selectedCell, 1.0f, (Color){ 235, 203, 139, 90 }, NORD13);
+            draw_cell_outline(w, g->selectedCell, globe_tile_lift(w, w->island ? g->selectedTile : -1), (Color){ 235, 203, 139, 90 }, NORD13);
     } else {
         if (g->hoverTile >= 0 && g->hoverTile != g->selectedTile && Vector3DotProduct(Vector3Normalize(w->tiles[g->hoverTile].center), camDir) > cosH)
             draw_tile_outline(w, g->hoverTile, 1.0f, (Color){ 236, 239, 244, 60 }, NORD8);
@@ -1006,11 +1145,11 @@ void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float
     if (!r) return;
     float lift = w->radius * 1.0006f;
 
-    /* Focus box: parallels and meridians, dashed. */
+    /* Focus box: parallels and meridians, dashed (island maps have their own edge). */
     BeginMode3D(g->camera);
     Color edge = (Color){ 235, 203, 139, 200 };
     const int steps = 96;
-    for (int side = 0; side < 4; side++) {
+    for (int side = 0; side < (w->island ? 0 : 4); side++) {
         for (int k = 0; k < steps; k += 2) {
             float t0 = (float)k / steps, t1 = (float)(k + 1) / steps;
             float la0, lo0, la1, lo1;
@@ -1031,16 +1170,36 @@ void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float
     float alt = (g->distance - w->radius) / w->radius;
     float zoomT = (alt - (g->minDistK - 1.0f)) / (REGION_MAX_DIST_K - g->minDistK);
     float minorFade = Clamp((0.55f - zoomT) / 0.15f, 0.0f, 1.0f);
+    /* Crowding: a town whose label would overlap one already drawn is left
+     * out (great places first, so they always show). */
+    enum { MAX_TAKEN = 128 };
+    Rectangle taken[MAX_TAKEN];
+    int takenCount = 0;
+    for (int pass = 0; pass < 2; pass++)
     for (int i = 0; places && i < r->placeCount; i++) {
+        if ((r->places[i].kind != PLACE_TOWN) != (pass == 0)) continue;
         const Place *pl = &r->places[i];
         bool big = pl->kind != PLACE_TOWN;
         float vis = big ? 1.0f : minorFade;
         if (vis <= 0.01f) continue;
         Vector3 p = Vector3Scale(earth_latlon_to_unit(pl->lat, pl->lon), w->radius);
+        if (w->island) p = Vector3Scale(p, globe_tile_lift(w, world_tile_of_cell(w, geogrid_locate(w->grid, p))));
         float a;
         if (!surface_visible(g, p, &a)) continue;
         a *= vis;
         Vector2 sp = GetWorldToScreen(p, g->camera);
+        bool noLabel = false;
+        {
+            Font lf = big ? fontBold : font;
+            float lfs = (big ? 23.0f : 19.0f) * s;
+            Vector2 lts = MeasureTextEx(lf, pl->name, lfs, 0.5f);
+            Rectangle box = { sp.x - 8 * s, sp.y - lts.y * 0.5f - 2 * s, lts.x + 26 * s, lts.y + 4 * s };
+            bool clash = false;
+            for (int k = 0; k < takenCount && !clash; k++) clash = CheckCollisionRecs(box, taken[k]);
+            if (clash && !big) continue;
+            noLabel = clash;        /* a great place keeps its dot */
+            if (!clash && takenCount < MAX_TAKEN) taken[takenCount++] = box;
+        }
         unsigned char al = (unsigned char)(255 * a);
         Color fill = pl->kind == PLACE_MAJOR ? NORD13 : (pl->kind == PLACE_KONTOR ? NORD8 : NORD6);
         fill.a = al;
@@ -1053,7 +1212,7 @@ void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float
             DrawCircleV(sp, (dot + 2) * s, (Color){ 46, 52, 64, al });
             DrawCircleV(sp, dot * s, fill);
         }
-        if (!g->opts.showLabels) continue;
+        if (!g->opts.showLabels || noLabel) continue;
         Font f = big ? fontBold : font;
         float fs = (big ? 23.0f : 19.0f) * s;
         Vector2 ts = MeasureTextEx(f, pl->name, fs, 0.5f);
@@ -1171,6 +1330,7 @@ void globe_draw_rivers(Globe *g, const World *w, float s)
             Vector3 toP = Vector3Subtract(p, cam);
             float dist = Vector3Length(toP);
             bool vis = Vector3DotProduct(toP, fwd) > 0 && Vector3DotProduct(c->p[k], Vector3Scale(toP, -1.0f / dist)) > 0.01f;
+            if (vis && w->island) vis = world_tile_of_cell(w, geogrid_locate(w->grid, c->p[k])) >= 0;   /* not off the map */
             if (!vis) { draw_river_run(pts, wid, n, alpha); n = 0; continue; }
             Vector2 sp = GetWorldToScreen(p, g->camera);
             bool on = sp.x > -60 && sp.y > -60 && sp.x < sw + 60 && sp.y < sh + 60;

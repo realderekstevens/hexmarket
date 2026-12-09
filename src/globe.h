@@ -30,6 +30,12 @@ typedef struct MapRegion {
     float centerLat, centerLon;     /* where the camera starts */
     const Place *places;
     int placeCount;
+    /* Island maps: store only the land keep() accepts plus seaRing tiles of
+     * sea around it, floating in black (NULL = the whole box, on the globe). */
+    bool (*keep)(float lat, float lon);
+    int seaRing;
+    float zoom;                     /* >1 starts this many times closer (bigger hexes on screen); 0 = 1 */
+    bool cutLand;                   /* cut the land at keep()'s line (states), not whole landmasses (islands) */
 } MapRegion;
 
 typedef struct GlobeChunk {
@@ -81,6 +87,8 @@ typedef struct Globe {
 } Globe;
 
 void globe_init(Globe *g, const World *w);
+/* How far a tile stands out from the sphere (1 = on it): relief on island maps. */
+float globe_tile_lift(const World *w, int tile);
 void globe_unload(Globe *g);
 
 /* pointerBlocked: the UI owns the mouse this frame. */

@@ -169,6 +169,7 @@ typedef struct World {
      * its lat/lon box as ordinary tiles, for routes, cities and realms; this
      * hash finds a grid cell's stored tile. Without it, tiles are NULL. */
     bool regional;
+    bool island;            /* only some of the box is stored (world_add_island_tiles): draw just those tiles */
     float boxLat0, boxLat1, boxLon0, boxLon1;
     int64_t *cellKeys;      /* open addressing, cellCap slots, -1 = empty */
     int *cellTile;
@@ -227,6 +228,12 @@ bool world_build_implicit(World *w, int level, float radius, uint32_t seed);
  * neighbours and coast lines, like a small stored world. Neighbours outside
  * the box point back at the tile itself, so walks and routes stop there. */
 bool world_add_region_tiles(World *w, float lat0, float lat1, float lon0, float lon1);
+/* An island map: the box's tiles, then only the land that keep() accepts
+ * and the sea within `ring` tiles of it. Everything else (other countries'
+ * coasts, open ocean) is dropped and the map floats in empty space. */
+/* wholeLand: keep a landmass whole if any of it is accepted (islands);
+ * otherwise cut the land exactly where keep() says (states on a continent). */
+bool world_add_island_tiles(World *w, const float box[4], bool (*keep)(float lat, float lon), int ring, bool wholeLand);
 /* The stored tile of a grid cell on a regional map, or -1 outside the box. */
 int  world_tile_of_cell(const World *w, GeoCell c);
 

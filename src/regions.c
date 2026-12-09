@@ -2,6 +2,7 @@
 #include "app.h"
 
 #include <stddef.h>
+#include "us_states.h"
 
 /* The Holy Roman Empire and its neighbours, c. 1300. Major places are the
  * great imperial, Hanseatic and episcopal cities; the rest appear as you zoom.
@@ -148,4 +149,102 @@ const MapRegion REGION_HANSE = {
     50.5f, 61.5f, -2.0f, 34.0f,     /* London to Novgorod and Ladoga, Cologne to Bergen */
     56.0f, 14.0f,
     HANSE_PLACES, (int)(sizeof(HANSE_PLACES) / sizeof(HANSE_PLACES[0])),
+};
+
+/* Japan: the home islands and Ezo, on their own (Ryukyu's islands lie too
+ * far out to join the map's sea). Old towns and
+ * ports known across the centuries; capitals moved (Nara, Kyoto, Kamakura,
+ * Edo), so several are marked major. */
+static const Place JAPAN_PLACES[] = {
+    { "Kyoto",       35.01f, 135.77f, PLACE_MAJOR },
+    { "Nara",        34.69f, 135.80f, PLACE_MAJOR },
+    { "Sakai",       34.57f, 135.48f, PLACE_MAJOR },
+    { "Kamakura",    35.32f, 139.55f, PLACE_MAJOR },
+    { "Edo",         35.69f, 139.75f, PLACE_MAJOR },
+    { "Hakata",      33.59f, 130.40f, PLACE_MAJOR },
+    { "Hyogo",       34.68f, 135.18f, PLACE_TOWN },
+    { "Tsuruga",     35.65f, 136.06f, PLACE_TOWN },
+    { "Obama",       35.50f, 135.75f, PLACE_TOWN },
+    { "Kanazawa",    36.56f, 136.66f, PLACE_TOWN },
+    { "Niigata",     37.92f, 139.04f, PLACE_TOWN },
+    { "Sakata",      38.91f, 139.84f, PLACE_TOWN },
+    { "Hiraizumi",   38.99f, 141.11f, PLACE_TOWN },
+    { "Sendai",      38.27f, 140.87f, PLACE_TOWN },
+    { "Tosaminato",  41.03f, 140.35f, PLACE_TOWN },
+    { "Hakodate",    41.77f, 140.73f, PLACE_TOWN },
+    { "Odawara",     35.25f, 139.15f, PLACE_TOWN },
+    { "Sunpu",       34.97f, 138.38f, PLACE_TOWN },
+    { "Nagoya",      35.18f, 136.91f, PLACE_TOWN },
+    { "Kuwana",      35.07f, 136.68f, PLACE_TOWN },
+    { "Ise",         34.49f, 136.71f, PLACE_TOWN },
+    { "Matsue",      35.47f, 133.05f, PLACE_TOWN },
+    { "Onomichi",    34.41f, 133.20f, PLACE_TOWN },
+    { "Hiroshima",   34.39f, 132.46f, PLACE_TOWN },
+    { "Shimonoseki", 33.96f, 130.94f, PLACE_TOWN },
+    { "Matsuyama",   33.84f, 132.77f, PLACE_TOWN },
+    { "Kochi",       33.56f, 133.53f, PLACE_TOWN },
+    { "Tokushima",   34.07f, 134.55f, PLACE_TOWN },
+    { "Nagasaki",    32.75f, 129.88f, PLACE_TOWN },
+    { "Hirado",      33.37f, 129.55f, PLACE_TOWN },
+    { "Kagoshima",   31.60f, 130.56f, PLACE_TOWN },
+    { "Funai",       33.24f, 131.61f, PLACE_TOWN },
+};
+
+/* Japanese land, as opposed to the neighbours' coasts that a box around
+ * Japan also catches: Korea and Jeju, China's islands, Taiwan, the Russian
+ * Far East and Sakhalin. */
+static bool japan_land(float lat, float lon)
+{
+    if (lat < 24.0f || lat > 45.6f || lon < 122.6f || lon > 145.9f) return false;
+    if (lat > 34.75f && lon < 130.5f) return false;     /* Korea */
+    if (lat > 32.8f && lon < 128.3f) return false;      /* Jeju and the Korean islands */
+    if (lat > 26.0f && lon < 126.0f) return false;      /* China's coast and islands */
+    if (lat > 41.5f && lon < 139.3f) return false;      /* the Russian coast */
+    return true;
+}
+
+const MapRegion REGION_JAPAN = {
+    "Japan",
+    "The islands of Japan alone, from Kyushu to Ezo, floating in the dark. The Inland Sea, Lake Biwa and the old ports from Hakata to Tosaminato.",
+    "Capitals and great ports", NULL,
+    30.0f, 45.6f, 128.5f, 146.0f,
+    35.0f, 136.0f,
+    JAPAN_PLACES, (int)(sizeof(JAPAN_PLACES) / sizeof(JAPAN_PLACES[0])),
+    japan_land, 5, 2.0f,
+};
+
+/* Texas on its own, cut out at its border (Natural Earth outline in
+ * us_states.h), with its 100 largest cities (US Census, texas_cities.h). */
+#include "texas_cities.h"
+
+static bool ring_contains(const ShapeRing *r, float lat, float lon)
+{
+    bool in = false;
+    for (int i = 0, j = r->count - 1; i < r->count; j = i++) {
+        float ai = r->ll[i * 2], oi = r->ll[i * 2 + 1], aj = r->ll[j * 2], oj = r->ll[j * 2 + 1];
+        if ((ai > lat) != (aj > lat) && lon < (oj - oi) * (lat - ai) / (aj - ai) + oi) in = !in;
+    }
+    return in;
+}
+
+static bool shape_contains(const ShapeRing *rings, int count, float lat, float lon)
+{
+    for (int i = 0; i < count; i++) if (ring_contains(&rings[i], lat, lon)) return true;
+    return false;
+}
+
+#define RINGS(a) a, (int)(sizeof(a) / sizeof(a[0]))
+static bool texas_land(float lat, float lon)
+{
+    return shape_contains(RINGS(STATE_TX), lat, lon);
+}
+
+const MapRegion REGION_TEXAS = {
+    "Texas",
+    "Texas on its own, cut at its border and floating in the dark: the Gulf coast, the Piney Woods, the Hill Country, the Llano Estacado and the Big Bend. Its 100 largest cities (2023 Census estimates).",
+    "The ten largest cities", NULL,
+    25.8f, 36.5f, -106.7f, -93.5f,
+    31.2f, -99.3f,
+    TEXAS_PLACES, (int)(sizeof(TEXAS_PLACES) / sizeof(TEXAS_PLACES[0])),
+    texas_land, 5, 2.0f, true,
 };

@@ -372,6 +372,16 @@ MapDef MAPS[] = {
       11, WORLD_IMPLICIT, &REGION_HRE },
     { "The Hanse, Anno 1400", "The trading game in the Baltic and North Sea, on ~14 km hexes. Lübeck, Hamburg, Danzig, Riga and the Kontore from London to Novgorod.",
       9, WORLD_IMPLICIT, &REGION_HANSE, &WORLD_HANSE_1400 },
+    { "Japan: level 9", "The islands of Japan on their own, floating in the dark: ~14 km hexes, and five hexes of sea around the coasts.",
+      9, WORLD_IMPLICIT, &REGION_JAPAN },
+    { "Japan: level 10", "The same islands on ~7 km hexes, from the 1-arcminute elevation data (tier 2) where it's installed.",
+      10, WORLD_IMPLICIT, &REGION_JAPAN },
+    { "Japan: level 11", "Japan on ~3.5 km hexes: valleys, basins and the Inland Sea's islands one by one.",
+      11, WORLD_IMPLICIT, &REGION_JAPAN },
+    { "Texas: level 9", "Texas on its own, floating in the dark, cut at its border: ~14 km hexes, the Gulf coast's sea and its 100 largest cities.",
+      9, WORLD_IMPLICIT, &REGION_TEXAS },
+    { "Texas: level 10", "Texas on ~7 km hexes, from the 1-arcminute elevation data, with its 100 largest cities.",
+      10, WORLD_IMPLICIT, &REGION_TEXAS },
 };
 
 static const float TEXT_SCALES[3] = { 1.0f, 1.18f, 1.3f };
@@ -478,7 +488,16 @@ void app_load_map(App *app, int index)
     }
     double t0 = GetTime();
     if (m->world) world_build_regional(&app->world, m->world, 1.0f, 1300u);
-    else if (m->detail == WORLD_IMPLICIT) world_build_implicit(&app->world, m->level, 1.0f, 1300u);
+    else if (m->detail == WORLD_IMPLICIT) {
+        world_build_implicit(&app->world, m->level, 1.0f, 1300u);
+        const MapRegion *r = m->region;
+        if (r && r->keep) {
+            /* A margin around the box, so the sea ring isn't cut at its edges. */
+            float pad = r->seaRing * world_tile_spacing(&app->world) / app->world.radius * RAD2DEG + 0.5f;
+            float box[4] = { r->lat0 - pad, r->lat1 + pad, r->lon0 - pad, r->lon1 + pad };
+            world_add_island_tiles(&app->world, box, r->keep, r->seaRing, !r->cutLand);
+        }
+    }
     else world_build_earth_ex(&app->world, m->level, 1.0f, 1300u, m->detail);
     app->world.name = m->name;
     double t1 = GetTime();
@@ -507,7 +526,9 @@ void app_explore(App *app)
     globe_set_region(&app->globe, &app->world, MAPS[app->mapLoaded].region);
     app_log(app, "%s: %lld tiles. Ready in %.1f s; detail streams in as you look around.", MAPS[app->mapLoaded].name,
             (long long)app->world.cellCount, app->buildSeconds + app->meshSeconds);
-    if (app->globe.region)
+    if (app->world.island)
+        app_log(app, "%d hexes of land and the sea around it; nothing else.", app->world.tileCount);
+    else if (app->globe.region)
         app_log(app, "The camera stays over the dashed box (%.0f-%.0f N, %.0f-%.0f E). Major cities are gold.",
                 app->globe.region->lat0, app->globe.region->lat1, app->globe.region->lon0, app->globe.region->lon1);
     app_log(app, "Scroll in close: tiles here are about %.1f km across.", world_tile_spacing(&app->world) * 6371.0f);
