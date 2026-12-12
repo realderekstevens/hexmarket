@@ -788,7 +788,7 @@ int main(void)
     app.journey.ship = -1;
     app.cargoShip = -1;
     app.noSave = getenv("HEXMARKET_SCREENSHOT") && !getenv("HEXMARKET_SAVE");
-    bool shotRun = getenv("HEXMARKET_SCREENSHOT") != NULL;
+    bool shotRun = getenv("HEXMARKET_SCREENSHOT") != NULL || getenv("HEXMARKET_RECORD") != NULL;
     app_to_title(&app);
     app.globe.distance = app.globe.targetDistance;
     app.globe.selectedTile = -1;
@@ -939,7 +939,31 @@ int main(void)
     /* HEXMARKET_MOUSE=x,y holds the mouse at a window position (screenshots of hover states). */
     Vector2 heldMouse = { -1, -1 };
     if (getenv("HEXMARKET_MOUSE")) sscanf(getenv("HEXMARKET_MOUSE"), "%f,%f", &heldMouse.x, &heldMouse.y);
+    /* HEXMARKET_RECORD=<dir> writes frames <dir>/f0000.png... at a fixed 30 fps
+     * timestep (HEXMARKET_RECORD_FRAMES=n, default 150, after 20 warm-up
+     * frames) and exits: for README GIFs, independent of real frame rate.
+     * HEXMARKET_SPIN=<rad/s> turns the globe in the game as it records. */
+    const char *recordDir = getenv("HEXMARKET_RECORD");
+    int recordFrames = getenv("HEXMARKET_RECORD_FRAMES") ? atoi(getenv("HEXMARKET_RECORD_FRAMES")) : 150;
+    float spin = getenv("HEXMARKET_SPIN") ? (float)atof(getenv("HEXMARKET_SPIN")) : 0.0f;
+    if (recordDir) { app.noSave = !getenv("HEXMARKET_SAVE"); MakeDirectory(recordDir); }
+    /* HEXMARKET_ZOOM_FROM=<zoom> eases the camera in from that zoom (in globe
+     * radii) to HEXMARKET_LOOK's over the recording. */
+    float zoomFrom = getenv("HEXMARKET_ZOOM_FROM") ? (float)atof(getenv("HEXMARKET_ZOOM_FROM")) * app.world.radius : 0.0f;
+    float zoomTo = app.globe.targetDistance;
     while (!WindowShouldClose() && !app.quit) {
+        if (recordDir && frame >= 20) {
+            Image img = LoadImageFromScreen();
+            ExportImage(img, TextFormat("%s/f%04d.png", recordDir, frame - 20));
+            UnloadImage(img);
+            if (frame - 20 + 1 >= recordFrames) break;
+        }
+        if (recordDir) frame++;
+        if (recordDir && zoomFrom > 0) {
+            float t = Clamp((frame - 20) / (float)recordFrames, 0.0f, 1.0f);
+            t = t * t * (3.0f - 2.0f * t);
+            app.globe.distance = app.globe.targetDistance = Lerp(zoomFrom, zoomTo, t);
+        }
         if (heldMouse.x >= 0) { SetMousePosition((int)heldMouse.x, (int)heldMouse.y); app.globe.cursorHeld = true; }
         int shotFrame = getenv("HEXMARKET_FRAMES") ? atoi(getenv("HEXMARKET_FRAMES")) : 30;
         if (shotPath && ++frame == shotFrame) {
@@ -948,7 +972,7 @@ int main(void)
             TakeScreenshot(shotPath);
             break;
         }
-        float dt = GetFrameTime();
+        float dt = recordDir ? 1.0f / 30.0f : GetFrameTime();
         if (IsKeyPressed(KEY_F11)) {
             app.settings.fullscreen = !app.settings.fullscreen;
             app_apply_settings(&app);
@@ -975,13 +999,14 @@ int main(void)
 
         bool pointerOnUi = ui_begin_frame(&app);
         if (app.screen == SCREEN_TITLE || app.screen == SCREEN_OPTIONS || app.screen == SCREEN_MAPS || app.screen == SCREEN_NEWGAME) {
-            app.globe.yaw += 0.07f * dt;          /* slow drift on the title screen */
+            app.globe.yaw += (0.07f + spin) * dt; /* slow drift on the title screen */
             float shift = app.screen == SCREEN_TITLE ? 0.22f * fminf(1.0f, GetScreenWidth() / (float)GetScreenHeight() / 1.5f) : 0.0f;
             app.globe.shiftX = Lerp(app.globe.shiftX, shift, 1.0f - expf(-5.0f * dt));
             globe_update(&app.globe, &app.world, true, dt);
         } else {
             app.globe.shiftX = Lerp(app.globe.shiftX, 0.0f, 1.0f - expf(-8.0f * dt));
             if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen) app_to_title(&app);
+            app.globe.yaw += spin * dt;
             globe_update(&app.globe, &app.world, pointerOnUi, dt);
             if (!app.viewOnly) {
                 if (app.globe.selectionChanged) on_selection(&app);
