@@ -64,7 +64,11 @@ The globe is a geodesic hex grid of the real Earth, built from public-domain
 elevation, rainfall and river data, with land cover reconstructed for c. 1300.
 Streamed maps go all the way down to 168 million hexes at about 60 fps.
 
-## Build and play
+## Download
+
+**Linux (x86_64):** grab the latest build from [Releases](https://github.com/realderekstevens/hexmarket/releases/latest), unpack it and run `./hexmarket`. It runs on Ubuntu 22.04+, Debian 12+, Fedora 36+, Arch and similar distros.
+
+## Build from source
 
 ```sh
 cmake -S . -B build              # fetches raylib 6.2 on first configure
