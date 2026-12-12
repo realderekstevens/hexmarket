@@ -3,3 +3,4 @@ build/
 *.a
 .cache/
 compile_commands.json
+dist/
