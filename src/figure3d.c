@@ -1002,13 +1002,22 @@ Texture2D figure3d_portrait(const World *w, int npcIndex, int pxW, int pxH, Expr
     lastTime = time;
     lastNpc = npcIndex;
     pose.face = cur;
-    /* Head and shoulders, close enough to read the face; a little more of
-     * the body in a tall slot, and more headroom for tall headwear. */
+    /* Head and shoulders at a fixed width of the scene, with the top of the
+     * frame just above the head: the slot's height changes with the
+     * dialogue below it, and that only shows more or less of the body
+     * instead of zooming. Only very tall or very wide slots are clamped,
+     * and the camera eases to a new framing rather than jumping. */
     float aspect = tw / (float)th;
-    float top = fmaxf(g_pFig.height, 1.82f) + 0.04f;
-    float bottom = aspect > 1.8f ? 1.22f : aspect > 1.2f ? 1.16f : 1.04f;
+    const float sceneWidth = 1.0f;   /* metres across the frame, at the trader */
+    float wantSpan = Clamp(sceneWidth / aspect, 0.56f, 0.95f);
+    static float span = -1;
+    static float spanTime = -1e9f;
+    if (span < 0 || time - spanTime > 0.5f || time < spanTime) span = wantSpan;
+    else span = Lerp(span, wantSpan, 1.0f - expf(-10.0f * (time - spanTime)));
+    spanTime = time;
+    float top = fmaxf(g_pFig.height, 1.82f) + 0.04f, bottom = top - span;
     Camera3D cam = { .up = { 0, 1, 0 }, .fovy = 28, .projection = CAMERA_PERSPECTIVE };
-    float span = top - bottom, dist = span * 0.5f / tanf(cam.fovy * 0.5f * DEG2RAD);
+    float dist = span * 0.5f / tanf(cam.fovy * 0.5f * DEG2RAD);
     cam.target = (Vector3){ 0, (top + bottom) * 0.5f, 0 };
     cam.position = (Vector3){ 0, cam.target.y + 0.12f, dist };
 
