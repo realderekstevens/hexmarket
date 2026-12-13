@@ -17,6 +17,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "raylib.h"
+#include "looks.h"
 
 struct World;
 
@@ -50,6 +51,14 @@ void figure3d_free(Figure3D *f);
 void figure3d_draw(const Figure3D *f, Matrix world, FigurePose pose);
 /* Direction the sunlight comes from, in world space (normalised here). */
 void figure3d_set_sun(Vector3 toSun);
+
+/* The trader waist-up in a three-quarter view, for the market's portrait
+ * slot: rendered each call into a texture of pxW x pxH (drawn at twice that
+ * and filtered down, since render textures get no MSAA), on a clear
+ * background. The texture is upside down, as render textures are: draw it
+ * with a negative source height. `e` sets the head's pose; `react` is the
+ * seconds since the last reaction (a nod or a head shake plays), or < 0. */
+Texture2D figure3d_portrait(const struct World *w, int npcIndex, int pxW, int pxH, Expression e, float react, float time);
 
 /* HEXMARKET_FIGURE=<first npc>: a turntable of traders for tuning the look.
  * Left/Right pages through the traders, Escape quits. With shotPath set it

@@ -1318,9 +1318,9 @@ static void maps_layout(App *app)
 static void options_layout(App *app)
 {
     Settings *st = &app->settings;
-    static bool doBack, textSel[3], showFps, fullscreen, intro;
+    static bool doBack, textSel[3], showFps, fullscreen, intro, traders3d;
     static bool synced;
-    if (!synced) { showFps = st->showFps; fullscreen = st->fullscreen; intro = st->intro; synced = true; }
+    if (!synced) { showFps = st->showFps; fullscreen = st->fullscreen; intro = st->intro; traders3d = st->traders3d; synced = true; }
     if (doBack) { doBack = false; synced = false; app_close_options(app); return; }
     /* Radio behaviour for the text size toggles. */
     for (int i = 0; i < 3; i++) if (textSel[i] && i != st->textSize) { st->textSize = i; ui_textScale = (float[]){ 1.0f, 1.18f, 1.3f }[i]; }
@@ -1328,6 +1328,7 @@ static void options_layout(App *app)
     st->showFps = showFps;
     st->fullscreen = fullscreen;
     st->intro = intro;
+    st->traders3d = traders3d;
 
     float sw = GetScreenWidth() / app->uiScale;
     CLAY({ .id = CLAY_ID("OptionsRoot"),
@@ -1378,6 +1379,7 @@ static void options_layout(App *app)
             ui_control("OptFps", 0, CTRL_CHECKBOX, "Show frames per second in the top bar", &showFps, 0, 34, false);
             ui_control("OptFull", 0, CTRL_CHECKBOX, "Borderless fullscreen (F11)", &fullscreen, 0, 34, false);
             ui_control("OptIntro", 0, CTRL_CHECKBOX, "Play the raylib / Clay / raygui intro at startup", &intro, 0, 34, false);
+            ui_control("Opt3d", 0, CTRL_CHECKBOX, "3D traders in the market (off: pixel portraits)", &traders3d, 0, 34, false);
 
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(8) } } }) {}
             ui_control("OptBack", 0, CTRL_BUTTON, "Save and go back", &doBack, 0, 52, false);

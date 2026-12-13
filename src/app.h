@@ -67,6 +67,7 @@ typedef struct Settings {
     bool showFps;
     bool fullscreen;
     bool intro;             /* play the raylib / Clay / raygui intro at startup */
+    bool traders3d;         /* 3D traders in the market, else the pixel portraits */
 } Settings;
 
 /* Maps on the title screen. The first is the trading game; the others are

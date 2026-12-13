@@ -389,7 +389,7 @@ static const float TEXT_SCALES[3] = { 1.0f, 1.18f, 1.3f };
 
 static void settings_load(Settings *s)
 {
-    *s = (Settings){ .earthLevel = 5, .textSize = 1, .showFps = false, .fullscreen = false, .intro = true };
+    *s = (Settings){ .earthLevel = 5, .textSize = 1, .showFps = false, .fullscreen = false, .intro = true, .traders3d = true };
     FILE *f = fopen(settings_path(), "r");
     if (!f) return;
     char line[128];
@@ -400,6 +400,7 @@ static void settings_load(Settings *s)
         else if (sscanf(line, "show_fps=%d", &v) == 1) s->showFps = v != 0;
         else if (sscanf(line, "fullscreen=%d", &v) == 1) s->fullscreen = v != 0;
         else if (sscanf(line, "intro=%d", &v) == 1) s->intro = v != 0;
+        else if (sscanf(line, "traders_3d=%d", &v) == 1) s->traders3d = v != 0;
     }
     fclose(f);
 }
@@ -409,8 +410,8 @@ static void settings_save(const Settings *s)
     save_make_dirs(settings_path());
     FILE *f = fopen(settings_path(), "w");
     if (!f) return;
-    fprintf(f, "earth_level=%d\ntext_size=%d\nshow_fps=%d\nfullscreen=%d\nintro=%d\n", s->earthLevel, s->textSize, s->showFps,
-            s->fullscreen, s->intro);
+    fprintf(f, "earth_level=%d\ntext_size=%d\nshow_fps=%d\nfullscreen=%d\nintro=%d\ntraders_3d=%d\n", s->earthLevel, s->textSize, s->showFps,
+            s->fullscreen, s->intro, s->traders3d);
     fclose(f);
 }
 
@@ -778,6 +779,7 @@ int main(void)
     TraceLog(LOG_INFO, "EARTH: tier 1 %s, HD tiles %s (%s)", earth_has_tier1() ? "loaded" : "missing (built-in 0.5 deg)",
              earth_has_hd() ? "found" : "not installed", earth_hd_dir());
     settings_load(&app.settings);
+    if (getenv("HEXMARKET_PIXEL")) app.settings.traders3d = false;   /* testing: the pixel portraits */
     if (getenv("HEXMARKET_LEVEL")) app.settings.earthLevel = atoi(getenv("HEXMARKET_LEVEL"));   /* testing */
     update_map_blurbs(&app);
     app_load_map(&app, 0);

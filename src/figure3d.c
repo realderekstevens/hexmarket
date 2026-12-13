@@ -50,6 +50,12 @@ static bool g_ready;
 typedef struct TraderArt { bool tried; bool ok; Model model; ModelAnimation *anims; int animCount; float scale, lift; } TraderArt;
 static TraderArt g_art[PROF_COUNT];
 
+/* The market portrait: one figure and its render target. */
+static Figure3D g_pFig;
+static int g_pNpc = -1;
+static const World *g_pWorld;
+static RenderTexture2D g_pRt;
+
 void figure3d_set_sun(Vector3 toSun)
 {
     if (!g_ready) return;
@@ -77,6 +83,10 @@ void figure3d_shutdown(void)
             UnloadModel(g_art[i].model);
         }
     memset(g_art, 0, sizeof g_art);
+    if (g_pNpc >= 0) figure3d_free(&g_pFig);
+    if (g_pRt.id) UnloadRenderTexture(g_pRt);
+    g_pRt = (RenderTexture2D){ 0 };
+    g_pNpc = -1;
     MemFree(g_material.maps);
     UnloadShader(g_shader);
     g_ready = false;
@@ -256,6 +266,7 @@ static void build_head(Builder *b, const PortraitParts *p, const PortraitColors 
     tri(b, nose[0], nose[1], nose[3], nin, c->skin);
     tri(b, nose[0], nose[2], nose[3], nin, c->skin);
     for (int e = -1; e <= 1; e += 2) box(b, (Vector3){ e * 0.045f, HEAD_Y + 0.02f, rz * 0.93f }, (Vector3){ 0.028f, 0.02f, 0.02f }, dark);
+    box(b, (Vector3){ 0, HEAD_Y - 0.072f, rz * 0.86f }, (Vector3){ 0.05f, 0.012f, 0.02f }, ColorBrightness(c->skin, -0.45f));   /* mouth */
 
     int hw = p->headwear;
     bool covers = hw == HW_HOOD || hw == HW_TURBAN || hw == HW_HELM || hw == HW_COIF;
@@ -534,6 +545,65 @@ void figure3d_draw(const Figure3D *f, Matrix world, FigurePose pose)
         Matrix m = i == FIG_BODY ? body : about(f->pivot[i], rot, i == FIG_LEG_L || i == FIG_LEG_R ? world : body);
         DrawMesh(f->part[i], g_material, m);
     }
+}
+
+/* ------------------------------------------------------------ portrait */
+
+
+/* Head pose for an expression: turn (yaw) and nod; + nod looks down. */
+static void expression_pose(Expression e, float react, FigurePose *p)
+{
+    switch (e) {
+    case EXPR_PLEASED: case EXPR_SMILING: p->nod = 0.04f; break;
+    case EXPR_STERN:       p->nod = -0.1f; break;     /* chin up */
+    case EXPR_ANGRY:       p->nod = -0.06f; p->headYaw = 0.25f; break;
+    case EXPR_DOUBTFUL:    p->headYaw = -0.22f; p->nod = 0.05f; break;
+    case EXPR_THINKING:    p->headYaw = 0.3f; p->nod = 0.16f; break;
+    case EXPR_TURNED_AWAY: p->headYaw = 0.95f; break;
+    default: break;
+    }
+    const float len = 0.8f;
+    if (react < 0 || react > len) return;
+    float fade = 1.0f - react / len;
+    bool yes = e == EXPR_PLEASED || e == EXPR_SMILING || e == EXPR_NEUTRAL;
+    if (yes) p->nod += sinf(react * PI * 5.0f) * 0.22f * fade;          /* a nod */
+    else p->headYaw += sinf(react * PI * 6.0f) * 0.3f * fade;          /* a shake */
+}
+
+Texture2D figure3d_portrait(const World *w, int npcIndex, int pxW, int pxH, Expression e, float react, float time)
+{
+    figure3d_init();
+    int tw = Clamp(pxW, 16, 1024) * 2, th = Clamp(pxH, 16, 1024) * 2;
+    if (g_pRt.id == 0 || g_pRt.texture.width != tw || g_pRt.texture.height != th) {
+        if (g_pRt.id) UnloadRenderTexture(g_pRt);
+        g_pRt = LoadRenderTexture(tw, th);
+        SetTextureFilter(g_pRt.texture, TEXTURE_FILTER_BILINEAR);
+    }
+    if (npcIndex != g_pNpc || w != g_pWorld) {   /* a new trader (or a new world under the same index) */
+        if (g_pNpc >= 0) figure3d_free(&g_pFig);
+        g_pFig = figure3d_build(w, npcIndex);
+        g_pNpc = npcIndex;
+        g_pWorld = w;
+    }
+    FigurePose pose = { .time = time };
+    expression_pose(e, react, &pose);
+    /* Waist up; more headroom for tall headwear, a little lower in wide slots. */
+    float aspect = tw / (float)th;
+    float top = fmaxf(g_pFig.height, 1.85f) + 0.06f, bottom = aspect > 1.2f ? 0.95f : 0.75f;
+    Camera3D cam = { .up = { 0, 1, 0 }, .fovy = 28, .projection = CAMERA_PERSPECTIVE };
+    float span = top - bottom, dist = span * 0.5f / tanf(cam.fovy * 0.5f * DEG2RAD);
+    cam.target = (Vector3){ 0, (top + bottom) * 0.5f, 0 };
+    cam.position = (Vector3){ 0, cam.target.y + 0.12f, dist };
+
+    BeginTextureMode(g_pRt);
+    ClearBackground(BLANK);
+    BeginMode3D(cam);
+    figure3d_set_sun((Vector3){ 0.35f, 0.65f, 0.9f });   /* a key light from in front, above the player's shoulder */
+    figure3d_draw(&g_pFig, MatrixRotateY(-0.38f), pose);   /* three-quarter view, facing the player's goods */
+    figure3d_set_sun((Vector3){ 0.45f, 0.8f, 0.55f });
+    EndMode3D();
+    EndTextureMode();
+    return g_pRt.texture;
 }
 
 /* ------------------------------------------------------------ viewer */

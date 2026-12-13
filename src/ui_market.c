@@ -11,6 +11,7 @@
 #include "dialogue.h"
 #include "looks.h"
 #include "portrait.h"
+#include "figure3d.h"
 #include "vessel.h"
 
 #include "raymath.h"
@@ -610,10 +611,25 @@ static void portrait(App *app, Npc *n)
     double since = GetTime() - g_react.at;
     bool reacting = g_react.npc == npcIndex && since < REACT_SECONDS;
     Expression e = reacting ? g_react.e : expression_for_mood(n->mood);
-    const UiImage *img = portrait_frame(&app->world, npcIndex, e, reacting ? (float)since : -1.0f);
     /* The picture keeps its shape and fills the slot (last frame's size). */
     Clay_ElementData slot = Clay_GetElementData(CLAY_ID("Portrait"));
     float h = slot.found ? slot.boundingBox.height : 300, w = slot.found ? slot.boundingBox.width : 280;
+    if (app->settings.traders3d) {   /* the 3D trader, rendered to fit the slot exactly */
+        static UiImage img3d;
+        int pw = (int)(w * app->uiScale), ph = (int)(h * app->uiScale);
+        img3d.tex = figure3d_portrait(&app->world, npcIndex, pw, ph, e, reacting ? (float)since : -1.0f, (float)GetTime());
+        img3d.src = (Rectangle){ 0, 0, (float)img3d.tex.width, -(float)img3d.tex.height };   /* render textures are upside down */
+        CLAY({ .id = CLAY_ID("Portrait"),
+               .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(240) } },
+               .backgroundColor = cca(realm->color, 45), .cornerRadius = CLAY_CORNER_RADIUS(12),
+               .border = { .color = cca(realm->color, 120), .width = CLAY_BORDER_OUTSIDE(1) },
+               .clip = { .horizontal = true, .vertical = true } }) {
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(pw / app->uiScale), CLAY_SIZING_FIXED(ph / app->uiScale) } },
+                   .image = { .imageData = &img3d } }) {}
+        }
+        return;
+    }
+    const UiImage *img = portrait_frame(&app->world, npcIndex, e, reacting ? (float)since : -1.0f);
     /* Whole-number scaling keeps the pixel art's pixels square. */
     float px = fminf(h / PORTRAIT_H, w / PORTRAIT_W) * app->uiScale;   /* screen pixels per art pixel */
     float whole = floorf(px * 1.1f);   /* up to 10% over: the slot clips the edge */
