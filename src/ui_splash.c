@@ -3,6 +3,8 @@
  * Hexmarket wordmark. Click, Space or Enter skips a scene; Esc skips them all. */
 #include "ui.h"
 #include "ui_internal.h"
+#include "figure3d.h"
+#include "world.h"
 
 #include "raygui.h"
 #include "raymath.h"
@@ -10,7 +12,7 @@
 #include <math.h>
 
 #define SCENE_SECONDS 2.6f
-#define LAST_SECONDS  1.9f
+#define LAST_SECONDS  3.4f
 #define SCENES        4
 
 static float ease_out(float t) { t = Clamp(t, 0, 1); return 1 - (1 - t) * (1 - t) * (1 - t); }
@@ -158,30 +160,37 @@ static void scene_raygui(float t, float s)
     caption(s, a * Clamp((t - 0.3f) / 0.4f, 0, 1), "CONTROLS BY", "raygui: immediate-mode widgets for raylib", y + h + 40 * s);
 }
 
-/* --- Hexmarket wordmark. */
-static void scene_title(float t, float s)
+/* --- Hexmarket wordmark, over your trader on the road (3D). */
+static void scene_title(App *app, float t, float s)
 {
     float a = scene_alpha(t, LAST_SECONDS);
+    const World *w = &app->world;
+    if (app->settings.traders3d) {
+        figure3d_intro(w, t, a);
+        /* Shade the sky so the wordmark reads. */
+        int sw = GetScreenWidth(), sh = GetScreenHeight();
+        DrawRectangleGradientV(0, 0, sw, (int)(sh * 0.55f), Fade(THEME_SPACE, 0.92f), Fade(THEME_SPACE, 0.0f));
+    }
     float rise = (1 - ease_out(t / 0.8f)) * 24 * s;
-    float cy = GetScreenHeight() / 2.0f;
+    float cy = app->settings.traders3d ? GetScreenHeight() * 0.24f : GetScreenHeight() / 2.0f;
     float bar = 80 * s * ease_out((t - 0.1f) / 0.6f);
+    int year = w->def && w->def->startYear ? w->def->startYear : 1300;
     DrawRectangleRounded((Rectangle){ (GetScreenWidth() - bar) / 2, cy - 78 * s, bar, 6 * s }, 1, 6, Fade(NORD8, a));
     text_centered(FONT_BOLD, "HEXMARKET", cy - 50 * s + rise, 84 * s, 14 * s, Fade(NORD6, a));
-    text_centered(FONT_REGULAR, "A merchant's road, Anno 1300", cy + 52 * s + rise, 22 * s, 1 * s, Fade(NORD4, a * 0.85f));
+    text_centered(FONT_REGULAR, TextFormat("A merchant's road, Anno %d", year), cy + 52 * s + rise, 22 * s, 1 * s, Fade(NORD4, a * 0.85f));
 }
 
 bool ui_splash(App *app, float t)
 {
     float s = app->uiScale;
-    int scene = (int)(t / SCENE_SECONDS);
-    if (scene >= SCENES) return true;
+    int scene = (int)fminf(t / SCENE_SECONDS, SCENES - 1);   /* the last runs its own length */
     float lt = t - scene * SCENE_SECONDS;
     if (scene == SCENES - 1 && lt >= LAST_SECONDS) return true;
     switch (scene) {
     case 0: scene_raylib(lt, s); break;
     case 1: scene_clay(lt, s); break;
     case 2: scene_raygui(lt, s); break;
-    default: scene_title(lt, s); break;
+    default: scene_title(app, lt, s); break;
     }
     /* Progress pips and a hint. */
     for (int i = 0; i < SCENES; i++) {
@@ -195,5 +204,6 @@ bool ui_splash(App *app, float t)
 float ui_splash_skip(float t)
 {
     int scene = (int)(t / SCENE_SECONDS);
+    if (scene >= SCENES - 1) return 1e9f;   /* the last: done */
     return (scene + 1) * SCENE_SECONDS;
 }

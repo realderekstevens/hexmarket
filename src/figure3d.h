@@ -89,6 +89,10 @@ void figure3d_set_alpha(float a);
 Mesh figure3d_backdrop(Color realm, Color linen);
 void figure3d_draw_mesh(Mesh m, Matrix world);
 
+/* The intro's last shot, drawn over the whole window: your trader and
+ * a packhorse walking a road across hexes, t seconds in, faded by alpha. */
+void figure3d_intro(const struct World *w, float t, float alpha);
+
 /* Pack animals: walking legs, saddle cloth and bags. Metres, feet at the
  * origin, facing +Z, about 2 m long. */
 typedef enum AnimalKind { ANIMAL_HORSE, ANIMAL_CAMEL } AnimalKind;

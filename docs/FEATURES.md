@@ -24,7 +24,7 @@ Everything the game does today, in the order it was built. The [README](../READM
 - **Provisions:** you eat 1 d a day, a packhorse 2 d and a camel 1 d. Journeys show
   their cost up front, and you pay as the days pass.
 - **Intro:** a short raylib / Clay / raygui splash at startup, each scene drawn
-  with the library it names (`src/ui_splash.c`). Click to skip a scene, Esc to
+  with the library it names (`src/ui_splash.c`), then the wordmark over your 3D trader and packhorse walking a road across hexes (with 3D traders on). Click to skip a scene, Esc to
   skip them all; turn it off in Options. `HEXMARKET_SPLASH=<seconds>` renders
   one frame of it.
 - **Title screen and saves:** a menu you can drive with the mouse or Up/Down

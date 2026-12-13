@@ -1155,6 +1155,88 @@ Mesh figure3d_backdrop(Color realm, Color linen) { figure3d_init(); return build
 
 void figure3d_draw_mesh(Mesh m, Matrix world) { if (g_ready) DrawMesh(m, g_material, world); }
 
+/* ------------------------------------------------------------ intro shot */
+
+#define HEX_R 0.9f   /* metres, centre to corner, pointy-top: rows run along x */
+
+/* A strip of countryside on hexes: a road along row 0, grass and fields
+ * either side, woods behind, and water at the back. */
+static Mesh build_hex_field(uint32_t seed)
+{
+    static Builder b;
+    b.tris = 0; b.m = MatrixIdentity(); b.cut = CUT_NONE; b.inward = false;
+    static const Color GRASS[] = { { 126, 150, 96, 255 }, { 112, 140, 86, 255 }, { 138, 156, 98, 255 } };
+    Color road = { 178, 152, 112, 255 }, field = { 192, 170, 108, 255 }, wood = { 84, 112, 72, 255 };
+    Color water = { 86, 122, 160, 255 }, trunk = { 92, 70, 52, 255 }, leaves = { 66, 98, 62, 255 };
+    float w = sqrtf(3.0f) * HEX_R;
+    for (int row = -7; row <= 6; row++)
+        for (int q = -12; q <= 12; q++) {
+            uint32_t h = hsh(seed + (uint32_t)(row * 131 + q * 7919), 5);
+            float x = w * (q + (row & 1) * 0.5f), z = 1.5f * HEX_R * row;
+            Color c = GRASS[h % 3];
+            float top = 0.12f + (h >> 4) % 5 * 0.012f;
+            bool trees = false;
+            if (row == 0) { c = road; top = 0.1f; }
+            else if (row <= -6) { c = water; top = 0.02f; }
+            else if (row <= -4) { c = wood; trees = true; }
+            else if ((h >> 8) % 5 == 0) c = field;
+            else if (row < 0 && (h >> 12) % 4 == 0) trees = true;
+            prism(&b, (Vector3){ x, -0.3f, z }, 0.3f + top, HEX_R * 0.97f, HEX_R * 0.97f, HEX_R * 0.97f, HEX_R * 0.97f, 6, PI / 6, c);
+            if (trees)
+                for (int k = 0; k < 1 + (int)((h >> 16) % 3); k++) {
+                    float tx = x + ((int)((h >> (18 + 2 * k)) % 5) - 2) * 0.18f, tz = z + ((int)((h >> (24 + k)) % 3) - 1) * 0.25f;
+                    float ht = 1.1f + (h >> (20 + k)) % 4 * 0.25f;
+                    prism(&b, (Vector3){ tx, top, tz }, 0.3f, 0.06f, 0.06f, 0.05f, 0.05f, 5, 0, trunk);
+                    prism(&b, (Vector3){ tx, top + 0.25f, tz }, ht, 0.38f, 0.38f, 0.0f, 0.0f, 7, 0, leaves);
+                }
+        }
+    int tris;
+    return finish(&b, &tris);
+}
+
+void figure3d_intro(const World *w, float t, float alpha)
+{
+    figure3d_init();
+    static Mesh field;
+    static Figure3D you;
+    static Animal3D horse;
+    static uint32_t builtFor;
+    static bool built;
+    uint32_t seed = w ? w->seed : 1;
+    if (!built || builtFor != seed) {
+        if (built) { UnloadMesh(field); figure3d_free(&you); figure3d_free_animal(&horse); }
+        Npc n = { .profession = PROF_MERCHANT, .seed = seed ^ 0x5EEDCAFEu, .look = (uint8_t)(w && w->npcCount ? w->npcs[0].look : 0), .moodDay = -1 };
+        you = figure3d_build_npc(&n);
+        horse = figure3d_build_animal(ANIMAL_HORSE, seed);
+        field = build_hex_field(seed);
+        builtFor = seed;
+        built = true;
+    }
+    /* Walking along the road, left to right; the camera keeps pace a little behind. */
+    float x = -2.6f + t * 1.15f;
+    float aspect = GetScreenWidth() / (float)GetScreenHeight();
+    Camera3D cam = { .up = { 0, 1, 0 }, .fovy = 34, .projection = CAMERA_PERSPECTIVE };
+    /* About 6.5 m across at the pair, whatever the window's shape; centred
+     * between trader and horse, a step ahead of them. */
+    float back = fmaxf(3.25f / (tanf(cam.fovy * 0.5f * DEG2RAD) * aspect), 6.0f);
+    float mid = x - 0.6f;
+    cam.position = (Vector3){ mid - 0.5f, 2.5f, back };
+    cam.target = (Vector3){ mid + 0.3f, 1.1f, -0.5f };
+    double nearWas = rlGetCullDistanceNear(), farWas = rlGetCullDistanceFar();
+    rlSetClipPlanes(0.05, 80.0);
+    BeginMode3D(cam);
+    figure3d_set_sun((Vector3){ -0.45f, 0.75f, 0.55f });   /* low evening light from the left */
+    figure3d_set_alpha(alpha);
+    DrawMesh(field, g_material, MatrixIdentity());
+    Matrix along = MatrixRotateY(PI / 2);   /* figures face +Z; turn them to +X */
+    figure3d_draw(&you, MatrixMultiply(along, MatrixTranslate(x, 0.1f, 0.15f)), (FigurePose){ .time = t, .walk = 1, .face = figure3d_face(EXPR_PLEASED) });
+    figure3d_draw_animal(&horse, MatrixMultiply(along, MatrixTranslate(x - 1.55f, 0.1f, -0.15f)), t, 1);
+    figure3d_set_alpha(1);
+    figure3d_set_sun((Vector3){ 0.45f, 0.8f, 0.55f });
+    EndMode3D();
+    rlSetClipPlanes(nearWas, farWas);
+}
+
 /* ------------------------------------------------------------ thumbnails */
 
 #define THUMB_CACHE 24
