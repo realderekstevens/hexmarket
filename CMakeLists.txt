@@ -69,6 +69,7 @@ add_executable(hexmarket
   src/ui_market.c
   src/icons.c
   src/portrait.c
+  src/figure3d.c
   src/ui_splash.c
   src/regions.c
   src/vendor_impl.c)

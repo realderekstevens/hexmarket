@@ -22,6 +22,14 @@ struct World;
 void portrait_init(void);       /* after the window exists */
 void portrait_shutdown(void);
 
+/* The colours a trader's portrait is painted in, for anything else that
+ * draws them (the 3D figures in figure3d.c). */
+typedef struct PortraitColors {
+    Color skin, hair, cloth, hat, realm;
+    Color gold, linen, steel;
+} PortraitColors;
+PortraitColors portrait_colors(const Npc *n);
+
 /* The big portrait: backdrop, figure and face with `e`. react is the time in
  * seconds since the last reaction (a hop or a head shake plays in the first
  * third of a second), or a negative number for none. Valid until the next

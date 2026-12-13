@@ -1,4 +1,5 @@
 /* main.c - Hexmarket entry point: window, main loop, frame order. */
+#include "figure3d.h"
 #include "mint.h"
 #include "works.h"
 #include "coins.h"
@@ -834,6 +835,14 @@ int main(void)
     if (app.screen == SCREEN_TITLE && ((app.settings.intro && !shotRun) || getenv("HEXMARKET_SPLASH"))) {
         app.screen = SCREEN_SPLASH;
         app.splashTime = getenv("HEXMARKET_SPLASH") ? (float)atof(getenv("HEXMARKET_SPLASH")) : 0.0f;
+    }
+    /* HEXMARKET_FIGURE=<npc index>: a turntable of 3D traders from the world
+     * HEXMARKET_WORLD picks (default Earth), then quit. */
+    if (getenv("HEXMARKET_FIGURE")) {
+        ensure_world(&app);
+        int frames = getenv("HEXMARKET_FRAMES") ? atoi(getenv("HEXMARKET_FRAMES")) : 30;
+        figure3d_viewer(&app.world, atoi(getenv("HEXMARKET_FIGURE")), app.fontBold, getenv("HEXMARKET_SCREENSHOT"), frames);
+        app.quit = true;
     }
     if (getenv("HEXMARKET_OPTIONS")) app_open_options(&app);
     if (getenv("HEXMARKET_MAPS")) app.screen = SCREEN_MAPS;

@@ -344,15 +344,39 @@ static void clothing_details(Layer *B, int prof, Color cloth)
     }
 }
 
+static const Color CAPS[] = { { 160, 52, 62, 255 }, { 62, 92, 146, 255 }, { 72, 116, 72, 255 }, { 70, 64, 74, 255 } };
+static const Color HOODS[] = { { 120, 98, 72, 255 }, { 96, 108, 82, 255 }, { 132, 64, 54, 255 }, { 74, 86, 120, 255 } };
+static const Color TURBANS[] = { { 238, 234, 224, 255 }, { 74, 96, 160, 255 }, { 226, 176, 84, 255 }, { 96, 146, 104, 255 } };
+static const Color FELTS[] = { { 160, 52, 52, 255 }, { 62, 84, 136, 255 }, { 74, 116, 84, 255 } };
+
+PortraitColors portrait_colors(const Npc *n)
+{
+    PortraitParts p = portrait_parts(n);
+    uint32_t s = n->seed;
+    PortraitColors c = {
+        .skin = SKIN[p.skin % LOOK_SKINS],
+        .hair = HAIR[p.hairColor % 6],
+        .cloth = shade(CLOTH[p.clothing % PROF_COUNT], ((int)(hsh(s, 20) % 5) - 2) * 0.05f),
+        .realm = REALM_TINT[p.backdrop % R_COUNT],
+        .gold = C_GOLD, .linen = C_LINEN, .steel = C_STEEL,
+    };
+    switch (p.headwear) {
+    case HW_COIF:    c.hat = C_LINEN; break;
+    case HW_HOOD:    c.hat = p.clothing == PROF_PRIEST ? (Color){ 62, 56, 58, 255 } : pick(HOODS, 4, s, 21); break;
+    case HW_CAP:     c.hat = pick(CAPS, 4, s, 22); break;
+    case HW_TURBAN:  c.hat = pick(TURBANS, 4, s, 23); break;
+    case HW_FUR_HAT: c.hat = pick(FELTS, 3, s, 25); break;
+    case HW_HELM:    c.hat = C_STEEL; break;
+    default:         c.hat = c.hair; break;
+    }
+    return c;
+}
+
 static void build_figure(Figure *f, const Npc *n)
 {
     static const struct { float rx, ry; bool squareJaw; } HEADS[LOOK_HEADS] = {
         { 13, 16, false }, { 14, 16, true }, { 12.5f, 17, false }, { 14.5f, 16, true }, { 13, 17.5f, false }, { 13.5f, 15, false },
     };
-    static const Color CAPS[] = { { 160, 52, 62, 255 }, { 62, 92, 146, 255 }, { 72, 116, 72, 255 }, { 70, 64, 74, 255 } };
-    static const Color HOODS[] = { { 120, 98, 72, 255 }, { 96, 108, 82, 255 }, { 132, 64, 54, 255 }, { 74, 86, 120, 255 } };
-    static const Color TURBANS[] = { { 238, 234, 224, 255 }, { 74, 96, 160, 255 }, { 226, 176, 84, 255 }, { 96, 146, 104, 255 } };
-    static const Color FELTS[] = { { 160, 52, 52, 255 }, { 62, 84, 136, 255 }, { 74, 116, 84, 255 } };
 
     PortraitParts p = portrait_parts(n);
     uint32_t s = n->seed;

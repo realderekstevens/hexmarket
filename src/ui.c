@@ -1,4 +1,5 @@
 /* ui.c - Nord-themed HUD: Clay layout + renderer, raygui controls. */
+#include "figure3d.h"
 #include "mint.h"
 #include "works.h"
 #include "coins.h"
@@ -808,12 +809,14 @@ void ui_init(App *app)
     Clay_SetMeasureTextFunction(measure_text, NULL);
     icons_init();
     portrait_init();
+    figure3d_init();
 }
 
 void ui_shutdown(void)
 {
     icons_shutdown();
     portrait_shutdown();
+    figure3d_shutdown();
     for (int i = 0; i < FONT_COUNT; i++) UnloadFont(ui_fonts[i]);
     free(g_clayMemory);
 }
