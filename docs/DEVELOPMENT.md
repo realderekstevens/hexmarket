@@ -10,8 +10,8 @@
 view, saves a screenshot and exits. Use tile `-2` to select the tile under
 lat,lon. Add `HEXMARKET_MARKET=1` to open the local market (and
 `HEXMARKET_HAGGLE=1` to offer 85% of the price in coins; `HEXMARKET_MOUSE=x,y` holds the mouse there for hover states; `HEXMARKET_BALANCE=1` or `short` puts coins in the sample deal; `HEXMARKET_DRAG=spot,good` holds a tile as if dragged; `HEXMARKET_TALK=0..3` asks who/needs/advice/goodbye, with `HEXMARKET_REP=n` for reputation; `HEXMARKET_TRADER=i` picks a trader, `HEXMARKET_REACT=0..7` holds an expression), `HEXMARKET_TRAVEL=1` to set out for the
-selected tile, `HEXMARKET_START=<city>` to begin elsewhere, `HEXMARKET_WORLD=6` to play the
-Hanse instead of Earth, `HEXMARKET_BUY=cb` to buy a cog and a barge there, `HEXMARKET_SAIL=<ship>` to sail
+selected tile, `HEXMARKET_START=<city>` to begin elsewhere, `HEXMARKET_WORLD=0` to play
+Earth instead of the Hanse (the default; screenshot runs always start there unless this is set), `HEXMARKET_BUY=cb` to buy a cog and a barge there, `HEXMARKET_SAIL=<ship>` to sail
 it to the selected town, `HEXMARKET_LOAD=<good>:<n>` to fill ship 0's hold,
 `HEXMARKET_CARGO=<ship>` to open the Cargo window (after any voyage),
 `HEXMARKET_FIGURE=<npc>` to show a turntable of six 3D traders from that index (Left/Right pages, drag turns; `HEXMARKET_FIGURE_ORBIT=<rad>` fixes the angle, 0 = front), `HEXMARKET_PORTRAIT=<w>x<h>` with `HEXMARKET_FIGURE=<npc>` and `HEXMARKET_SCREENSHOT` saves that trader's market portrait at a slot of that size, `HEXMARKET_PIXEL=1` for the pixel portraits in the market instead of the 3D trader,

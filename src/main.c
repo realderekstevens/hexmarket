@@ -387,9 +387,18 @@ MapDef MAPS[] = {
 
 static const float TEXT_SCALES[3] = { 1.0f, 1.18f, 1.3f };
 
+/* The world a first start opens on: the Hanse (the first regional world),
+ * else Earth. */
+static int default_world_map(void)
+{
+    for (int i = 0; i < MAP_COUNT; i++) if (MAPS[i].world) return i;
+    return 0;
+}
+
 static void settings_load(Settings *s)
 {
-    *s = (Settings){ .earthLevel = 5, .textSize = 1, .showFps = false, .fullscreen = false, .intro = true, .traders3d = true };
+    *s = (Settings){ .earthLevel = 5, .textSize = 1, .showFps = false, .fullscreen = false, .intro = true, .traders3d = true,
+                     .world = default_world_map() };
     FILE *f = fopen(settings_path(), "r");
     if (!f) return;
     char line[128];
@@ -401,6 +410,7 @@ static void settings_load(Settings *s)
         else if (sscanf(line, "fullscreen=%d", &v) == 1) s->fullscreen = v != 0;
         else if (sscanf(line, "intro=%d", &v) == 1) s->intro = v != 0;
         else if (sscanf(line, "traders_3d=%d", &v) == 1) s->traders3d = v != 0;
+        else if (sscanf(line, "world=%d", &v) == 1 && app_map_playable(v)) s->world = v;
     }
     fclose(f);
 }
@@ -410,8 +420,8 @@ static void settings_save(const Settings *s)
     save_make_dirs(settings_path());
     FILE *f = fopen(settings_path(), "w");
     if (!f) return;
-    fprintf(f, "earth_level=%d\ntext_size=%d\nshow_fps=%d\nfullscreen=%d\nintro=%d\ntraders_3d=%d\n", s->earthLevel, s->textSize, s->showFps,
-            s->fullscreen, s->intro, s->traders3d);
+    fprintf(f, "earth_level=%d\ntext_size=%d\nshow_fps=%d\nfullscreen=%d\nintro=%d\ntraders_3d=%d\nworld=%d\n", s->earthLevel, s->textSize, s->showFps,
+            s->fullscreen, s->intro, s->traders3d, s->world);
     fclose(f);
 }
 
@@ -633,6 +643,10 @@ static void announce_roads(App *app)
 static void begin_play(App *app)
 {
     World *w = &app->world;
+    if (app->settings.world != app->mapLoaded) {   /* open on this world next time */
+        app->settings.world = app->mapLoaded;
+        if (!app->noSave) settings_save(&app->settings);
+    }
     app->seasonDay = app->player.day;
     for (int r = 0; r < 16; r++) app->priceNews[r] = r < w->realmCount ? mint_index(w, r) / 5 : 0;
     for (int r = 0; r < 16; r++) app->roadNews[r] = r < w->realmCount ? realm_road_state(w, r) : -1;
@@ -782,7 +796,12 @@ int main(void)
     if (getenv("HEXMARKET_PIXEL")) app.settings.traders3d = false;   /* testing: the pixel portraits */
     if (getenv("HEXMARKET_LEVEL")) app.settings.earthLevel = atoi(getenv("HEXMARKET_LEVEL"));   /* testing */
     update_map_blurbs(&app);
-    app_load_map(&app, 0);
+    /* The title's Continue and New game start in the last world played;
+     * screenshot runs always in the default, so they repeat. */
+    bool testRun = getenv("HEXMARKET_SCREENSHOT") || getenv("HEXMARKET_RECORD");
+    app.mapSelected = testRun ? default_world_map() : app.settings.world;
+    if (getenv("HEXMARKET_WORLD") && app_map_playable(atoi(getenv("HEXMARKET_WORLD")))) app.mapSelected = atoi(getenv("HEXMARKET_WORLD"));
+    app_load_map(&app, app.mapSelected);
     ui_init(&app);
     g_fontsReady = true;
     app_apply_settings(&app);

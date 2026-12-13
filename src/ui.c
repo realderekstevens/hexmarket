@@ -941,10 +941,12 @@ static void newgame_layout(App *app)
     if (doBack) { doBack = false; app->screen = SCREEN_TITLE; return; }
     if (pending >= 0) { app->mapSelected = pending; pending = -1; sel = -1; app_new_game(app); return; }
 
-    int worlds[2] = { 0, -1 };
-    for (int i = 1; i < MAP_COUNT; i++) if (MAPS[i].world && worlds[1] < 0) worlds[1] = i;
-    int n = worlds[1] >= 0 ? 2 : 1;
-    if (sel < 0) sel = app->mapSelected == worlds[1] ? 1 : 0;
+    /* The Hanse first (the default world), then Earth. */
+    int worlds[2] = { -1, 0 };
+    for (int i = 1; i < MAP_COUNT; i++) if (MAPS[i].world && worlds[0] < 0) worlds[0] = i;
+    int n = 2;
+    if (worlds[0] < 0) { worlds[0] = 0; n = 1; }
+    if (sel < 0) sel = app->mapSelected == worlds[1] && n > 1 ? 1 : 0;
     if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S) || IsKeyPressed(KEY_RIGHT)) sel = (sel + 1) % n;
     if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W) || IsKeyPressed(KEY_LEFT)) sel = (sel + n - 1) % n;
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE)) pending = worlds[sel];
@@ -978,9 +980,10 @@ static void newgame_layout(App *app)
                                    .layoutDirection = CLAY_TOP_TO_BOTTOM },
                        .backgroundColor = cc(on ? NORD2 : dim(NORD1, 150)), .cornerRadius = CLAY_CORNER_RADIUS(12),
                        .border = { .color = cca(NORD8, on ? 255 : 0), .width = CLAY_BORDER_OUTSIDE(on ? 1 : 0) } }) {
-                    ui_section_title(k == 0 ? "THE MEDIEVAL WORLD · ANNO 1300" : "THE BALTIC AND NORTH SEA · ANNO 1400");
-                    CLAY_TEXT(ui_str(k == 0 ? "Earth" : "The Hanse"), ui_text(FONT_BOLD, 22, NORD6));
-                    CLAY_TEXT(k == 0 ? ui_fmt("From London to Khanbaliq: %d cities in %d realms, on level %d hexes. Spices, silk and porcelain from the east; wool and cloth from the west.",
+                    bool earth = MAPS[i].world == NULL;
+                    ui_section_title(earth ? "THE MEDIEVAL WORLD · ANNO 1300" : "THE BALTIC AND NORTH SEA · ANNO 1400");
+                    CLAY_TEXT(ui_str(earth ? "Earth" : "The Hanse"), ui_text(FONT_BOLD, 22, NORD6));
+                    CLAY_TEXT(earth ? ui_fmt("From London to Khanbaliq: %d cities in %d realms, on level %d hexes. Spices, silk and porcelain from the east; wool and cloth from the west.",
                                               def->cityCount, def->realmCount, MAPS[i].level)
                                      : ui_fmt("%d towns in %d realms around the Baltic and North Sea. Grain and timber from Prussia, furs and wax from Novgorod, herring and stockfish from the north, cloth from Bruges.",
                                               def->cityCount, def->realmCount),
