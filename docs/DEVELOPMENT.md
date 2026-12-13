@@ -14,7 +14,7 @@ selected tile, `HEXMARKET_START=<city>` to begin elsewhere, `HEXMARKET_WORLD=6` 
 Hanse instead of Earth, `HEXMARKET_BUY=cb` to buy a cog and a barge there, `HEXMARKET_SAIL=<ship>` to sail
 it to the selected town, `HEXMARKET_LOAD=<good>:<n>` to fill ship 0's hold,
 `HEXMARKET_CARGO=<ship>` to open the Cargo window (after any voyage),
-`HEXMARKET_FIGURE=<npc>` to show a turntable of six 3D traders from that index (Left/Right pages, drag turns; `HEXMARKET_FIGURE_ORBIT=<rad>` fixes the angle, 0 = front), `HEXMARKET_PIXEL=1` for the pixel portraits in the market instead of the 3D trader,
+`HEXMARKET_FIGURE=<npc>` to show a turntable of six 3D traders from that index (Left/Right pages, drag turns; `HEXMARKET_FIGURE_ORBIT=<rad>` fixes the angle, 0 = front), `HEXMARKET_PORTRAIT=<w>x<h>` with `HEXMARKET_FIGURE=<npc>` and `HEXMARKET_SCREENSHOT` saves that trader's market portrait at a slot of that size, `HEXMARKET_PIXEL=1` for the pixel portraits in the market instead of the 3D trader,
 `HEXMARKET_FROM=<ship>` to trade from a hold, `HEXMARKET_DAY=<n>` to set the day, `HEXMARKET_SUPPLY=<good>:<units>` to record units sold into the
 start town, `HEXMARKET_TO=<town>` to select a town, `HEXMARKET_NEWGAME=1` for the world picker, or
 `HEXMARKET_GIVE=<good index>:<count>` to add goods, `HEXMARKET_ROUTE=lat,lon,lat,lon` to draw a route on the Hanse map, or `HEXMARKET_LEVEL=7` for the trading map's level, `HEXMARKET_OPTIONS=1` for the

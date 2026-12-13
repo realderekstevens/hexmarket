@@ -50,7 +50,9 @@ static bool g_ready;
 typedef struct TraderArt { bool tried; bool ok; Model model; ModelAnimation *anims; int animCount; float scale, lift; } TraderArt;
 static TraderArt g_art[PROF_COUNT];
 
-/* The market portrait: one figure and its render target. */
+/* The market portrait: one figure, its backdrop and its render target. */
+static Mesh g_pBack;
+static bool g_pBackUsed;
 static Figure3D g_pFig;
 static int g_pNpc = -1;
 static const World *g_pWorld;
@@ -84,6 +86,8 @@ void figure3d_shutdown(void)
         }
     memset(g_art, 0, sizeof g_art);
     if (g_pNpc >= 0) figure3d_free(&g_pFig);
+    if (g_pBackUsed) UnloadMesh(g_pBack);
+    g_pBackUsed = false;
     if (g_pRt.id) UnloadRenderTexture(g_pRt);
     g_pRt = (RenderTexture2D){ 0 };
     g_pNpc = -1;
@@ -116,6 +120,7 @@ typedef struct Builder {
     Matrix m;          /* applied to every vertex added */
     CutKind cut;
     float cutA, cutB;
+    bool inward;       /* faces turned toward the centre: linings seen from inside */
 } Builder;
 
 static void cut(Builder *b, CutKind k, float a, float bb) { b->cut = k; b->cutA = a; b->cutB = bb; }
@@ -137,7 +142,7 @@ static void tri(Builder *b, Vector3 a, Vector3 c1, Vector3 c2, Vector3 inside, C
     if (Vector3LengthSqr(n) < 1e-14f) return;   /* collapsed at a pole */
     Vector3 mid = Vector3Scale(Vector3Add(Vector3Add(a, c1), c2), 1.0f / 3.0f);
     if (cut_away(b, mid)) return;
-    if (Vector3DotProduct(n, Vector3Subtract(mid, inside)) < 0) { Vector3 t = c1; c1 = c2; c2 = t; }
+    if ((Vector3DotProduct(n, Vector3Subtract(mid, inside)) < 0) != b->inward) { Vector3 t = c1; c1 = c2; c2 = t; }
     Vector3 v[3] = { Vector3Transform(a, b->m), Vector3Transform(c1, b->m), Vector3Transform(c2, b->m) };
     Vector3 wn = Vector3Normalize(Vector3CrossProduct(Vector3Subtract(v[1], v[0]), Vector3Subtract(v[2], v[0])));
     for (int k = 0; k < 3; k++) {
@@ -300,6 +305,7 @@ static Mesh finish(Builder *b, int *triangles)
     b->tris = 0;
     b->m = MatrixIdentity();
     b->cut = CUT_NONE;
+    b->inward = false;
     return m;
 }
 
@@ -417,14 +423,13 @@ static void build_head(Builder *b, const PortraitParts *p, const PortraitColors 
     case HW_HOOD: {  /* hood, a point down the back, and a short cape over the shoulders */
         cut(b, CUT_FACE, rz * 0.25f, Y + 0.09f);
         ellipsoid_band(b, (Vector3){ 0, Y + 0.015f, -0.03f }, rx * 1.32f, ry * 1.2f, rz * 1.25f, 14, 7, -0.8f, PI / 2, c->hat);
+        b->inward = true;   /* the lining, seen round the face */
+        ellipsoid_band(b, (Vector3){ 0, Y + 0.015f, -0.03f }, rx * 1.3f, ry * 1.18f, rz * 1.23f, 14, 7, -0.8f, PI / 2, ColorBrightness(c->hat, -0.55f));
+        b->inward = false;
         cut(b, CUT_NONE, 0, 0);
         b->m = MatrixMultiply(MatrixRotateX(-2.75f), MatrixTranslate(0, Y + 0.04f, -0.14f));
         prism(b, (Vector3){ 0 }, 0.3f, 0.05f, 0.045f, 0.012f, 0.012f, 8, 0, ColorBrightness(c->hat, -0.04f));
         b->m = MatrixIdentity();
-        Color cape = ColorBrightness(c->hat, -0.06f);
-        loft(b, 0, -0.01f, (Ring[]){ { 1.51f, 0.09f, 0.085f, cape }, { 1.465f, 0.17f, 0.14f, cape }, { 1.42f, 0.25f, 0.19f, cape },
-                                     { 1.36f, 0.29f, 0.215f, cape }, { 1.30f, 0.3f, 0.225f, cape }, { 1.28f, 0.3f, 0.225f, ColorBrightness(cape, -0.12f) } },
-             6, 18, false, false);
         crown = Y + ry * 1.2f + 0.02f;
     } break;
     case HW_CAP:    /* a soft cap with a brim, worn a little to one side */
@@ -449,8 +454,10 @@ static void build_head(Builder *b, const PortraitParts *p, const PortraitColors 
         Color mail = ColorBrightness(c->steel, -0.25f);
         cut(b, CUT_FACE, rz * 0.3f, Y + 0.06f);
         ellipsoid_band(b, (Vector3){ 0, Y, -0.015f }, rx * 1.18f, ry * 1.12f, rz * 1.12f, 14, 5, -0.75f, 0.3f, mail);
+        b->inward = true;
+        ellipsoid_band(b, (Vector3){ 0, Y, -0.015f }, rx * 1.16f, ry * 1.1f, rz * 1.1f, 14, 5, -0.75f, 0.3f, ColorBrightness(mail, -0.5f));
+        b->inward = false;
         cut(b, CUT_NONE, 0, 0);
-        loft(b, 0, -0.01f, (Ring[]){ { 1.5f, 0.1f, 0.09f, mail }, { 1.42f, 0.2f, 0.16f, mail }, { 1.36f, 0.25f, 0.2f, mail } }, 3, 16, false, false);
         prism(b, (Vector3){ 0, Y + 0.03f, 0 }, 0.17f, rx * 1.22f, rz * 1.22f, 0.006f, 0.006f, 12, 0, c->steel);
         prism(b, (Vector3){ 0, Y + 0.02f, 0 }, 0.025f, rx * 1.27f, rz * 1.27f, rx * 1.27f, rz * 1.27f, 12, 0, ColorBrightness(c->steel, -0.2f));
         box(b, (Vector3){ 0, Y - 0.005f, rz * 1.22f }, (Vector3){ 0.02f, 0.09f, 0.016f }, ColorBrightness(c->steel, -0.2f));
@@ -620,6 +627,32 @@ static void build_body(Builder *b, const Ring *prof, int n, int profession, cons
     (void)robe;
 }
 
+/* What hangs from the headwear onto the shoulders: a hood's short cape
+ * with a dagged hem, or the helm's mail collar. Part of the body, so it
+ * stays put when the head turns. */
+static void build_mantle(Builder *b, const PortraitParts *p, const PortraitColors *c)
+{
+    if (p->headwear == HW_HOOD) {
+        Color cape = ColorBrightness(c->hat, -0.06f), hem = ColorBrightness(cape, -0.1f);
+        enum { SIDES = 20 };
+        const float hemY = 1.25f, hrx = 0.25f, hrz = 0.178f, cz = -0.01f;
+        /* Steep over the shoulders, then hanging nearly straight. */
+        loft(b, 0, cz, (Ring[]){ { 1.51f, 0.09f, 0.085f, cape }, { 1.48f, 0.14f, 0.115f, cape }, { 1.445f, 0.195f, 0.15f, cape },
+                                 { 1.405f, 0.235f, 0.17f, cape }, { 1.355f, 0.252f, 0.18f, cape }, { 1.29f, 0.252f, 0.18f, hem },
+                                 { hemY, hrx, hrz, hem } }, 7, SIDES, false, false);
+        for (int i = 0; i < SIDES; i++) {   /* dags: a pointed tongue under every face */
+            float a0 = 2 * PI * i / SIDES, a1 = 2 * PI * (i + 1) / SIDES, am = (a0 + a1) * 0.5f;
+            Vector3 v0 = { cosf(a0) * hrx, hemY, cz + sinf(a0) * hrz }, v1 = { cosf(a1) * hrx, hemY, cz + sinf(a1) * hrz };
+            Vector3 tip = { cosf(am) * hrx * 0.985f, hemY - 0.055f, cz + sinf(am) * hrz * 0.985f };
+            tri(b, v0, v1, tip, (Vector3){ 0, hemY, cz }, hem);
+        }
+    } else if (p->headwear == HW_HELM) {
+        Color mail = ColorBrightness(c->steel, -0.25f);
+        loft(b, 0, -0.01f, (Ring[]){ { 1.5f, 0.1f, 0.09f, mail }, { 1.45f, 0.165f, 0.13f, mail }, { 1.40f, 0.225f, 0.158f, mail },
+                                     { 1.35f, 0.24f, 0.165f, mail } }, 4, 18, false, false);
+    }
+}
+
 Figure3D figure3d_build(const World *w, int npcIndex)
 {
     static Builder b;   /* ~1 MB: keep it off the stack */
@@ -641,6 +674,7 @@ Figure3D figure3d_build(const World *w, int npcIndex)
     Ring prof_r[16];
     int pn = body_profile(prof_r, robe, bulk, cloth, ColorBrightness(cloth, -0.18f));
     build_body(&b, prof_r, pn, prof, &c, cloth, robe);
+    build_mantle(&b, &p, &c);
     if (robe)   /* toes out from under the hem */
         for (int e = -1; e <= 1; e += 2)
             ellipsoid_band(&b, (Vector3){ e * 0.085f, 0.017f, 0.17f }, 0.048f, 0.05f, 0.1f, 10, 5, -0.35f, PI / 2, shoe);
@@ -765,6 +799,54 @@ static void expression_pose(Expression e, float react, FigurePose *p)
     else p->headYaw += sinf(react * PI * 6.0f) * 0.3f * fade;          /* a shake */
 }
 
+/* Behind the trader: a half-timbered town wall with plaster tinted by the
+ * realm, laid out for the portrait's frame (about 1-2.6 m up, a metre or
+ * two either side): posts either side of the head, shuttered windows over
+ * the shoulders, braces further out for wide slots. */
+static Mesh build_backdrop(Color realm, Color linen)
+{
+    static Builder b;
+    b.tris = 0;
+    b.m = MatrixIdentity();
+    b.cut = CUT_NONE;
+    const float Z = -1.3f;
+    Color plaster = ColorBrightness(mix(linen, realm, 0.2f), -0.34f), beam = { 62, 46, 38, 255 };
+    Color stone = { 92, 94, 100, 255 }, glass = { 34, 38, 48, 255 }, shutter = ColorBrightness(realm, -0.2f);
+    box(&b, (Vector3){ 0, 2.0f, Z - 0.05f }, (Vector3){ 10, 4.0f, 0.1f }, plaster);
+    box(&b, (Vector3){ 0, 0.25f, Z }, (Vector3){ 10, 0.5f, 0.2f }, stone);
+    static const float POSTS[] = { 0.42f, 1.22f, 2.02f, 2.82f, 3.62f, 4.42f };
+    for (int i = 0; i < 6; i++)
+        for (int e = -1; e <= 1; e += 2)
+            box(&b, (Vector3){ e * POSTS[i], 2.0f, Z + 0.02f }, (Vector3){ 0.11f, 4.0f, 0.08f }, beam);
+    static const float RAILS[] = { 0.56f, 1.36f, 2.26f, 3.2f };
+    for (int i = 0; i < 4; i++)
+        box(&b, (Vector3){ 0, RAILS[i], Z + 0.03f }, (Vector3){ 10, 0.11f, 0.08f }, beam);
+    /* braces: a diagonal in each outer panel, mirrored on the two sides */
+    for (int i = 0; i < 5; i++)
+        for (int row = 0; row < 3; row++) {
+            if (i == 0 && row != 2) continue;   /* the windows, and the panel behind the trader */
+            float x0 = POSTS[i], x1 = POSTS[i + 1], y0 = RAILS[row], y1 = RAILS[row + 1];
+            float w = x1 - x0, h = y1 - y0, ang = atan2f(h, w), len = sqrtf(w * w + h * h) - 0.08f;
+            for (int e = -1; e <= 1; e += 2) {
+                bool up = ((i + row) & 1) != 0;
+                b.m = MatrixMultiply(MatrixRotateZ((up ? ang : -ang) * e), MatrixTranslate(e * (x0 + x1) * 0.5f, (y0 + y1) * 0.5f, Z + 0.025f));
+                box(&b, (Vector3){ 0 }, (Vector3){ len, 0.09f, 0.07f }, beam);
+                b.m = MatrixIdentity();
+            }
+        }
+    for (int e = -1; e <= 1; e += 2) {   /* windows over the trader's shoulders */
+        float x = e * (POSTS[0] + POSTS[1]) * 0.5f, y = (RAILS[1] + RAILS[2]) * 0.5f;
+        box(&b, (Vector3){ x, y, Z + 0.01f }, (Vector3){ 0.42f, 0.6f, 0.06f }, glass);
+        box(&b, (Vector3){ x, y, Z + 0.04f }, (Vector3){ 0.04f, 0.6f, 0.05f }, beam);
+        box(&b, (Vector3){ x, y + 0.05f, Z + 0.04f }, (Vector3){ 0.42f, 0.04f, 0.05f }, beam);
+        for (int k = -1; k <= 1; k += 2)
+            box(&b, (Vector3){ x + k * 0.31f, y, Z + 0.05f }, (Vector3){ 0.2f, 0.6f, 0.04f }, shutter);
+        box(&b, (Vector3){ x, y - 0.33f, Z + 0.08f }, (Vector3){ 0.56f, 0.05f, 0.16f }, beam);   /* sill */
+    }
+    int unused = 0;
+    return finish(&b, &unused);
+}
+
 Texture2D figure3d_portrait(const World *w, int npcIndex, int pxW, int pxH, Expression e, float react, float time)
 {
     figure3d_init();
@@ -777,27 +859,38 @@ Texture2D figure3d_portrait(const World *w, int npcIndex, int pxW, int pxH, Expr
     if (npcIndex != g_pNpc || w != g_pWorld) {   /* a new trader (or a new world under the same index) */
         if (g_pNpc >= 0) figure3d_free(&g_pFig);
         g_pFig = figure3d_build(w, npcIndex);
+        PortraitColors pc = portrait_colors(&w->npcs[npcIndex]);
+        if (g_pBackUsed) UnloadMesh(g_pBack);
+        g_pBack = build_backdrop(pc.realm, pc.linen);
+        g_pBackUsed = true;
         g_pNpc = npcIndex;
         g_pWorld = w;
     }
     FigurePose pose = { .time = time };
     expression_pose(e, react, &pose);
-    /* Waist up; more headroom for tall headwear, a little lower in wide slots. */
+    /* Waist up in a tall slot, chest up in a wide one, so the trader fills
+     * the height either way; more headroom for tall headwear. */
     float aspect = tw / (float)th;
-    float top = fmaxf(g_pFig.height, 1.85f) + 0.06f, bottom = aspect > 1.2f ? 0.95f : 0.75f;
+    float top = fmaxf(g_pFig.height, 1.85f) + 0.05f;
+    float bottom = aspect > 1.8f ? 1.12f : aspect > 1.2f ? 0.98f : 0.78f;
     Camera3D cam = { .up = { 0, 1, 0 }, .fovy = 28, .projection = CAMERA_PERSPECTIVE };
     float span = top - bottom, dist = span * 0.5f / tanf(cam.fovy * 0.5f * DEG2RAD);
     cam.target = (Vector3){ 0, (top + bottom) * 0.5f, 0 };
     cam.position = (Vector3){ 0, cam.target.y + 0.12f, dist };
 
+    /* The globe sets its own clip planes; the wall needs a few metres. */
+    double nearWas = rlGetCullDistanceNear(), farWas = rlGetCullDistanceFar();
+    rlSetClipPlanes(0.05, 50.0);
     BeginTextureMode(g_pRt);
     ClearBackground(BLANK);
     BeginMode3D(cam);
     figure3d_set_sun((Vector3){ 0.35f, 0.65f, 0.9f });   /* a key light from in front, above the player's shoulder */
+    DrawMesh(g_pBack, g_material, MatrixIdentity());
     figure3d_draw(&g_pFig, MatrixRotateY(-0.38f), pose);   /* three-quarter view, facing the player's goods */
     figure3d_set_sun((Vector3){ 0.45f, 0.8f, 0.55f });
     EndMode3D();
     EndTextureMode();
+    rlSetClipPlanes(nearWas, farWas);
     return g_pRt.texture;
 }
 
@@ -823,6 +916,24 @@ void figure3d_viewer(const World *w, int first, Font label, const char *shotPath
     Camera3D cam = { .up = { 0, 1, 0 }, .fovy = 30, .projection = CAMERA_PERSPECTIVE };
     if (w->npcCount <= 0) return;
     first = ((first % w->npcCount) + w->npcCount) % w->npcCount;
+    /* HEXMARKET_PORTRAIT=<w>x<h>: render that trader's market portrait at
+     * a slot of that size into shotPath (as the market would), and return. */
+    int pw, ph;
+    if (getenv("HEXMARKET_PORTRAIT") && sscanf(getenv("HEXMARKET_PORTRAIT"), "%dx%d", &pw, &ph) == 2 && shotPath) {
+        Texture2D t = { 0 };
+        for (int i = 0; i < 3; i++) {   /* a few frames, like the market */
+            BeginDrawing();
+            ClearBackground((Color){ 46, 52, 64, 255 });
+            t = figure3d_portrait(w, first, pw, ph, EXPR_NEUTRAL, -1, 1.0f);
+            EndDrawing();
+        }
+        Image img = LoadImageFromTexture(t);
+        ImageFlipVertical(&img);
+        ImageResize(&img, pw, ph);
+        ExportImage(img, shotPath);
+        UnloadImage(img);
+        return;
+    }
     while (!WindowShouldClose()) {
         if (IsKeyPressed(KEY_RIGHT)) first = (first + VIEW_COUNT) % w->npcCount;
         if (IsKeyPressed(KEY_LEFT)) first = ((first - VIEW_COUNT) % w->npcCount + w->npcCount) % w->npcCount;
