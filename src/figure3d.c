@@ -96,25 +96,47 @@ void figure3d_shutdown(void)
 
 /* Triangles in figure space, every face with its own three vertices. Shapes
  * are convex, so each face is turned to point away from the shape's centre. */
+#define BUILD_MAX_TRIS 12000
+
+/* Cuts leave out the triangles of a shape on one side, to open a face in a
+ * hood or keep only the front panel of an apron (tested on the triangle's
+ * centre, before the builder's matrix). */
+typedef enum CutKind {
+    CUT_NONE,
+    CUT_FACE,       /* drop z > a below y = b: the face opening of a hood */
+    CUT_BACK,       /* keep only z < a: the back half */
+    CUT_FRONT,      /* keep only z > a and |x| < b: a front panel */
+} CutKind;
+
 typedef struct Builder {
-    float pos[4096 * 9];
-    float nrm[4096 * 9];
-    unsigned char col[4096 * 12];
+    float pos[BUILD_MAX_TRIS * 9];
+    float nrm[BUILD_MAX_TRIS * 9];
+    unsigned char col[BUILD_MAX_TRIS * 12];
     int tris;
     Matrix m;          /* applied to every vertex added */
-    /* A face opening: while set, triangles whose centre lies in front of
-     * openZ and below openY are left out (hoods, coifs, mail). */
-    bool open;
-    float openZ, openY;
+    CutKind cut;
+    float cutA, cutB;
 } Builder;
+
+static void cut(Builder *b, CutKind k, float a, float bb) { b->cut = k; b->cutA = a; b->cutB = bb; }
+
+static bool cut_away(const Builder *b, Vector3 m)
+{
+    switch (b->cut) {
+    case CUT_FACE:  return m.z > b->cutA && m.y < b->cutB;
+    case CUT_BACK:  return m.z > b->cutA;
+    case CUT_FRONT: return m.z < b->cutA || fabsf(m.x) > b->cutB;
+    default:        return false;
+    }
+}
 
 static void tri(Builder *b, Vector3 a, Vector3 c1, Vector3 c2, Vector3 inside, Color col)
 {
-    if (b->tris >= 4096) return;
+    if (b->tris >= BUILD_MAX_TRIS) return;
     Vector3 n = Vector3CrossProduct(Vector3Subtract(c1, a), Vector3Subtract(c2, a));
-    if (Vector3LengthSqr(n) < 1e-12f) return;   /* collapsed at a pole */
+    if (Vector3LengthSqr(n) < 1e-14f) return;   /* collapsed at a pole */
     Vector3 mid = Vector3Scale(Vector3Add(Vector3Add(a, c1), c2), 1.0f / 3.0f);
-    if (b->open && mid.z > b->openZ && mid.y < b->openY) return;
+    if (cut_away(b, mid)) return;
     if (Vector3DotProduct(n, Vector3Subtract(mid, inside)) < 0) { Vector3 t = c1; c1 = c2; c2 = t; }
     Vector3 v[3] = { Vector3Transform(a, b->m), Vector3Transform(c1, b->m), Vector3Transform(c2, b->m) };
     Vector3 wn = Vector3Normalize(Vector3CrossProduct(Vector3Subtract(v[1], v[0]), Vector3Subtract(v[2], v[0])));
@@ -138,8 +160,8 @@ static void quad(Builder *b, Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, Vec
  * look; `phase` turns the ring (radians). */
 static void prism(Builder *b, Vector3 base, float y1, float rx0, float rz0, float rx1, float rz1, int sides, float phase, Color col)
 {
-    Vector3 lo[16], hi[16];
-    if (sides > 16) sides = 16;
+    Vector3 lo[32], hi[32];
+    if (sides > 32) sides = 32;
     for (int i = 0; i < sides; i++) {
         float a = phase + 2 * PI * i / sides;
         lo[i] = (Vector3){ base.x + cosf(a) * rx0, base.y, base.z + sinf(a) * rz0 };
@@ -159,8 +181,8 @@ static void prism(Builder *b, Vector3 base, float y1, float rx0, float rz0, floa
  * -pi/2 .. pi/2), capped flat where it is cut. */
 static void ellipsoid_band(Builder *b, Vector3 c, float rx, float ry, float rz, int slices, int rings, float lat0, float lat1, Color col)
 {
-    Vector3 ring[2][16];
-    if (slices > 16) slices = 16;
+    Vector3 ring[2][32];
+    if (slices > 32) slices = 32;
     for (int r = 0; r <= rings; r++) {
         float lat = lat0 + (lat1 - lat0) * r / rings;
         float cy = sinf(lat), cr = cosf(lat);
@@ -180,7 +202,7 @@ static void ellipsoid_band(Builder *b, Vector3 c, float rx, float ry, float rz, 
     for (int e = 0; e < 2; e++) {
         if (fabsf(ends[e]) > PI / 2 - 0.01f) continue;
         Vector3 cc = { c.x, c.y + sinf(ends[e]) * ry, c.z };
-        Vector3 first[16], *rg = ring[rings & 1];
+        Vector3 first[32], *rg = ring[rings & 1];
         if (e == 0) {   /* ring 0 is gone from the two-row buffer: rebuild it */
             for (int i = 0; i < slices; i++) {
                 float a = 2 * PI * i / slices;
@@ -206,6 +228,62 @@ static void box(Builder *b, Vector3 c, Vector3 size, Color col)
     for (int f = 0; f < 6; f++) quad(b, p[F[f][0]], p[F[f][1]], p[F[f][2]], p[F[f][3]], c, col);
 }
 
+/* A body of revolution along Y from rings of (y, rx, rz), each section in
+ * its ring's colour, centred on (cx, cz). Ends are capped when asked. */
+typedef struct Ring { float y, rx, rz; Color c; } Ring;
+
+static void loft(Builder *b, float cx, float cz, const Ring *r, int n, int sides, bool capLo, bool capHi)
+{
+    Vector3 lo[32], hi[32];
+    if (sides > 32) sides = 32;
+    for (int k = 0; k + 1 < n; k++) {
+        for (int i = 0; i < sides; i++) {
+            float a = 2 * PI * i / sides, ca = cosf(a), sa = sinf(a);
+            lo[i] = (Vector3){ cx + ca * r[k].rx, r[k].y, cz + sa * r[k].rz };
+            hi[i] = (Vector3){ cx + ca * r[k + 1].rx, r[k + 1].y, cz + sa * r[k + 1].rz };
+        }
+        Vector3 in = { cx, (r[k].y + r[k + 1].y) * 0.5f, cz };
+        for (int i = 0; i < sides; i++) quad(b, lo[i], lo[(i + 1) % sides], hi[(i + 1) % sides], hi[i], in, r[k].c);
+        if (k == 0 && capLo) {
+            Vector3 cc = { cx, r[0].y, cz }, inn = { cx, r[0].y + (r[1].y > r[0].y ? 0.01f : -0.01f), cz };
+            for (int i = 0; i < sides; i++) tri(b, cc, lo[i], lo[(i + 1) % sides], inn, r[0].c);
+        }
+        if (k + 2 == n && capHi) {
+            Vector3 cc = { cx, r[n - 1].y, cz }, inn = { cx, r[n - 1].y + (r[n - 2].y > r[n - 1].y ? 0.01f : -0.01f), cz };
+            for (int i = 0; i < sides; i++) tri(b, cc, hi[i], hi[(i + 1) % sides], inn, r[n - 2].c);
+        }
+    }
+}
+
+/* The radius of a profile (rings by rising y) at height y. */
+static void profile_at(const Ring *r, int n, float y, float *rx, float *rz)
+{
+    if (y <= r[0].y) { *rx = r[0].rx; *rz = r[0].rz; return; }
+    for (int k = 0; k + 1 < n; k++)
+        if (y <= r[k + 1].y) {
+            float t = (y - r[k].y) / (r[k + 1].y - r[k].y);
+            *rx = Lerp(r[k].rx, r[k + 1].rx, t);
+            *rz = Lerp(r[k].rz, r[k + 1].rz, t);
+            return;
+        }
+    *rx = r[n - 1].rx; *rz = r[n - 1].rz;
+}
+
+/* A layer over a profile between y0 and y1, `off` further out everywhere:
+ * belts, collars, aprons and tabards that follow the body instead of
+ * cutting through it. */
+static void shell(Builder *b, const Ring *prof, int n, float y0, float y1, float off, int sides, Color c)
+{
+    Ring r[24];
+    int m = 0;
+    r[m].y = y0; profile_at(prof, n, y0, &r[m].rx, &r[m].rz); m++;
+    for (int k = 0; k < n && m < 23; k++)
+        if (prof[k].y > y0 + 0.005f && prof[k].y < y1 - 0.005f) { r[m] = prof[k]; m++; }
+    r[m].y = y1; profile_at(prof, n, y1, &r[m].rx, &r[m].rz); m++;
+    for (int k = 0; k < m; k++) { r[k].rx += off; r[k].rz += off; r[k].c = c; }
+    loft(b, 0, 0, r, m, sides, false, false);
+}
+
 static Mesh finish(Builder *b, int *triangles)
 {
     Mesh m = { 0 };
@@ -221,6 +299,7 @@ static Mesh finish(Builder *b, int *triangles)
     *triangles += b->tris;
     b->tris = 0;
     b->m = MatrixIdentity();
+    b->cut = CUT_NONE;
     return m;
 }
 
@@ -241,94 +320,149 @@ static bool long_robe(int prof)
 }
 
 /* Proportions, in metres. */
-#define HIP_Y      0.86f
-#define WAIST_Y    0.98f
-#define SHOULDER_Y 1.40f
+#define HIP_Y      0.88f
+#define SHOULDER_Y 1.34f    /* the shoulder joint */
 #define NECK_Y     1.47f
-#define HEAD_Y     1.62f
-#define ARM_X      0.235f
+#define HEAD_Y     1.605f
+#define ARM_X      0.17f
 #define ARM_LEN    0.58f
+#define BODY_SIDES 16
+#define LIMB_SIDES 10
+
+static Color mix(Color a, Color b, float t)
+{
+    return (Color){ (unsigned char)Lerp(a.r, b.r, t), (unsigned char)Lerp(a.g, b.g, t), (unsigned char)Lerp(a.b, b.b, t), 255 };
+}
+
+/* The body from hem to collar: a long robe, or a tunic to the knee. Belly
+ * and hips scale with bulk; shoulders don't. Returns the ring count. */
+static int body_profile(Ring *r, bool robe, float k, Color cloth, Color hem)
+{
+    static const float ROBE[][3] = {
+        { 0.02f, 0.29f, 0.25f }, { 0.07f, 0.285f, 0.245f }, { 0.45f, 0.245f, 0.20f }, { 0.80f, 0.205f, 0.16f },
+        { 0.97f, 0.19f, 0.145f }, { 1.12f, 0.205f, 0.15f }, { 1.27f, 0.215f, 0.148f }, { 1.35f, 0.21f, 0.142f },
+        { 1.40f, 0.19f, 0.128f }, { 1.435f, 0.12f, 0.095f }, { 1.46f, 0.07f, 0.068f },
+    };
+    static const float TUNIC[][3] = {
+        { 0.52f, 0.25f, 0.21f }, { 0.57f, 0.245f, 0.205f }, { 0.80f, 0.205f, 0.16f },
+        { 0.97f, 0.19f, 0.145f }, { 1.12f, 0.205f, 0.15f }, { 1.27f, 0.215f, 0.148f }, { 1.35f, 0.21f, 0.142f },
+        { 1.40f, 0.19f, 0.128f }, { 1.435f, 0.12f, 0.095f }, { 1.46f, 0.07f, 0.068f },
+    };
+    const float (*src)[3] = robe ? ROBE : TUNIC;
+    int n = robe ? (int)(sizeof ROBE / sizeof ROBE[0]) : (int)(sizeof TUNIC / sizeof TUNIC[0]);
+    for (int i = 0; i < n; i++) {
+        float y = src[i][0], s = y < 1.25f ? k : 1.0f;
+        r[i] = (Ring){ y, src[i][1] * s, src[i][2] * s, i == 0 ? hem : cloth };
+    }
+    return n;
+}
 
 static void build_head(Builder *b, const PortraitParts *p, const PortraitColors *c, uint32_t s, float *top)
 {
     static const float HEAD_SHAPE[LOOK_HEADS][2] = {   /* width, height factors, like the portrait's heads */
         { 1.0f, 1.0f }, { 1.07f, 1.0f }, { 0.96f, 1.06f }, { 1.1f, 1.0f }, { 1.0f, 1.09f }, { 1.04f, 0.94f },
     };
-    float rx = 0.115f * HEAD_SHAPE[p->head % LOOK_HEADS][0], ry = 0.135f * HEAD_SHAPE[p->head % LOOK_HEADS][1], rz = 0.125f;
-    Vector3 hc = { 0, HEAD_Y, 0 };
-    Color dark = { 40, 36, 40, 255 };
-    ellipsoid(b, hc, rx, ry, rz, 8, 5, c->skin);
-    /* Nose and eyes: enough to see which way they face. */
-    Vector3 nose[4] = { { 0, HEAD_Y - 0.01f, rz + 0.035f }, { -0.022f, HEAD_Y - 0.035f, rz - 0.01f },
-                        { 0.022f, HEAD_Y - 0.035f, rz - 0.01f }, { 0, HEAD_Y + 0.03f, rz - 0.015f } };
-    Vector3 nin = { 0, HEAD_Y - 0.01f, rz - 0.03f };
-    tri(b, nose[0], nose[1], nose[2], nin, ColorBrightness(c->skin, -0.08f));
-    tri(b, nose[0], nose[1], nose[3], nin, c->skin);
-    tri(b, nose[0], nose[2], nose[3], nin, c->skin);
-    for (int e = -1; e <= 1; e += 2) box(b, (Vector3){ e * 0.045f, HEAD_Y + 0.02f, rz * 0.93f }, (Vector3){ 0.028f, 0.02f, 0.02f }, dark);
-    box(b, (Vector3){ 0, HEAD_Y - 0.072f, rz * 0.86f }, (Vector3){ 0.05f, 0.012f, 0.02f }, ColorBrightness(c->skin, -0.45f));   /* mouth */
+    float rx = 0.102f * HEAD_SHAPE[p->head % LOOK_HEADS][0], ry = 0.128f * HEAD_SHAPE[p->head % LOOK_HEADS][1], rz = 0.112f;
+    const float Y = HEAD_Y;
+    Color skin = c->skin, skinDark = ColorBrightness(skin, -0.12f);
+    Color white = { 236, 232, 224, 255 }, dark = { 40, 36, 40, 255 };
+    bool bald = p->hair == 8 || p->hair == 9;
+    bool longHair = p->hair == 5 || p->hair == 6;
+
+    /* Neck, skull, and a narrower jaw in front of it. */
+    loft(b, 0, -0.005f, (Ring[]){ { NECK_Y - 0.1f, 0.056f, 0.056f, skin }, { Y - 0.06f, 0.05f, 0.05f, skin } }, 2, LIMB_SIDES, false, false);
+    ellipsoid(b, (Vector3){ 0, Y, 0 }, rx, ry, rz, 14, 9, skin);
+    ellipsoid(b, (Vector3){ 0, Y - 0.055f, 0.018f }, rx * 0.78f, 0.075f, 0.092f, 12, 6, skin);
+    for (int e = -1; e <= 1; e += 2)   /* ears */
+        ellipsoid(b, (Vector3){ e * rx * 0.97f, Y - 0.005f, -0.01f }, 0.018f, 0.032f, 0.024f, 6, 4, skinDark);
+
+    /* Eyes (whites and pupils), brows, nose, mouth. */
+    for (int e = -1; e <= 1; e += 2) {
+        box(b, (Vector3){ e * 0.038f, Y + 0.018f, 0.1f }, (Vector3){ 0.03f, 0.016f, 0.012f }, white);
+        box(b, (Vector3){ e * 0.036f, Y + 0.018f, 0.1065f }, (Vector3){ 0.014f, 0.016f, 0.006f }, dark);
+        box(b, (Vector3){ e * 0.04f, Y + 0.048f, 0.096f }, (Vector3){ 0.038f, 0.009f, 0.012f }, bald ? ColorBrightness(skin, -0.35f) : ColorBrightness(c->hair, -0.1f));
+    }
+    Vector3 nose[4] = { { 0, Y - 0.02f, rz + 0.03f }, { -0.018f, Y - 0.036f, rz - 0.012f },
+                        { 0.018f, Y - 0.036f, rz - 0.012f }, { 0, Y + 0.028f, rz - 0.008f } };
+    Vector3 nin = { 0, Y - 0.01f, rz - 0.03f };
+    tri(b, nose[0], nose[1], nose[2], nin, ColorBrightness(skin, -0.1f));
+    tri(b, nose[0], nose[1], nose[3], nin, skin);
+    tri(b, nose[0], nose[2], nose[3], nin, skin);
+    box(b, (Vector3){ 0, Y - 0.07f, 0.104f }, (Vector3){ 0.045f, 0.01f, 0.012f }, mix(ColorBrightness(skin, -0.4f), (Color){ 150, 60, 60, 255 }, 0.35f));
 
     int hw = p->headwear;
     bool covers = hw == HW_HOOD || hw == HW_TURBAN || hw == HW_HELM || hw == HW_COIF;
-    bool bald = p->hair == 8 || p->hair == 9;
-    bool longHair = p->hair == 5 || p->hair == 6;
-    float crown = HEAD_Y + ry;
-    if (!covers && !bald) {   /* a skull cap of hair, pushed back off the face */
-        ellipsoid_band(b, (Vector3){ 0, HEAD_Y + 0.012f, -0.012f }, rx * 1.1f, ry * 1.06f, rz * 1.06f, 8, 3, 0.15f, PI / 2, c->hair);
-        if (longHair) prism(b, (Vector3){ 0, HEAD_Y - 0.2f, -0.06f }, 0.24f, rx * 0.95f, 0.06f, rx * 1.05f, 0.08f, 6, PI / 6, c->hair);
-        crown += 0.01f;
+    float crown = Y + ry;
+    if (!covers && !bald) {
+        float v = hsh(s, 31) % 2 ? 1.08f : 1.12f;   /* fuller or flatter */
+        cut(b, CUT_FACE, rz * 0.45f, Y + 0.07f);    /* a hairline above the brow */
+        ellipsoid_band(b, (Vector3){ 0, Y + 0.008f, -0.008f }, rx * v, ry * 1.07f, rz * 1.08f, 14, 5, -0.05f, PI / 2, c->hair);
+        cut(b, CUT_BACK, -0.015f, 0);               /* and down the back of the head */
+        ellipsoid_band(b, (Vector3){ 0, Y + 0.008f, -0.008f }, rx * v, ry * 1.07f, rz * 1.08f, 14, 4, -0.75f, 0.0f, c->hair);
+        if (longHair) {   /* to the shoulders, behind the neck */
+            cut(b, CUT_BACK, -0.035f, 0);
+            loft(b, 0, -0.055f, (Ring[]){ { Y, 0.115f, 0.075f, c->hair }, { Y - 0.12f, 0.12f, 0.07f, c->hair }, { 1.43f, 0.115f, 0.055f, c->hair } },
+                 3, 14, false, true);
+        }
+        cut(b, CUT_NONE, 0, 0);
+        crown = Y + ry * 1.07f;
     }
     switch (hw) {
-    case HW_COIF:   /* linen hugging the head and tied under the chin */
-        b->open = true; b->openZ = rz * 0.45f; b->openY = HEAD_Y + 0.07f;
-        ellipsoid_band(b, (Vector3){ 0, HEAD_Y + 0.01f, -0.015f }, rx * 1.12f, ry * 1.08f, rz * 1.06f, 8, 4, -0.5f, PI / 2, c->hat);
-        b->open = false;
-        crown += 0.012f;
+    case HW_COIF:   /* linen hugging the head */
+        cut(b, CUT_FACE, rz * 0.35f, Y + 0.075f);
+        ellipsoid_band(b, (Vector3){ 0, Y + 0.01f, -0.01f }, rx * 1.14f, ry * 1.1f, rz * 1.12f, 14, 7, -0.75f, PI / 2, c->hat);
+        cut(b, CUT_NONE, 0, 0);
+        crown = Y + ry * 1.1f + 0.01f;
         break;
-    case HW_HOOD:   /* hood, a point at the back, and a short cape on the shoulders */
-        b->open = true; b->openZ = rz * 0.3f; b->openY = HEAD_Y + 0.085f;
-        ellipsoid_band(b, (Vector3){ 0, HEAD_Y + 0.015f, -0.03f }, rx * 1.3f, ry * 1.18f, rz * 1.22f, 8, 4, -0.7f, PI / 2, c->hat);
-        b->open = false;
-        /* the point (liripipe) hangs down the back */
-        b->m = MatrixMultiply(MatrixRotateX(-2.75f), MatrixTranslate(0, HEAD_Y + 0.04f, -0.14f));
-        prism(b, (Vector3){ 0 }, 0.3f, 0.05f, 0.045f, 0.012f, 0.012f, 6, 0, ColorBrightness(c->hat, -0.04f));
+    case HW_HOOD: {  /* hood, a point down the back, and a short cape over the shoulders */
+        cut(b, CUT_FACE, rz * 0.25f, Y + 0.09f);
+        ellipsoid_band(b, (Vector3){ 0, Y + 0.015f, -0.03f }, rx * 1.32f, ry * 1.2f, rz * 1.25f, 14, 7, -0.8f, PI / 2, c->hat);
+        cut(b, CUT_NONE, 0, 0);
+        b->m = MatrixMultiply(MatrixRotateX(-2.75f), MatrixTranslate(0, Y + 0.04f, -0.14f));
+        prism(b, (Vector3){ 0 }, 0.3f, 0.05f, 0.045f, 0.012f, 0.012f, 8, 0, ColorBrightness(c->hat, -0.04f));
         b->m = MatrixIdentity();
-        prism(b, (Vector3){ 0, SHOULDER_Y - 0.1f, 0 }, 0.16f, 0.27f, 0.2f, 0.13f, 0.12f, 6, PI / 6, ColorBrightness(c->hat, -0.06f));
-        crown += 0.03f;
-        break;
+        Color cape = ColorBrightness(c->hat, -0.06f);
+        loft(b, 0, -0.01f, (Ring[]){ { 1.51f, 0.09f, 0.085f, cape }, { 1.465f, 0.17f, 0.14f, cape }, { 1.42f, 0.25f, 0.19f, cape },
+                                     { 1.36f, 0.29f, 0.215f, cape }, { 1.30f, 0.3f, 0.225f, cape }, { 1.28f, 0.3f, 0.225f, ColorBrightness(cape, -0.12f) } },
+             6, 18, false, false);
+        crown = Y + ry * 1.2f + 0.02f;
+    } break;
     case HW_CAP:    /* a soft cap with a brim, worn a little to one side */
-        prism(b, (Vector3){ 0.01f, crown - 0.05f, 0 }, 0.03f, rx * 1.25f, rz * 1.2f, rx * 1.2f, rz * 1.15f, 8, 0, ColorBrightness(c->hat, -0.1f));
-        ellipsoid_band(b, (Vector3){ 0.012f, crown - 0.02f, -0.005f }, rx * 1.05f, 0.07f, rz * 1.02f, 8, 2, 0, PI / 2, c->hat);
+        prism(b, (Vector3){ 0.01f, crown - 0.045f, 0 }, 0.025f, rx * 1.28f, rz * 1.22f, rx * 1.24f, rz * 1.18f, 14, 0, ColorBrightness(c->hat, -0.1f));
+        ellipsoid_band(b, (Vector3){ 0.012f, crown - 0.025f, -0.005f }, rx * 1.08f, 0.075f, rz * 1.05f, 14, 4, 0, PI / 2, c->hat);
         crown += 0.05f;
         break;
     case HW_TURBAN:
-        prism(b, (Vector3){ 0, crown - 0.07f, 0 }, 0.06f, rx * 1.3f, rz * 1.3f, rx * 1.35f, rz * 1.32f, 8, 0, c->hat);
-        prism(b, (Vector3){ 0, crown - 0.01f, -0.005f }, 0.05f, rx * 1.3f, rz * 1.3f, rx * 1.05f, rz * 1.05f, 8, PI / 8, ColorBrightness(c->hat, -0.12f));
-        ellipsoid_band(b, (Vector3){ 0, crown + 0.04f, -0.01f }, rx * 0.85f, 0.05f, rz * 0.85f, 8, 2, 0, PI / 2, c->hat);
-        if (hsh(s, 24) % 2) box(b, (Vector3){ 0, crown - 0.03f, rz * 1.33f }, (Vector3){ 0.025f, 0.025f, 0.02f }, (Color){ 200, 50, 70, 255 });
+        prism(b, (Vector3){ 0, crown - 0.07f, 0 }, 0.06f, rx * 1.3f, rz * 1.3f, rx * 1.36f, rz * 1.33f, 14, 0, c->hat);
+        prism(b, (Vector3){ 0, crown - 0.01f, -0.005f }, 0.05f, rx * 1.32f, rz * 1.3f, rx * 1.05f, rz * 1.05f, 14, PI / 14, ColorBrightness(c->hat, -0.12f));
+        ellipsoid_band(b, (Vector3){ 0, crown + 0.04f, -0.01f }, rx * 0.86f, 0.05f, rz * 0.86f, 14, 3, 0, PI / 2, c->hat);
+        if (hsh(s, 24) % 2) ellipsoid(b, (Vector3){ 0, crown - 0.035f, rz * 1.36f }, 0.016f, 0.016f, 0.012f, 6, 4, (Color){ 200, 50, 70, 255 });
         crown += 0.09f;
         break;
     case HW_FUR_HAT:
-        prism(b, (Vector3){ 0, crown - 0.05f, 0 }, 0.13f, rx * 1.0f, rz * 1.0f, rx * 0.95f, rz * 0.95f, 6, PI / 6, c->hat);
-        prism(b, (Vector3){ 0, crown - 0.07f, 0 }, 0.06f, rx * 1.28f, rz * 1.28f, rx * 1.28f, rz * 1.28f, 6, PI / 6, (Color){ 128, 98, 70, 255 });
-        crown += 0.09f;
+        prism(b, (Vector3){ 0, crown - 0.05f, 0 }, 0.13f, rx * 1.02f, rz * 1.02f, rx * 0.95f, rz * 0.95f, 12, 0, c->hat);
+        ellipsoid_band(b, (Vector3){ 0, crown + 0.08f, 0 }, rx * 0.95f, 0.03f, rz * 0.95f, 12, 2, 0, PI / 2, c->hat);
+        prism(b, (Vector3){ 0, crown - 0.07f, 0 }, 0.065f, rx * 1.3f, rz * 1.3f, rx * 1.3f, rz * 1.3f, 12, 0, (Color){ 128, 98, 70, 255 });
+        crown += 0.11f;
         break;
-    case HW_HELM:   /* a conical helm with a nasal, over a mail coif */
-        b->open = true; b->openZ = rz * 0.3f; b->openY = HEAD_Y + 0.06f;
-        ellipsoid_band(b, (Vector3){ 0, HEAD_Y, -0.015f }, rx * 1.16f, ry * 1.1f, rz * 1.1f, 8, 3, -0.6f, 0.3f, ColorBrightness(c->steel, -0.25f));
-        b->open = false;
-        prism(b, (Vector3){ 0, HEAD_Y + 0.03f, 0 }, 0.17f, rx * 1.22f, rz * 1.22f, 0.006f, 0.006f, 6, PI / 6, c->steel);
-        prism(b, (Vector3){ 0, HEAD_Y + 0.02f, 0 }, 0.025f, rx * 1.27f, rz * 1.27f, rx * 1.27f, rz * 1.27f, 6, PI / 6, ColorBrightness(c->steel, -0.2f));
-        box(b, (Vector3){ 0, HEAD_Y - 0.0f, rz * 1.2f }, (Vector3){ 0.022f, 0.09f, 0.018f }, ColorBrightness(c->steel, -0.2f));
-        crown += 0.08f;
-        break;
+    case HW_HELM: { /* a conical helm with a nasal, over a mail coif */
+        Color mail = ColorBrightness(c->steel, -0.25f);
+        cut(b, CUT_FACE, rz * 0.3f, Y + 0.06f);
+        ellipsoid_band(b, (Vector3){ 0, Y, -0.015f }, rx * 1.18f, ry * 1.12f, rz * 1.12f, 14, 5, -0.75f, 0.3f, mail);
+        cut(b, CUT_NONE, 0, 0);
+        loft(b, 0, -0.01f, (Ring[]){ { 1.5f, 0.1f, 0.09f, mail }, { 1.42f, 0.2f, 0.16f, mail }, { 1.36f, 0.25f, 0.2f, mail } }, 3, 16, false, false);
+        prism(b, (Vector3){ 0, Y + 0.03f, 0 }, 0.17f, rx * 1.22f, rz * 1.22f, 0.006f, 0.006f, 12, 0, c->steel);
+        prism(b, (Vector3){ 0, Y + 0.02f, 0 }, 0.025f, rx * 1.27f, rz * 1.27f, rx * 1.27f, rz * 1.27f, 12, 0, ColorBrightness(c->steel, -0.2f));
+        box(b, (Vector3){ 0, Y - 0.005f, rz * 1.22f }, (Vector3){ 0.02f, 0.09f, 0.016f }, ColorBrightness(c->steel, -0.2f));
+        crown = Y + 0.2f;
+    } break;
     default: break;
     }
     *top = crown;
 }
 
-/* The thing they carry in the right hand, which hangs at (0, -ARM_LEN, 0)
- * from the shoulder in arm space. */
+/* The thing they carry in the right hand; the hand is at (0, -ARM_LEN, 0)
+ * from the shoulder, in arm space. */
 static void build_prop(Builder *b, int prof, const PortraitColors *c)
 {
     Vector3 hand = { 0, -ARM_LEN - 0.02f, 0.02f };
@@ -336,14 +470,18 @@ static void build_prop(Builder *b, int prof, const PortraitColors *c)
     switch (prof) {
     case PROF_FARMER:        /* a staff */
     case PROF_HORSE_TRADER:
-        prism(b, (Vector3){ 0, -ARM_LEN - 0.5f, 0.03f }, 1.25f, 0.018f, 0.018f, 0.016f, 0.016f, 6, 0, wood);
+        prism(b, (Vector3){ 0, -ARM_LEN - 0.5f, 0.03f }, 1.25f, 0.018f, 0.018f, 0.016f, 0.016f, 8, 0, wood);
+        if (prof == PROF_FARMER) {   /* a sickle at the top */
+            box(b, (Vector3){ 0.05f, -ARM_LEN + 0.74f, 0.03f }, (Vector3){ 0.1f, 0.018f, 0.012f }, c->steel);
+        }
         break;
     case PROF_SOLDIER:       /* a spear */
-        prism(b, (Vector3){ 0, -ARM_LEN - 0.55f, 0.03f }, 1.75f, 0.016f, 0.016f, 0.016f, 0.016f, 6, 0, wood);
+        prism(b, (Vector3){ 0, -ARM_LEN - 0.55f, 0.03f }, 1.75f, 0.016f, 0.016f, 0.016f, 0.016f, 8, 0, wood);
         prism(b, (Vector3){ 0, -ARM_LEN + 1.2f, 0.03f }, 0.16f, 0.03f, 0.012f, 0.002f, 0.002f, 4, 0, c->steel);
+        prism(b, (Vector3){ 0, -ARM_LEN + 1.18f, 0.03f }, 0.025f, 0.022f, 0.022f, 0.02f, 0.02f, 8, 0, ColorBrightness(c->steel, -0.3f));
         break;
     case PROF_BLACKSMITH:    /* a hammer */
-        prism(b, (Vector3){ 0, hand.y - 0.05f, hand.z }, 0.3f, 0.014f, 0.014f, 0.014f, 0.014f, 6, 0, wood);
+        prism(b, (Vector3){ 0, hand.y - 0.05f, hand.z }, 0.3f, 0.014f, 0.014f, 0.014f, 0.014f, 8, 0, wood);
         box(b, (Vector3){ 0, hand.y + 0.25f, hand.z + 0.01f }, (Vector3){ 0.05f, 0.05f, 0.12f }, (Color){ 80, 82, 88, 255 });
         break;
     case PROF_SCRIBE:        /* a ledger */
@@ -352,14 +490,15 @@ static void build_prop(Builder *b, int prof, const PortraitColors *c)
         box(b, (Vector3){ 0.012f, hand.y + 0.02f, hand.z + 0.06f }, (Vector3){ 0.042f, 0.18f, 0.13f }, c->linen);
         break;
     case PROF_APOTHECARY:    /* a bottle */
-        prism(b, (Vector3){ 0, hand.y - 0.07f, hand.z + 0.03f }, 0.1f, 0.04f, 0.04f, 0.035f, 0.035f, 6, 0, (Color){ 150, 200, 140, 255 });
-        prism(b, (Vector3){ 0, hand.y + 0.03f, hand.z + 0.03f }, 0.05f, 0.014f, 0.014f, 0.014f, 0.014f, 6, 0, (Color){ 150, 110, 70, 255 });
+        prism(b, (Vector3){ 0, hand.y - 0.07f, hand.z + 0.03f }, 0.1f, 0.04f, 0.04f, 0.035f, 0.035f, 10, 0, (Color){ 150, 200, 140, 255 });
+        prism(b, (Vector3){ 0, hand.y + 0.03f, hand.z + 0.03f }, 0.05f, 0.014f, 0.014f, 0.014f, 0.014f, 8, 0, (Color){ 150, 110, 70, 255 });
         break;
-    case PROF_WEAVER:        /* a bolt of cloth under the arm */
-        box(b, (Vector3){ 0.02f, -ARM_LEN * 0.5f, 0.06f }, (Vector3){ 0.11f, 0.11f, 0.42f }, c->realm);
+    case PROF_WEAVER:        /* a bolt of cloth held upright */
+        prism(b, (Vector3){ 0.01f, hand.y - 0.26f, hand.z + 0.05f }, 0.5f, 0.05f, 0.05f, 0.05f, 0.05f, 10, 0, c->realm);
+        prism(b, (Vector3){ 0.01f, hand.y - 0.27f, hand.z + 0.05f }, 0.52f, 0.015f, 0.015f, 0.015f, 0.015f, 6, 0, (Color){ 120, 86, 56, 255 });
         break;
     case PROF_INNKEEPER:     /* a jug */
-        prism(b, (Vector3){ 0, hand.y - 0.1f, hand.z + 0.04f }, 0.16f, 0.055f, 0.055f, 0.045f, 0.045f, 6, 0, (Color){ 176, 120, 84, 255 });
+        prism(b, (Vector3){ 0, hand.y - 0.1f, hand.z + 0.04f }, 0.16f, 0.055f, 0.055f, 0.045f, 0.045f, 10, 0, (Color){ 176, 120, 84, 255 });
         break;
     case PROF_JEWELLER:      /* a small casket */
         box(b, (Vector3){ 0, hand.y - 0.02f, hand.z + 0.06f }, (Vector3){ 0.1f, 0.07f, 0.12f }, (Color){ 110, 64, 40, 255 });
@@ -395,9 +534,95 @@ static int profession_art(int prof)
     return g_art[prof].ok ? prof : -1;
 }
 
+/* Something sitting on the body's surface at height y, `out` beyond it. */
+static float front_z(const Ring *prof, int n, float y, float out)
+{
+    float rx, rz;
+    profile_at(prof, n, y, &rx, &rz);
+    return rz + out;
+}
+
+static void build_body(Builder *b, const Ring *prof, int n, int profession, const PortraitColors *c, Color cloth, bool robe)
+{
+    Color belt = { 92, 66, 44, 255 }, fur = { 128, 96, 64, 255 }, red = { 176, 52, 52, 255 };
+    loft(b, 0, 0, prof, n, BODY_SIDES, true, true);
+    float rx, rz;
+
+    switch (profession) {
+    case PROF_FARMER: case PROF_HORSE_TRADER:   /* a rope belt */
+        shell(b, prof, n, 0.955f, 0.985f, 0.01f, BODY_SIDES, ColorBrightness(cloth, -0.45f));
+        break;
+    case PROF_WEAVER:                           /* a sash in a bright dye */
+        shell(b, prof, n, 0.93f, 1.01f, 0.01f, BODY_SIDES, c->realm);
+        break;
+    default:
+        shell(b, prof, n, 0.94f, 1.0f, 0.009f, BODY_SIDES, belt);
+        box(b, (Vector3){ 0, 0.97f, front_z(prof, n, 0.97f, 0.014f) }, (Vector3){ 0.04f, 0.045f, 0.012f }, c->gold);   /* buckle */
+        break;
+    }
+
+    switch (profession) {
+    case PROF_MERCHANT:      /* fur collar, a gold chain and a pendant */
+        shell(b, prof, n, 1.28f, 1.45f, 0.016f, BODY_SIDES, fur);
+        cut(b, CUT_FRONT, 0.0f, 0.17f);
+        shell(b, prof, n, 1.19f, 1.215f, 0.012f, BODY_SIDES, c->gold);
+        cut(b, CUT_NONE, 0, 0);
+        box(b, (Vector3){ 0, 1.17f, front_z(prof, n, 1.17f, 0.016f) }, (Vector3){ 0.035f, 0.04f, 0.012f }, c->gold);
+        break;
+    case PROF_JEWELLER:
+        shell(b, prof, n, 1.40f, 1.43f, 0.01f, BODY_SIDES, c->gold);
+        cut(b, CUT_FRONT, 0.0f, 0.15f);
+        shell(b, prof, n, 1.22f, 1.24f, 0.012f, BODY_SIDES, c->gold);
+        cut(b, CUT_NONE, 0, 0);
+        ellipsoid(b, (Vector3){ 0, 1.2f, front_z(prof, n, 1.2f, 0.014f) }, 0.018f, 0.022f, 0.01f, 6, 4, (Color){ 200, 50, 70, 255 });
+        break;
+    case PROF_BLACKSMITH:    /* an apron with a bib */
+    case PROF_INNKEEPER: {
+        Color apron = profession == PROF_INNKEEPER ? c->linen : (Color){ 104, 70, 46, 255 };
+        cut(b, CUT_FRONT, 0.02f, 0.155f);
+        shell(b, prof, n, 0.6f, 1.25f, 0.013f, BODY_SIDES, apron);
+        cut(b, CUT_NONE, 0, 0);
+    } break;
+    case PROF_PRIEST:        /* white collar band and a gold cross */
+        shell(b, prof, n, 1.42f, 1.45f, 0.012f, BODY_SIDES, c->linen);
+        box(b, (Vector3){ 0, 1.2f, front_z(prof, n, 1.2f, 0.012f) }, (Vector3){ 0.022f, 0.11f, 0.012f }, c->gold);
+        box(b, (Vector3){ 0, 1.22f, front_z(prof, n, 1.22f, 0.014f) }, (Vector3){ 0.07f, 0.02f, 0.012f }, c->gold);
+        /* and a dark stole down the front */
+        cut(b, CUT_FRONT, 0.06f, 0.09f);
+        shell(b, prof, n, 0.5f, 1.42f, 0.006f, BODY_SIDES, mix(cloth, red, 0.5f));
+        cut(b, CUT_NONE, 0, 0);
+        break;
+    case PROF_SOLDIER:       /* a linen tabard over the mail, red cross in front */
+        cut(b, CUT_FRONT, 0.03f, 0.15f);
+        shell(b, prof, n, 0.58f, 1.37f, 0.014f, BODY_SIDES, c->linen);
+        cut(b, CUT_BACK, -0.03f, 0);
+        shell(b, prof, n, 0.58f, 1.37f, 0.014f, BODY_SIDES, c->linen);
+        cut(b, CUT_NONE, 0, 0);
+        box(b, (Vector3){ 0, 1.1f, front_z(prof, n, 1.1f, 0.022f) }, (Vector3){ 0.045f, 0.34f, 0.01f }, red);
+        box(b, (Vector3){ 0, 1.17f, front_z(prof, n, 1.17f, 0.024f) }, (Vector3){ 0.2f, 0.045f, 0.01f }, red);
+        break;
+    case PROF_APOTHECARY:    /* a satchel on the hip */
+        profile_at(prof, n, 0.9f, &rx, &rz);
+        box(b, (Vector3){ -(rx + 0.03f), 0.88f, 0.02f }, (Vector3){ 0.055f, 0.14f, 0.16f }, (Color){ 150, 110, 70, 255 });
+        box(b, (Vector3){ -(rx + 0.035f), 0.93f, 0.02f }, (Vector3){ 0.058f, 0.04f, 0.165f }, (Color){ 120, 86, 56, 255 });
+        break;
+    case PROF_SCRIBE:        /* an ink horn at the belt */
+        profile_at(prof, n, 0.92f, &rx, &rz);
+        prism(b, (Vector3){ rx + 0.02f, 0.86f, 0.03f }, 0.1f, 0.012f, 0.012f, 0.026f, 0.026f, 8, 0, (Color){ 214, 196, 160, 255 });
+        break;
+    case PROF_HORSE_TRADER:  /* a riding cloak down the back */
+        cut(b, CUT_BACK, -0.04f, 0);
+        shell(b, prof, n, 0.8f, 1.42f, 0.025f, BODY_SIDES, mix(ColorBrightness(cloth, -0.25f), c->realm, 0.25f));
+        cut(b, CUT_NONE, 0, 0);
+        break;
+    default: break;
+    }
+    (void)robe;
+}
+
 Figure3D figure3d_build(const World *w, int npcIndex)
 {
-    static Builder b;   /* ~250 KB: keep it off the stack */
+    static Builder b;   /* ~1 MB: keep it off the stack */
     const Npc *n = &w->npcs[npcIndex];
     PortraitParts p = portrait_parts(n);
     PortraitColors c = portrait_colors(n);
@@ -406,56 +631,19 @@ Figure3D figure3d_build(const World *w, int npcIndex)
     Figure3D f = { .profession = prof, .seed = s, .art = -1 };
     b.tris = 0;
     b.m = MatrixIdentity();
+    b.cut = CUT_NONE;
 
-    Color cloth = c.cloth, hose = ColorBrightness(cloth, -0.35f), shoe = { 62, 46, 38, 255 };
-    Color belt = { 92, 66, 44, 255 };
+    Color cloth = prof == PROF_SOLDIER ? ColorBrightness(c.steel, -0.25f) : c.cloth;   /* soldiers: mail under the tabard */
+    Color hose = ColorBrightness(c.cloth, -0.35f), shoe = { 62, 46, 38, 255 };
     float bulk = 1.0f + ((int)(hsh(s, 30) % 5) - 2) * 0.04f;   /* some are stouter */
     bool robe = long_robe(prof);
 
-    /* Body: robe or tunic, torso, belt, neck, and the profession's marks. */
-    if (robe) {
-        prism(&b, (Vector3){ 0, 0.02f, 0 }, WAIST_Y - 0.02f, 0.27f * bulk, 0.24f * bulk, 0.19f * bulk, 0.15f * bulk, 6, PI / 6, cloth);
-        for (int e = -1; e <= 1; e += 2) box(&b, (Vector3){ e * 0.08f, 0.025f, 0.12f }, (Vector3){ 0.08f, 0.05f, 0.14f }, shoe);
-    } else {
-        prism(&b, (Vector3){ 0, HIP_Y - 0.3f, 0 }, WAIST_Y - HIP_Y + 0.3f, 0.25f * bulk, 0.2f * bulk, 0.19f * bulk, 0.15f * bulk, 6, PI / 6, cloth);
-    }
-    prism(&b, (Vector3){ 0, WAIST_Y, 0 }, SHOULDER_Y - WAIST_Y, 0.19f * bulk, 0.15f * bulk, 0.23f, 0.15f, 6, PI / 6, cloth);
-    prism(&b, (Vector3){ 0, SHOULDER_Y - 0.04f, 0 }, 0.06f, 0.23f, 0.15f, 0.12f, 0.1f, 6, PI / 6, ColorBrightness(cloth, 0.06f));
-    prism(&b, (Vector3){ 0, WAIST_Y - 0.03f, 0 }, 0.06f, 0.198f * bulk, 0.158f * bulk, 0.198f * bulk, 0.158f * bulk, 6, PI / 6, belt);
-    prism(&b, (Vector3){ 0, SHOULDER_Y + 0.01f, 0 }, NECK_Y - SHOULDER_Y + 0.08f, 0.05f, 0.05f, 0.05f, 0.05f, 6, 0, c.skin);
-    switch (prof) {
-    case PROF_MERCHANT:      /* fur collar and a gold chain */
-        prism(&b, (Vector3){ 0, SHOULDER_Y - 0.03f, 0 }, 0.06f, 0.24f, 0.17f, 0.14f, 0.12f, 6, PI / 6, (Color){ 128, 96, 64, 255 });
-        box(&b, (Vector3){ 0, SHOULDER_Y - 0.12f, 0.155f }, (Vector3){ 0.04f, 0.04f, 0.02f }, c.gold);
-        break;
-    case PROF_JEWELLER:
-        box(&b, (Vector3){ 0, SHOULDER_Y - 0.1f, 0.155f }, (Vector3){ 0.035f, 0.035f, 0.02f }, (Color){ 200, 50, 70, 255 });
-        prism(&b, (Vector3){ 0, SHOULDER_Y - 0.02f, 0 }, 0.02f, 0.2f, 0.152f, 0.16f, 0.13f, 6, PI / 6, c.gold);
-        break;
-    case PROF_BLACKSMITH:    /* leather apron */
-    case PROF_INNKEEPER:
-        box(&b, (Vector3){ 0, (WAIST_Y + SHOULDER_Y) * 0.5f - 0.2f, 0.14f * bulk + 0.01f }, (Vector3){ 0.26f, 0.62f, 0.02f },
-            prof == PROF_INNKEEPER ? c.linen : (Color){ 104, 70, 46, 255 });
-        break;
-    case PROF_PRIEST:        /* white band and a gold cross */
-        prism(&b, (Vector3){ 0, SHOULDER_Y + 0.01f, 0 }, 0.03f, 0.08f, 0.07f, 0.065f, 0.065f, 6, 0, c.linen);
-        box(&b, (Vector3){ 0, SHOULDER_Y - 0.16f, 0.16f }, (Vector3){ 0.025f, 0.11f, 0.02f }, c.gold);
-        box(&b, (Vector3){ 0, SHOULDER_Y - 0.14f, 0.16f }, (Vector3){ 0.07f, 0.022f, 0.02f }, c.gold);
-        break;
-    case PROF_SOLDIER:       /* mail shirt under a linen tabard with a red cross */
-        box(&b, (Vector3){ 0, (WAIST_Y + SHOULDER_Y) * 0.5f - 0.08f, 0.15f }, (Vector3){ 0.3f, 0.58f, 0.02f }, c.linen);
-        box(&b, (Vector3){ 0, (WAIST_Y + SHOULDER_Y) * 0.5f - 0.04f, 0.162f }, (Vector3){ 0.05f, 0.32f, 0.01f }, (Color){ 176, 52, 52, 255 });
-        box(&b, (Vector3){ 0, (WAIST_Y + SHOULDER_Y) * 0.5f + 0.04f, 0.162f }, (Vector3){ 0.2f, 0.05f, 0.01f }, (Color){ 176, 52, 52, 255 });
-        break;
-    case PROF_APOTHECARY:    /* a satchel on the hip */
-        box(&b, (Vector3){ -0.2f, WAIST_Y - 0.08f, 0.02f }, (Vector3){ 0.06f, 0.14f, 0.16f }, (Color){ 150, 110, 70, 255 });
-        break;
-    case PROF_FARMER:        /* a rope belt instead of leather */
-    case PROF_HORSE_TRADER:
-        prism(&b, (Vector3){ 0, WAIST_Y - 0.02f, 0 }, 0.035f, 0.2f * bulk, 0.16f * bulk, 0.2f * bulk, 0.16f * bulk, 6, PI / 6, ColorBrightness(cloth, -0.45f));
-        break;
-    default: break;
-    }
+    Ring prof_r[16];
+    int pn = body_profile(prof_r, robe, bulk, cloth, ColorBrightness(cloth, -0.18f));
+    build_body(&b, prof_r, pn, prof, &c, cloth, robe);
+    if (robe)   /* toes out from under the hem */
+        for (int e = -1; e <= 1; e += 2)
+            ellipsoid_band(&b, (Vector3){ e * 0.085f, 0.017f, 0.17f }, 0.048f, 0.05f, 0.1f, 10, 5, -0.35f, PI / 2, shoe);
     f.part[FIG_BODY] = finish(&b, &f.triangles);
     f.used[FIG_BODY] = true;
 
@@ -466,26 +654,33 @@ Figure3D figure3d_build(const World *w, int npcIndex)
     f.pivot[FIG_HEAD] = (Vector3){ 0, NECK_Y, 0 };
     f.height = top;
 
-    /* Arms: built hanging from the shoulder at the origin, moved there by
-     * the builder's matrix so the pivot is the shoulder. */
+    /* Arms, built hanging from the shoulder joint at the origin: a ball
+     * tucked into the torso, upper arm, elbow, forearm, cuff and hand. */
     for (int side = 0; side < 2; side++) {
-        float x = (side ? -ARM_X : ARM_X) * (0.96f + 0.04f * bulk);
-        b.m = MatrixMultiply(MatrixRotateZ(side ? -0.06f : 0.06f), MatrixTranslate(x, SHOULDER_Y - 0.03f, 0));
-        Color sleeve = prof == PROF_SOLDIER ? ColorBrightness(c.steel, -0.25f) : ColorBrightness(cloth, -0.05f);
-        prism(&b, (Vector3){ 0, -ARM_LEN + 0.06f, 0 }, ARM_LEN, 0.05f, 0.05f, 0.065f, 0.065f, 6, 0, sleeve);
-        ellipsoid(&b, (Vector3){ 0, -ARM_LEN + 0.03f, 0.01f }, 0.04f, 0.05f, 0.045f, 6, 3, c.skin);
+        float x = side ? -ARM_X : ARM_X;
+        b.m = MatrixMultiply(MatrixRotateZ(side ? -0.16f : 0.16f), MatrixTranslate(x, SHOULDER_Y, 0));
+        Color sleeve = ColorBrightness(cloth, -0.04f), cuffC = robe ? ColorBrightness(cloth, -0.18f) : sleeve;
+        float cuffR = robe ? 0.066f : 0.05f;
+        ellipsoid(&b, (Vector3){ 0, 0, 0 }, 0.066f, 0.062f, 0.07f, 12, 6, sleeve);
+        loft(&b, 0, 0, (Ring[]){ { 0.0f, 0.062f, 0.062f, sleeve }, { -0.27f, 0.054f, 0.056f, sleeve }, { -0.30f, 0.052f, 0.054f, sleeve },
+                                 { -0.48f, 0.046f, 0.048f, cuffC }, { -0.50f, cuffR, cuffR, cuffC }, { -0.535f, cuffR, cuffR, cuffC } },
+             6, LIMB_SIDES, false, true);
+        ellipsoid(&b, (Vector3){ 0, -0.585f, 0.008f }, 0.032f, 0.05f, 0.042f, 8, 5, c.skin);
+        ellipsoid(&b, (Vector3){ side ? 0.012f : -0.012f, -0.57f, 0.036f }, 0.014f, 0.028f, 0.014f, 6, 3, c.skin);   /* thumb */
         if (side == 1) build_prop(&b, prof, &c);
         int part = side ? FIG_ARM_R : FIG_ARM_L;
         f.part[part] = finish(&b, &f.triangles);
         f.used[part] = true;
-        f.pivot[part] = (Vector3){ x, SHOULDER_Y - 0.03f, 0 };
+        f.pivot[part] = (Vector3){ x, SHOULDER_Y, 0 };
     }
-    /* Legs (short tunics only): hose and shoes, from the hip. */
+    /* Legs (short tunics only): hose with a knee, and shoes. */
     if (!robe) {
         for (int side = 0; side < 2; side++) {
-            float x = side ? -0.09f : 0.09f;
-            prism(&b, (Vector3){ x, 0.05f, 0 }, HIP_Y - 0.05f, 0.055f, 0.06f, 0.075f, 0.075f, 6, 0, hose);
-            box(&b, (Vector3){ x, 0.03f, 0.035f }, (Vector3){ 0.09f, 0.06f, 0.2f }, shoe);
+            float x = side ? -0.085f : 0.085f;
+            loft(&b, x, 0, (Ring[]){ { HIP_Y, 0.08f, 0.08f, hose }, { 0.55f, 0.062f, 0.065f, hose }, { 0.47f, 0.056f, 0.06f, hose },
+                                     { 0.30f, 0.05f, 0.055f, hose }, { 0.10f, 0.042f, 0.045f, hose }, { 0.06f, 0.042f, 0.045f, hose } },
+                 6, LIMB_SIDES, true, true);
+            ellipsoid_band(&b, (Vector3){ x, 0.017f, 0.035f }, 0.048f, 0.05f, 0.105f, 10, 5, -0.35f, PI / 2, shoe);
             int part = side ? FIG_LEG_R : FIG_LEG_L;
             f.part[part] = finish(&b, &f.triangles);
             f.used[part] = true;
