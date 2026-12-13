@@ -76,6 +76,11 @@ void figure3d_draw(const Figure3D *f, Matrix world, FigurePose pose);
 /* Direction the sunlight comes from, in world space (normalised here). */
 void figure3d_set_sun(Vector3 toSun);
 
+/* A still head-and-shoulders thumbnail of trader npcIndex, size x size
+ * pixels on a plaster ground; rendered once and cached (a few dozen). Like
+ * figure3d_portrait, the texture is upside down. */
+Texture2D figure3d_thumb(const struct World *w, int npcIndex, int size);
+
 /* Pack animals: walking legs, saddle cloth and bags. Metres, feet at the
  * origin, facing +Z, about 2 m long. */
 typedef enum AnimalKind { ANIMAL_HORSE, ANIMAL_CAMEL } AnimalKind;

@@ -56,6 +56,7 @@ static bool g_pBackUsed;
 static Figure3D g_pFig;
 static int g_pNpc = -1;
 static const World *g_pWorld;
+static uint32_t g_pSeed;   /* the same World struct is reused by every new game */
 static RenderTexture2D g_pRt;
 
 void figure3d_set_sun(Vector3 toSun)
@@ -76,9 +77,12 @@ void figure3d_init(void)
     figure3d_set_sun((Vector3){ 0.45f, 0.8f, 0.55f });
 }
 
+static void thumbs_free(void);
+
 void figure3d_shutdown(void)
 {
     if (!g_ready) return;
+    thumbs_free();
     for (int i = 0; i < PROF_COUNT; i++)
         if (g_art[i].ok) {
             if (g_art[i].anims) UnloadModelAnimations(g_art[i].anims, g_art[i].animCount);
@@ -1066,7 +1070,7 @@ Texture2D figure3d_portrait(const World *w, int npcIndex, int pxW, int pxH, Expr
         g_pRt = LoadRenderTexture(tw, th);
         SetTextureFilter(g_pRt.texture, TEXTURE_FILTER_BILINEAR);
     }
-    if (npcIndex != g_pNpc || w != g_pWorld) {   /* a new trader (or a new world under the same index) */
+    if (npcIndex != g_pNpc || w != g_pWorld || w->seed != g_pSeed) {   /* a new trader (or a new world under the same index) */
         if (g_pNpc >= 0) figure3d_free(&g_pFig);
         g_pFig = figure3d_build(w, npcIndex);
         PortraitColors pc = portrait_colors(&w->npcs[npcIndex]);
@@ -1075,6 +1079,7 @@ Texture2D figure3d_portrait(const World *w, int npcIndex, int pxW, int pxH, Expr
         g_pBackUsed = true;
         g_pNpc = npcIndex;
         g_pWorld = w;
+        g_pSeed = w->seed;
     }
     FigurePose pose = { .time = time };
     expression_pose(e, react, &pose);
@@ -1130,6 +1135,69 @@ Texture2D figure3d_portrait(const World *w, int npcIndex, int pxW, int pxH, Expr
     EndTextureMode();
     rlSetClipPlanes(nearWas, farWas);
     return g_pRt.texture;
+}
+
+/* ------------------------------------------------------------ thumbnails */
+
+#define THUMB_CACHE 24
+static struct { RenderTexture2D rt; uint32_t seed; int npc, size; unsigned used; } g_thumbs[THUMB_CACHE];
+static unsigned g_thumbClock;
+
+static void thumbs_free(void)
+{
+    for (int i = 0; i < THUMB_CACHE; i++)
+        if (g_thumbs[i].rt.id) UnloadRenderTexture(g_thumbs[i].rt);
+    memset(g_thumbs, 0, sizeof g_thumbs);
+}
+
+Texture2D figure3d_thumb(const World *w, int npcIndex, int size)
+{
+    figure3d_init();
+    size = Clamp(size, 16, 256) * 2;
+    int slot = 0;
+    for (int i = 0; i < THUMB_CACHE; i++) {
+        if (g_thumbs[i].rt.id && g_thumbs[i].seed == w->seed && g_thumbs[i].npc == npcIndex && g_thumbs[i].size == size) {
+            g_thumbs[i].used = ++g_thumbClock;
+            return g_thumbs[i].rt.texture;
+        }
+        if (g_thumbs[i].used < g_thumbs[slot].used) slot = i;   /* the least recently used (or empty) */
+    }
+    if (g_thumbs[slot].rt.id && g_thumbs[slot].size != size) { UnloadRenderTexture(g_thumbs[slot].rt); g_thumbs[slot].rt.id = 0; }
+    if (!g_thumbs[slot].rt.id) {
+        g_thumbs[slot].rt = LoadRenderTexture(size, size);
+        SetTextureFilter(g_thumbs[slot].rt.texture, TEXTURE_FILTER_BILINEAR);
+    }
+    g_thumbs[slot].seed = w->seed;
+    g_thumbs[slot].npc = npcIndex;
+    g_thumbs[slot].size = size;
+    g_thumbs[slot].used = ++g_thumbClock;
+
+    const Npc *n = &w->npcs[npcIndex];
+    Figure3D f = figure3d_build(w, npcIndex);
+    PortraitColors pc = portrait_colors(n);
+    Color plaster = ColorBrightness(ColorLerp(pc.linen, pc.realm, 0.2f), -0.34f);
+    float top = fmaxf(f.height, 1.82f) + 0.06f, span = 0.54f;
+    Camera3D cam = { .up = { 0, 1, 0 }, .fovy = 24, .projection = CAMERA_PERSPECTIVE };
+    cam.target = (Vector3){ 0, top - span * 0.5f, 0 };
+    cam.position = (Vector3){ 0, cam.target.y + 0.08f, span * 0.5f / tanf(cam.fovy * 0.5f * DEG2RAD) };
+    /* A still: no blink, the neutral face, a quarter turn toward the goods. */
+    FigurePose pose = { .time = 0.0f, .face = figure3d_face(EXPR_NEUTRAL) };
+    bool blinkWas = g_noBlink;
+    g_noBlink = true;
+    double nearWas = rlGetCullDistanceNear(), farWas = rlGetCullDistanceFar();
+    rlSetClipPlanes(0.05, 50.0);
+    BeginTextureMode(g_thumbs[slot].rt);
+    ClearBackground(plaster);
+    BeginMode3D(cam);
+    figure3d_set_sun((Vector3){ 0.35f, 0.65f, 0.9f });
+    figure3d_draw(&f, MatrixRotateY(-0.3f), pose);
+    figure3d_set_sun((Vector3){ 0.45f, 0.8f, 0.55f });
+    EndMode3D();
+    EndTextureMode();
+    rlSetClipPlanes(nearWas, farWas);
+    g_noBlink = blinkWas;
+    figure3d_free(&f);
+    return g_thumbs[slot].rt.texture;
 }
 
 /* ------------------------------------------------------------ viewer */

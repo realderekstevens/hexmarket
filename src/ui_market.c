@@ -787,8 +787,16 @@ static void stall(App *app, int npcIndex)
                        .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
            .backgroundColor = cc(selected ? NORD2 : (hover ? NORD1 : dim(NORD1, 120))), .cornerRadius = CLAY_CORNER_RADIUS(10),
            .border = { .color = cca(NORD8, selected ? 255 : 0), .width = CLAY_BORDER_OUTSIDE(selected ? 2 : 0) } }) {
+        const UiImage *thumb = portrait_thumb(w, npcIndex);
+        if (app->settings.traders3d) {   /* one still per stall in view, upside down like any render texture */
+            static UiImage thumbs3d[64];
+            UiImage *t = &thumbs3d[npcIndex % 64];
+            t->tex = figure3d_thumb(w, npcIndex, (int)(PORTRAIT_THUMB * app->uiScale + 0.5f));
+            t->src = (Rectangle){ 0, 0, (float)t->tex.width, -(float)t->tex.height };
+            thumb = t;
+        }
         CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(PORTRAIT_THUMB), CLAY_SIZING_FIXED(PORTRAIT_THUMB) } },
-               .image = { .imageData = (void *)portrait_thumb(w, npcIndex) },
+               .image = { .imageData = (void *)thumb },
                .border = { .color = cca(realm->color, 200), .width = CLAY_BORDER_OUTSIDE(1) } }) {}
         CLAY({ .layout = { .childGap = 1, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
             CLAY_TEXT(ui_str(n->name), ui_text(FONT_BOLD, 17, NORD6));
