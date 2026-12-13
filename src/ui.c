@@ -849,7 +849,7 @@ static void title_layout(App *app)
     int n = 0;
     if (app_map_playable(app->mapSelected)) {
         if (app->hasSave) items[n++] = (MenuItem){ "Continue", ui_str(app->saveSummary), MA_CONTINUE };
-        items[n++] = (MenuItem){ "New game", CLAY_STRING("Earth, Anno 1300, or the Hanse, Anno 1400"), MA_NEW };
+        items[n++] = (MenuItem){ "New game", CLAY_STRING("The Hanse, Anno 1400, or Earth, Anno 1300"), MA_NEW };
     } else {
         items[n++] = (MenuItem){ "Explore", app->mapLoaded == app->mapSelected ? CLAY_STRING("Fly over the map") : CLAY_STRING("Build the map and fly over it"), MA_EXPLORE };
     }
@@ -877,7 +877,8 @@ static void title_layout(App *app)
             }
             CLAY_TEXT(CLAY_STRING("HEXMARKET"), CLAY_TEXT_CONFIG({ .fontId = FONT_BOLD, .fontSize = 68, .letterSpacing = 10,
                                                                    .textColor = cc(NORD6), .wrapMode = CLAY_TEXT_WRAP_NONE }));
-            CLAY_TEXT(CLAY_STRING("A merchant's road across the medieval world. Buy where goods are cheap, cross steppe and sea, and sell to traders who each want something different."),
+            CLAY_TEXT(m->world ? CLAY_STRING("A merchant of the Hanse. Buy where goods are cheap, sail the Baltic and the North Sea, and sell to traders who each want something different.")
+                               : CLAY_STRING("A merchant's road across the medieval world. Buy where goods are cheap, cross steppe and sea, and sell to traders who each want something different."),
                       CLAY_TEXT_CONFIG({ .fontId = FONT_REGULAR, .fontSize = 17, .lineHeight = 30, .textColor = cca(NORD4, 205) }));
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(14) } } }) {}
 
