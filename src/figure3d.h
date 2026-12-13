@@ -23,6 +23,19 @@ struct World;
 
 enum { FIG_BODY, FIG_HEAD, FIG_ARM_L, FIG_ARM_R, FIG_LEG_L, FIG_LEG_R, FIG_PARTS };
 
+typedef enum MouthShape { MOUTH_FLAT, MOUTH_SMILE, MOUTH_GRIN, MOUTH_FROWN, MOUTH_TIGHT, MOUTH_OPEN, MOUTH_COUNT } MouthShape;
+
+/* The moving parts of a face, in metres and radians. All zero is a calm,
+ * open-eyed face with a flat mouth. */
+typedef struct FaceShape {
+    float browL, browR;     /* raise each brow (the figure's left is +x) */
+    float browTilt;         /* + lifts the inner ends (worry), - drops them (anger) */
+    float lid;              /* upper lids closed 0..1 */
+    float lookX, lookY;     /* pupils off centre */
+    float mouthX, mouthTilt;/* mouth pushed to one side and tilted */
+    int mouth;              /* MouthShape */
+} FaceShape;
+
 typedef struct Figure3D {
     Mesh part[FIG_PARTS];
     bool used[FIG_PARTS];
@@ -32,6 +45,9 @@ typedef struct Figure3D {
     uint32_t seed;
     float height;               /* top of the headwear, in metres */
     int art;                    /* index of a loaded .glb override, or -1 */
+    /* Face pieces drawn over the head, moved by FaceShape. */
+    Mesh brow, lid, pupil, mouth[MOUTH_COUNT];
+    bool hasFace;
 } Figure3D;
 
 /* How a figure stands this frame. */
@@ -40,7 +56,12 @@ typedef struct FigurePose {
     float walk;     /* 0 standing .. 1 walking */
     float headYaw;  /* radians, + turns to the figure's left */
     float nod;      /* radians, + looks down */
+    FaceShape face; /* blinks are added from `time` */
 } FigurePose;
+
+/* The face for an expression (looks.h). */
+FaceShape figure3d_face(Expression e);
+const char *figure3d_expression_name(Expression e);
 
 void figure3d_init(void);       /* after the window exists */
 void figure3d_shutdown(void);

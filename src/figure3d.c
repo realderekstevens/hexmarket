@@ -371,7 +371,7 @@ static void build_head(Builder *b, const PortraitParts *p, const PortraitColors 
     float rx = 0.102f * HEAD_SHAPE[p->head % LOOK_HEADS][0], ry = 0.128f * HEAD_SHAPE[p->head % LOOK_HEADS][1], rz = 0.112f;
     const float Y = HEAD_Y;
     Color skin = c->skin, skinDark = ColorBrightness(skin, -0.12f);
-    Color white = { 236, 232, 224, 255 }, dark = { 40, 36, 40, 255 };
+    Color white = { 236, 232, 224, 255 };
     bool bald = p->hair == 8 || p->hair == 9;
     bool longHair = p->hair == 5 || p->hair == 6;
 
@@ -385,8 +385,6 @@ static void build_head(Builder *b, const PortraitParts *p, const PortraitColors 
     /* Eyes (whites and pupils), brows, nose, mouth. */
     for (int e = -1; e <= 1; e += 2) {
         box(b, (Vector3){ e * 0.038f, Y + 0.018f, 0.1f }, (Vector3){ 0.03f, 0.016f, 0.012f }, white);
-        box(b, (Vector3){ e * 0.036f, Y + 0.018f, 0.1065f }, (Vector3){ 0.014f, 0.016f, 0.006f }, dark);
-        box(b, (Vector3){ e * 0.04f, Y + 0.048f, 0.096f }, (Vector3){ 0.038f, 0.009f, 0.012f }, bald ? ColorBrightness(skin, -0.35f) : ColorBrightness(c->hair, -0.1f));
     }
     Vector3 nose[4] = { { 0, Y - 0.02f, rz + 0.03f }, { -0.018f, Y - 0.036f, rz - 0.012f },
                         { 0.018f, Y - 0.036f, rz - 0.012f }, { 0, Y + 0.028f, rz - 0.008f } };
@@ -394,7 +392,6 @@ static void build_head(Builder *b, const PortraitParts *p, const PortraitColors 
     tri(b, nose[0], nose[1], nose[2], nin, ColorBrightness(skin, -0.1f));
     tri(b, nose[0], nose[1], nose[3], nin, skin);
     tri(b, nose[0], nose[2], nose[3], nin, skin);
-    box(b, (Vector3){ 0, Y - 0.07f, 0.104f }, (Vector3){ 0.045f, 0.01f, 0.012f }, mix(ColorBrightness(skin, -0.4f), (Color){ 150, 60, 60, 255 }, 0.35f));
 
     int hw = p->headwear;
     bool covers = hw == HW_HOOD || hw == HW_TURBAN || hw == HW_HELM || hw == HW_COIF;
@@ -653,6 +650,116 @@ static void build_mantle(Builder *b, const PortraitParts *p, const PortraitColor
     }
 }
 
+/* ------------------------------------------------------------ the face */
+
+/* Where the face pieces sit, in figure space (the head mesh's). */
+#define EYE_X    0.038f
+#define EYE_Y    (HEAD_Y + 0.018f)
+#define EYE_TOP  (HEAD_Y + 0.027f)
+#define BROW_X   0.04f
+#define BROW_Y   (HEAD_Y + 0.048f)
+#define MOUTH_Y  (HEAD_Y - 0.07f)
+
+/* Brow, lid and pupil are built at the origin and placed each frame; the
+ * mouths are built in place. */
+static void build_face(Builder *b, Figure3D *f, const PortraitParts *p, const PortraitColors *c)
+{
+    bool bald = p->hair == 8 || p->hair == 9;
+    Color browC = bald ? ColorBrightness(c->skin, -0.35f) : ColorBrightness(c->hair, -0.1f);
+    Color lip = mix(ColorBrightness(c->skin, -0.4f), (Color){ 150, 60, 60, 255 }, 0.35f);
+    Color dark = { 40, 36, 40, 255 }, inside = { 70, 34, 38, 255 }, teeth = { 236, 232, 224, 255 };
+    int unused = 0;
+    box(b, (Vector3){ 0 }, (Vector3){ 0.038f, 0.009f, 0.012f }, browC);
+    f->brow = finish(b, &unused);
+    box(b, (Vector3){ 0, -0.5f, 0 }, (Vector3){ 0.034f, 1.0f, 0.004f }, ColorBrightness(c->skin, -0.04f));   /* top at 0, scaled in y */
+    f->lid = finish(b, &unused);
+    box(b, (Vector3){ 0 }, (Vector3){ 0.014f, 0.016f, 0.006f }, dark);
+    f->pupil = finish(b, &unused);
+
+    const float z = 0.104f;
+    for (int m = 0; m < MOUTH_COUNT; m++) {
+        switch (m) {
+        case MOUTH_FLAT:
+            box(b, (Vector3){ 0, MOUTH_Y, z }, (Vector3){ 0.045f, 0.01f, 0.012f }, lip);
+            break;
+        case MOUTH_TIGHT:   /* pressed thin */
+            box(b, (Vector3){ 0, MOUTH_Y, z }, (Vector3){ 0.036f, 0.006f, 0.012f }, ColorBrightness(lip, -0.15f));
+            break;
+        case MOUTH_SMILE: case MOUTH_FROWN: {   /* a flat middle and corners turned up or down */
+            float up = m == MOUTH_SMILE ? 1.0f : -1.0f;
+            box(b, (Vector3){ 0, MOUTH_Y, z }, (Vector3){ 0.026f, 0.009f, 0.012f }, lip);
+            for (int e = -1; e <= 1; e += 2) {
+                b->m = MatrixMultiply(MatrixRotateZ(e * up * 0.65f), MatrixTranslate(e * 0.021f, MOUTH_Y + up * 0.006f, z - 0.001f));
+                box(b, (Vector3){ 0 }, (Vector3){ 0.022f, 0.009f, 0.014f }, lip);
+                b->m = MatrixIdentity();
+            }
+        } break;
+        case MOUTH_GRIN:    /* open in a smile, teeth showing */
+            box(b, (Vector3){ 0, MOUTH_Y - 0.002f, z }, (Vector3){ 0.04f, 0.016f, 0.012f }, inside);
+            box(b, (Vector3){ 0, MOUTH_Y + 0.003f, z + 0.002f }, (Vector3){ 0.034f, 0.005f, 0.01f }, teeth);
+            for (int e = -1; e <= 1; e += 2) {
+                b->m = MatrixMultiply(MatrixRotateZ(e * 0.65f), MatrixTranslate(e * 0.025f, MOUTH_Y + 0.007f, z - 0.001f));
+                box(b, (Vector3){ 0 }, (Vector3){ 0.018f, 0.009f, 0.014f }, lip);
+                b->m = MatrixIdentity();
+            }
+            break;
+        case MOUTH_OPEN:    /* speaking, or shouting */
+            box(b, (Vector3){ 0, MOUTH_Y - 0.004f, z - 0.001f }, (Vector3){ 0.03f, 0.024f, 0.012f }, inside);
+            box(b, (Vector3){ 0, MOUTH_Y + 0.008f, z + 0.001f }, (Vector3){ 0.032f, 0.006f, 0.012f }, lip);
+            box(b, (Vector3){ 0, MOUTH_Y - 0.016f, z + 0.001f }, (Vector3){ 0.03f, 0.006f, 0.012f }, lip);
+            break;
+        }
+        f->mouth[m] = finish(b, &unused);
+    }
+    f->hasFace = true;
+}
+
+FaceShape figure3d_face(Expression e)
+{
+    switch (e) {
+    case EXPR_PLEASED:     return (FaceShape){ .browL = 0.004f, .browR = 0.004f, .browTilt = 0.08f, .lid = 0.2f, .mouth = MOUTH_SMILE };
+    case EXPR_SMILING:     return (FaceShape){ .browL = 0.006f, .browR = 0.006f, .browTilt = 0.05f, .lid = 0.38f, .mouth = MOUTH_GRIN };
+    case EXPR_DOUBTFUL:    return (FaceShape){ .browL = 0.009f, .browR = -0.002f, .browTilt = 0.0f, .lid = 0.25f, .lookX = -0.004f,
+                                               .mouthX = 0.006f, .mouthTilt = -0.14f, .mouth = MOUTH_TIGHT };
+    case EXPR_STERN:       return (FaceShape){ .browL = -0.004f, .browR = -0.004f, .browTilt = -0.28f, .lid = 0.36f, .mouth = MOUTH_TIGHT };
+    case EXPR_THINKING:    return (FaceShape){ .browL = 0.007f, .browR = 0.001f, .browTilt = 0.12f, .lid = 0.1f, .lookX = 0.004f, .lookY = 0.004f,
+                                               .mouthX = -0.005f, .mouthTilt = 0.1f, .mouth = MOUTH_FLAT };
+    case EXPR_ANGRY:       return (FaceShape){ .browL = -0.006f, .browR = -0.006f, .browTilt = -0.5f, .lid = 0.3f, .mouth = MOUTH_OPEN };
+    case EXPR_TURNED_AWAY: return (FaceShape){ .browL = -0.002f, .browR = -0.002f, .browTilt = -0.15f, .lid = 0.5f, .lookX = -0.005f, .mouth = MOUTH_FROWN };
+    default:               return (FaceShape){ .lid = 0.12f, .mouth = MOUTH_FLAT };
+    }
+}
+
+const char *figure3d_expression_name(Expression e)
+{
+    static const char *NAMES[EXPR_COUNT] = { "neutral", "pleased", "doubtful", "stern", "thinking", "angry", "smiling", "turned away" };
+    return e >= 0 && e < EXPR_COUNT ? NAMES[e] : "?";
+}
+
+static bool g_noBlink;   /* still frames for the face sheet */
+
+static void draw_face(const Figure3D *f, Matrix head, const FaceShape *fs, float t)
+{
+    if (!f->hasFace) return;
+    float lid = Clamp(fs->lid, 0, 1);
+    float period = 3.2f + (f->seed % 7) * 0.4f, ph = fmodf(t, period);
+    if (!g_noBlink && ph < 0.14f) lid = fmaxf(lid, 1.0f - fabsf(ph - 0.07f) / 0.07f);   /* a blink */
+    for (int e = -1; e <= 1; e += 2) {
+        float x = e * EYE_X, raise = e > 0 ? fs->browL : fs->browR;
+        Matrix m = MatrixMultiply(MatrixRotateZ(-e * fs->browTilt), MatrixTranslate(e * BROW_X, BROW_Y + raise, 0.096f));
+        DrawMesh(f->brow, g_material, MatrixMultiply(m, head));
+        m = MatrixTranslate(x - e * 0.002f + fs->lookX, EYE_Y + fs->lookY, 0.1065f);
+        DrawMesh(f->pupil, g_material, MatrixMultiply(m, head));
+        if (lid > 0.02f) {
+            m = MatrixMultiply(MatrixScale(1, 0.019f * lid, 1), MatrixTranslate(x, EYE_TOP, 0.1105f));
+            DrawMesh(f->lid, g_material, MatrixMultiply(m, head));
+        }
+    }
+    int mouth = fs->mouth >= 0 && fs->mouth < MOUTH_COUNT ? fs->mouth : MOUTH_FLAT;
+    Matrix m = MatrixMultiply(MatrixMultiply(MatrixTranslate(0, -MOUTH_Y, 0), MatrixRotateZ(fs->mouthTilt)), MatrixTranslate(fs->mouthX, MOUTH_Y, 0));
+    DrawMesh(f->mouth[mouth], g_material, MatrixMultiply(m, head));
+}
+
 Figure3D figure3d_build(const World *w, int npcIndex)
 {
     static Builder b;   /* ~1 MB: keep it off the stack */
@@ -685,6 +792,7 @@ Figure3D figure3d_build(const World *w, int npcIndex)
     build_head(&b, &p, &c, s, &top);
     f.part[FIG_HEAD] = finish(&b, &f.triangles);
     f.used[FIG_HEAD] = true;
+    build_face(&b, &f, &p, &c);
     f.pivot[FIG_HEAD] = (Vector3){ 0, NECK_Y, 0 };
     f.height = top;
 
@@ -729,6 +837,12 @@ void figure3d_free(Figure3D *f)
 {
     for (int i = 0; i < FIG_PARTS; i++)
         if (f->used[i]) UnloadMesh(f->part[i]);
+    if (f->hasFace) {
+        UnloadMesh(f->brow);
+        UnloadMesh(f->lid);
+        UnloadMesh(f->pupil);
+        for (int i = 0; i < MOUTH_COUNT; i++) UnloadMesh(f->mouth[i]);
+    }
     memset(f, 0, sizeof *f);
 }
 
@@ -773,6 +887,7 @@ void figure3d_draw(const Figure3D *f, Matrix world, FigurePose pose)
         }
         Matrix m = i == FIG_BODY ? body : about(f->pivot[i], rot, i == FIG_LEG_L || i == FIG_LEG_R ? world : body);
         DrawMesh(f->part[i], g_material, m);
+        if (i == FIG_HEAD) draw_face(f, m, &pose.face, t);
     }
 }
 
@@ -868,11 +983,30 @@ Texture2D figure3d_portrait(const World *w, int npcIndex, int pxW, int pxH, Expr
     }
     FigurePose pose = { .time = time };
     expression_pose(e, react, &pose);
-    /* Waist up in a tall slot, chest up in a wide one, so the trader fills
-     * the height either way; more headroom for tall headwear. */
+    /* The face eases from one expression to the next; a new trader, or a
+     * jump in time (the face sheet), starts straight on the target. */
+    static FaceShape cur;
+    static float lastTime = -1e9f;
+    static int lastNpc = -1;
+    FaceShape want = figure3d_face(e);
+    float dt = time - lastTime;
+    if (lastNpc != npcIndex || dt < 0 || dt > 0.5f) cur = want;
+    else {
+        float k = 1.0f - expf(-14.0f * dt);
+        cur.browL = Lerp(cur.browL, want.browL, k); cur.browR = Lerp(cur.browR, want.browR, k);
+        cur.browTilt = Lerp(cur.browTilt, want.browTilt, k); cur.lid = Lerp(cur.lid, want.lid, k);
+        cur.lookX = Lerp(cur.lookX, want.lookX, k); cur.lookY = Lerp(cur.lookY, want.lookY, k);
+        cur.mouthX = Lerp(cur.mouthX, want.mouthX, k); cur.mouthTilt = Lerp(cur.mouthTilt, want.mouthTilt, k);
+        cur.mouth = want.mouth;
+    }
+    lastTime = time;
+    lastNpc = npcIndex;
+    pose.face = cur;
+    /* Head and shoulders, close enough to read the face; a little more of
+     * the body in a tall slot, and more headroom for tall headwear. */
     float aspect = tw / (float)th;
-    float top = fmaxf(g_pFig.height, 1.85f) + 0.05f;
-    float bottom = aspect > 1.8f ? 1.12f : aspect > 1.2f ? 0.98f : 0.78f;
+    float top = fmaxf(g_pFig.height, 1.82f) + 0.04f;
+    float bottom = aspect > 1.8f ? 1.22f : aspect > 1.2f ? 1.16f : 1.04f;
     Camera3D cam = { .up = { 0, 1, 0 }, .fovy = 28, .projection = CAMERA_PERSPECTIVE };
     float span = top - bottom, dist = span * 0.5f / tanf(cam.fovy * 0.5f * DEG2RAD);
     cam.target = (Vector3){ 0, (top + bottom) * 0.5f, 0 };
@@ -919,19 +1053,30 @@ void figure3d_viewer(const World *w, int first, Font label, const char *shotPath
     /* HEXMARKET_PORTRAIT=<w>x<h>: render that trader's market portrait at
      * a slot of that size into shotPath (as the market would), and return. */
     int pw, ph;
+    /* With HEXMARKET_FACES=1, a sheet of every expression (4 x 2), labelled. */
     if (getenv("HEXMARKET_PORTRAIT") && sscanf(getenv("HEXMARKET_PORTRAIT"), "%dx%d", &pw, &ph) == 2 && shotPath) {
-        Texture2D t = { 0 };
-        for (int i = 0; i < 3; i++) {   /* a few frames, like the market */
-            BeginDrawing();
-            ClearBackground((Color){ 46, 52, 64, 255 });
-            t = figure3d_portrait(w, first, pw, ph, EXPR_NEUTRAL, -1, 1.0f);
-            EndDrawing();
+        bool sheet = getenv("HEXMARKET_FACES") != NULL;
+        int count = sheet ? EXPR_COUNT : 1, cols = sheet ? 4 : 1;
+        Image out = GenImageColor(pw * cols, ph * ((count + cols - 1) / cols), (Color){ 46, 52, 64, 255 });
+        g_noBlink = true;
+        for (int k = 0; k < count; k++) {
+            Texture2D t = { 0 };
+            for (int i = 0; i < 2; i++) {
+                BeginDrawing();
+                ClearBackground((Color){ 46, 52, 64, 255 });
+                t = figure3d_portrait(w, first, pw, ph, sheet ? (Expression)k : EXPR_NEUTRAL, -1, 10.0f + k * 10.0f);
+                EndDrawing();
+            }
+            Image img = LoadImageFromTexture(t);
+            ImageFlipVertical(&img);
+            ImageResize(&img, pw, ph);
+            if (sheet) ImageDrawTextEx(&img, label, figure3d_expression_name((Expression)k), (Vector2){ 10, 8 }, 20, 1, WHITE);
+            ImageDrawImage(&out, img, (k % cols) * pw, (k / cols) * ph, WHITE);
+            UnloadImage(img);
         }
-        Image img = LoadImageFromTexture(t);
-        ImageFlipVertical(&img);
-        ImageResize(&img, pw, ph);
-        ExportImage(img, shotPath);
-        UnloadImage(img);
+        g_noBlink = false;
+        ExportImage(out, shotPath);
+        UnloadImage(out);
         return;
     }
     while (!WindowShouldClose()) {
@@ -963,7 +1108,8 @@ void figure3d_viewer(const World *w, int first, Font label, const char *shotPath
             /* a hexagonal plinth under each */
             DrawCylinder((Vector3){ at.x, -0.06f, at.z }, 0.42f, 0.42f, 0.06f, 6, (Color){ 76, 86, 106, 255 });
             DrawCylinderWires((Vector3){ at.x, -0.06f, at.z }, 0.42f, 0.42f, 0.06f, 6, (Color){ 59, 66, 82, 255 });
-            FigurePose pose = { .time = time, .walk = i == VIEW_COUNT - 1 ? 1.0f : 0.0f, .headYaw = 0, .nod = 0 };
+            FigurePose pose = { .time = time, .walk = i == VIEW_COUNT - 1 ? 1.0f : 0.0f, .headYaw = 0, .nod = 0,
+                                .face = figure3d_face((Expression)((first + i) % EXPR_COUNT)) };
             figure3d_draw(&figs[i], MatrixTranslate(at.x, at.y, at.z), pose);
         }
         EndMode3D();
@@ -971,8 +1117,8 @@ void figure3d_viewer(const World *w, int first, Font label, const char *shotPath
             const Npc *n = &w->npcs[(first + i) % w->npcCount];
             Vector3 at = view_spot(i, cols);
             Vector2 sp = GetWorldToScreen((Vector3){ at.x, -0.12f, at.z + 0.45f }, cam);
-            const char *a = n->name, *b2 = TextFormat("%s, %d tris%s", profession_name(n->profession), figs[i].triangles,
-                                                       i == VIEW_COUNT - 1 ? ", walking" : "");
+            const char *a = n->name, *b2 = TextFormat("%s, %s%s", profession_name(n->profession),
+                                                       figure3d_expression_name((Expression)((first + i) % EXPR_COUNT)), i == VIEW_COUNT - 1 ? ", walking" : "");
             float fs = 18;
             Vector2 sa = MeasureTextEx(label, a, fs, 1), sb = MeasureTextEx(label, b2, fs * 0.8f, 1);
             DrawTextEx(label, a, (Vector2){ sp.x - sa.x / 2, sp.y }, fs, 1, (Color){ 236, 239, 244, 255 });
