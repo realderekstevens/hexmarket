@@ -5,6 +5,7 @@
 #include "theme.h"
 #include "raymath.h"
 #include "rlgl.h"
+#include "figure3d.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -1070,6 +1071,53 @@ void globe_draw_caravan(Globe *g, const World *w, Vector3 pos, float s)
     DrawTriangle((Vector2){ sp.x - r2, sp.y }, (Vector2){ sp.x, sp.y + r2 }, (Vector2){ sp.x + r2, sp.y }, (Color){ 46, 52, 64, al });
     DrawTriangle(top, left, right, (Color){ 235, 203, 139, al });
     DrawTriangle(left, bottom, right, (Color){ 208, 135, 112, al });
+}
+
+void globe_draw_traveller(Globe *g, const World *w, const Figure3D *fig, const Animal3D *pack, int packCount,
+                          Vector3 pos, Vector3 heading, bool walking, float time, float s)
+{
+    Vector3 up = Vector3Normalize(pos);
+    Vector3 camDir = Vector3Normalize(g->camera.position);
+    float camDist = Vector3Length(g->camera.position);
+    if (Vector3DotProduct(up, camDir) < w->radius / camDist + 0.002f) return;   /* beyond the horizon */
+    Vector3 foot = Vector3Scale(up, w->radius);
+    /* Far larger than life (about a tile tall), and leaning back toward the
+     * camera like a cardboard standee: the map is seen from high above, and
+     * an upright figure would show little more than its hat. */
+    float k = world_tile_spacing(w) * 1.0f / 1.8f;
+    Vector3 toCam = Vector3Normalize(Vector3Subtract(g->camera.position, foot));
+    Vector3 screenUp = Vector3Subtract(up, Vector3Scale(toCam, Vector3DotProduct(up, toCam)));   /* upright on screen */
+    if (Vector3LengthSqr(screenUp) < 1e-12f) screenUp = g->camera.up;
+    Vector3 stand = Vector3Normalize(Vector3Lerp(up, Vector3Normalize(screenUp), 0.65f));
+    Vector2 a = GetWorldToScreen(foot, g->camera), b = GetWorldToScreen(Vector3Add(foot, Vector3Scale(stand, 1.8f * k)), g->camera);
+    if (Vector2Distance(a, b) < 20.0f * s) { globe_draw_caravan(g, w, pos, s); return; }
+
+    /* Facing: the heading laid flat across the standee, else the camera. */
+    Vector3 fwd = Vector3Subtract(heading, Vector3Scale(stand, Vector3DotProduct(heading, stand)));
+    if (Vector3LengthSqr(fwd) < 1e-12f) fwd = Vector3Subtract(toCam, Vector3Scale(stand, Vector3DotProduct(toCam, stand)));
+    if (Vector3LengthSqr(fwd) < 1e-12f) fwd = Vector3Perpendicular(stand);
+    fwd = Vector3Normalize(fwd);
+    Vector3 side = Vector3CrossProduct(stand, fwd);   /* the figure's +x */
+    Matrix m = { side.x * k, stand.x * k, fwd.x * k, foot.x,
+                 side.y * k, stand.y * k, fwd.y * k, foot.y,
+                 side.z * k, stand.z * k, fwd.z * k, foot.z,
+                 0, 0, 0, 1 };
+
+    /* Light from above and a little toward the camera, as on the globe. */
+    Vector3 camRight = Vector3Normalize(Vector3CrossProduct(Vector3Negate(camDir), g->camera.up));
+    figure3d_set_sun(Vector3Add(Vector3Add(Vector3Scale(up, 0.9f), Vector3Scale(camDir, 0.6f)), Vector3Scale(camRight, -0.35f)));
+    BeginMode3D(g->camera);
+    FigurePose pose = { .time = time, .walk = walking ? 1.0f : 0.0f, .face = figure3d_face(EXPR_PLEASED) };
+    figure3d_draw(fig, m, pose);
+    for (int i = 0; i < packCount; i++) {
+        /* Walking: in a line behind. Standing: side-on beside you, so they
+         * show their profile and packs rather than a face-on blob. */
+        Matrix off = walking ? MatrixTranslate(0.35f * ((i & 1) ? -1.0f : 1.0f), 0, -1.35f - 2.0f * i)
+                             : MatrixMultiply(MatrixRotateY(PI / 2), MatrixTranslate(-0.9f - 0.75f * i, 0, -0.6f - 1.1f * i));
+        figure3d_draw_animal(&pack[i], MatrixMultiply(off, m), time, walking ? 1.0f : 0.0f);
+    }
+    EndMode3D();
+    figure3d_set_sun((Vector3){ 0.45f, 0.8f, 0.55f });
 }
 
 void globe_draw_ship(Globe *g, const World *w, Vector3 pos, int slot, bool cog, float s)

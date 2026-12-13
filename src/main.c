@@ -360,6 +360,65 @@ static void update_journey(App *app, float dt)
     globe_follow(&app->globe, app_caravan_position(app), dt);
 }
 
+/* ------------------------------------------------------------ the player on the map */
+
+/* Your trader and pack animals, built for the loaded world (your looks
+ * follow its first town's style) and the animals in your inventory. */
+static struct {
+    bool built;
+    const Npc *style;
+    uint32_t seed;
+    Figure3D you;
+    Animal3D pack[3];
+    int packCount;
+    AnimalKind kinds[3];
+} g_trav;
+
+static void traveller_sync(const App *app)
+{
+    const World *w = &app->world;
+    const Npc *style = w->npcCount > 0 ? &w->npcs[0] : NULL;
+    if (g_trav.built && (g_trav.style != style || g_trav.seed != w->seed)) {
+        figure3d_free(&g_trav.you);
+        for (int i = 0; i < g_trav.packCount; i++) figure3d_free_animal(&g_trav.pack[i]);
+        g_trav.built = false;
+        g_trav.packCount = 0;
+    }
+    if (!g_trav.built) {
+        Npc you = { .profession = PROF_MERCHANT, .seed = w->seed ^ 0x5EEDCAFEu, .look = style ? style->look : 0, .moodDay = -1 };
+        g_trav.you = figure3d_build_npc(&you);
+        g_trav.style = style;
+        g_trav.seed = w->seed;
+        g_trav.built = true;
+    }
+    /* One animal per packhorse or camel you own, up to three: horses first. */
+    AnimalKind want[3];
+    int n = 0;
+    for (int i = 0; i < app->player.inv.count[GOOD_PACKHORSE] && n < 3; i++) want[n++] = ANIMAL_HORSE;
+    for (int i = 0; i < app->player.inv.count[GOOD_CAMEL] && n < 3; i++) want[n++] = ANIMAL_CAMEL;
+    bool same = n == g_trav.packCount;
+    for (int i = 0; same && i < n; i++) same = want[i] == g_trav.kinds[i];
+    if (same) return;
+    for (int i = 0; i < g_trav.packCount; i++) figure3d_free_animal(&g_trav.pack[i]);
+    for (int i = 0; i < n; i++) {
+        g_trav.kinds[i] = want[i];
+        g_trav.pack[i] = figure3d_build_animal(want[i], w->seed + 7919u * (uint32_t)i);
+    }
+    g_trav.packCount = n;
+}
+
+static void traveller_draw(App *app)
+{
+    traveller_sync(app);
+    const Journey *j = &app->journey;
+    const World *w = &app->world;
+    Vector3 heading = { 0 };
+    if (j->active && j->index < j->trip.count - 1)
+        heading = Vector3Subtract(w->tiles[j->trip.tiles[j->index + 1]].center, w->tiles[j->trip.tiles[j->index]].center);
+    globe_draw_traveller(&app->globe, w, &g_trav.you, g_trav.pack, g_trav.packCount, app_caravan_position(app), heading,
+                         j->active, (float)GetTime(), app->uiScale);
+}
+
 /* ------------------------------------------------------------ maps */
 
 MapDef MAPS[] = {
@@ -1080,6 +1139,8 @@ int main(void)
         }
         if (aboard >= 0 && aboard < app.player.shipCount)   /* under sail: the ship is your marker */
             globe_draw_ship(&app.globe, &app.world, app_caravan_position(&app), -1, app.player.ships[aboard].type == VESSEL_COG, app.uiScale);
+        else if (app.settings.traders3d)
+            traveller_draw(&app);
         else
             globe_draw_caravan(&app.globe, &app.world, app_caravan_position(&app), app.uiScale);
         }

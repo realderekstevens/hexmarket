@@ -762,8 +762,12 @@ static void draw_face(const Figure3D *f, Matrix head, const FaceShape *fs, float
 
 Figure3D figure3d_build(const World *w, int npcIndex)
 {
+    return figure3d_build_npc(&w->npcs[npcIndex]);
+}
+
+Figure3D figure3d_build_npc(const Npc *n)
+{
     static Builder b;   /* ~1 MB: keep it off the stack */
-    const Npc *n = &w->npcs[npcIndex];
     PortraitParts p = portrait_parts(n);
     PortraitColors c = portrait_colors(n);
     uint32_t s = n->seed;
@@ -888,6 +892,97 @@ void figure3d_draw(const Figure3D *f, Matrix world, FigurePose pose)
         Matrix m = i == FIG_BODY ? body : about(f->pivot[i], rot, i == FIG_LEG_L || i == FIG_LEG_R ? world : body);
         DrawMesh(f->part[i], g_material, m);
         if (i == FIG_HEAD) draw_face(f, m, &pose.face, t);
+    }
+}
+
+/* ------------------------------------------------------------ pack animals */
+
+Animal3D figure3d_build_animal(AnimalKind kind, uint32_t seed)
+{
+    static Builder b;
+    Animal3D a = { .seed = seed };
+    b.tris = 0; b.m = MatrixIdentity(); b.cut = CUT_NONE; b.inward = false;
+    static const Color COATS[] = { { 120, 80, 52, 255 }, { 150, 92, 58, 255 }, { 158, 154, 146, 255 }, { 60, 50, 46, 255 }, { 178, 140, 96, 255 } };
+    bool camel = kind == ANIMAL_CAMEL;
+    Color coat = camel ? (Color){ 196, 162, 112, 255 } : COATS[hsh(seed, 40) % 5];
+    Color mane = ColorBrightness(coat, -0.45f), hoof = { 50, 42, 40, 255 };
+    Color cloth = (Color){ 150, 52, 48, 255 }, bag = { 112, 80, 52, 255 }, sack = { 214, 196, 156, 255 };
+    float bodyY = camel ? 1.45f : 1.15f, hipY = camel ? 1.3f : 1.0f;
+
+    /* Body: a loft along the spine (built up Y, laid along Z). */
+    b.m = MatrixMultiply(MatrixRotateX(PI / 2), MatrixTranslate(0, bodyY, 0));
+    loft(&b, 0, 0, (Ring[]){ { -0.72f, 0.14f, 0.16f, coat }, { -0.6f, 0.21f, 0.25f, coat }, { -0.3f, 0.23f, 0.28f, coat },
+                             { 0.1f, 0.22f, 0.27f, coat }, { 0.45f, 0.22f, 0.28f, coat }, { 0.65f, 0.17f, 0.22f, coat },
+                             { 0.74f, 0.08f, 0.1f, coat } }, 7, 14, true, true);
+    b.m = MatrixIdentity();
+    if (camel) ellipsoid(&b, (Vector3){ 0, bodyY + 0.3f, -0.08f }, 0.17f, 0.26f, 0.3f, 12, 6, coat);   /* the hump */
+
+    /* Neck, mane, head, ears. */
+    float lean = camel ? 0.35f : 0.59f, neckLen = camel ? 0.8f : 0.55f;
+    Matrix neck = MatrixMultiply(MatrixRotateX(lean), MatrixTranslate(0, bodyY + 0.1f, 0.52f));
+    b.m = neck;
+    loft(&b, 0, 0, (Ring[]){ { 0.0f, 0.11f, 0.17f, coat }, { neckLen * 0.55f, 0.085f, 0.12f, coat }, { neckLen, 0.07f, 0.09f, coat } }, 3, 10, false, true);
+    if (!camel) box(&b, (Vector3){ 0, neckLen * 0.5f, -0.07f }, (Vector3){ 0.035f, neckLen, 0.07f }, mane);
+    Vector3 top = Vector3Transform((Vector3){ 0, neckLen, 0 }, neck);
+    b.m = MatrixMultiply(MatrixRotateX(camel ? 1.1f : 0.5f), MatrixTranslate(0, top.y - 0.02f, top.z + 0.1f));
+    ellipsoid(&b, (Vector3){ 0, 0, 0.04f }, 0.085f, 0.1f, 0.22f, 10, 5, coat);
+    ellipsoid(&b, (Vector3){ 0, -0.015f, 0.21f }, 0.07f, 0.075f, 0.07f, 8, 4, ColorBrightness(coat, -0.2f));
+    for (int e = -1; e <= 1; e += 2) {
+        prism(&b, (Vector3){ e * 0.05f, 0.07f, -0.12f }, camel ? 0.04f : 0.09f, 0.022f, 0.016f, 0.004f, 0.004f, 5, 0, coat);
+        box(&b, (Vector3){ e * 0.072f, 0.025f, 0.06f }, (Vector3){ 0.012f, 0.016f, 0.02f }, hoof);   /* eyes */
+    }
+    b.m = MatrixIdentity();
+
+    /* Tail. */
+    b.m = MatrixMultiply(MatrixRotateX(-2.65f), MatrixTranslate(0, bodyY + 0.1f, -0.7f));
+    prism(&b, (Vector3){ 0 }, camel ? 0.35f : 0.6f, 0.05f, 0.05f, 0.025f, 0.03f, 6, 0, mane);
+    b.m = MatrixIdentity();
+
+    /* Load: saddle cloth, two bags, and a bundle across the top. */
+    float back = bodyY + 0.27f + (camel ? 0.22f : 0.0f);
+    box(&b, (Vector3){ 0, back, 0.0f }, (Vector3){ 0.5f, 0.04f, 0.62f }, cloth);
+    for (int e = -1; e <= 1; e += 2) {
+        box(&b, (Vector3){ e * 0.27f, back - 0.2f, 0.0f }, (Vector3){ 0.12f, 0.32f, 0.44f }, bag);
+        box(&b, (Vector3){ e * 0.335f, back - 0.12f, 0.0f }, (Vector3){ 0.012f, 0.05f, 0.4f }, ColorBrightness(bag, -0.3f));   /* strap */
+    }
+    b.m = MatrixMultiply(MatrixRotateZ(PI / 2), MatrixTranslate(0.27f, back + 0.11f, 0));
+    prism(&b, (Vector3){ 0 }, 0.54f, 0.1f, 0.1f, 0.1f, 0.1f, 10, 0, sack);
+    b.m = MatrixIdentity();
+    a.body = finish(&b, &a.triangles);
+
+    /* Legs, each from its hip or shoulder. */
+    for (int k = 0; k < 4; k++) {
+        float x = (k & 1) ? -0.13f : 0.13f, z = k < 2 ? 0.48f : -0.5f;
+        loft(&b, x, z, (Ring[]){ { hipY + 0.05f, 0.08f, 0.09f, coat }, { hipY * 0.55f, 0.055f, 0.06f, coat }, { hipY * 0.5f, 0.05f, 0.055f, coat },
+                                 { 0.12f, 0.042f, 0.045f, coat }, { 0.07f, 0.05f, 0.055f, hoof }, { 0.0f, 0.052f, 0.058f, hoof } },
+             6, 8, true, true);
+        a.leg[k] = finish(&b, &a.triangles);
+        a.legPivot[k] = (Vector3){ x, hipY, z };
+    }
+    a.used = true;
+    return a;
+}
+
+void figure3d_free_animal(Animal3D *a)
+{
+    if (!a->used) return;
+    UnloadMesh(a->body);
+    for (int k = 0; k < 4; k++) UnloadMesh(a->leg[k]);
+    memset(a, 0, sizeof *a);
+}
+
+void figure3d_draw_animal(const Animal3D *a, Matrix world, float time, float walk)
+{
+    if (!g_ready || !a->used) return;
+    float t = time + (a->seed % 1000) * 0.017f, cycle = t * 6.0f;
+    walk = Clamp(walk, 0, 1);
+    float bob = walk * fabsf(sinf(cycle)) * 0.03f + (1 - walk) * sinf(t * 1.1f) * 0.005f;
+    Matrix body = MatrixMultiply(MatrixTranslate(0, bob, 0), world);
+    DrawMesh(a->body, g_material, body);
+    for (int k = 0; k < 4; k++) {   /* a walk: diagonal pairs together */
+        float ph = (k == 0 || k == 3) ? 0.0f : PI;
+        Matrix rot = MatrixRotateX(walk * sinf(cycle + ph) * 0.45f);
+        DrawMesh(a->leg[k], g_material, about(a->legPivot[k], rot, world));
     }
 }
 

@@ -20,6 +20,7 @@
 #include "looks.h"
 
 struct World;
+struct Npc;
 
 enum { FIG_BODY, FIG_HEAD, FIG_ARM_L, FIG_ARM_R, FIG_LEG_L, FIG_LEG_R, FIG_PARTS };
 
@@ -67,11 +68,27 @@ void figure3d_init(void);       /* after the window exists */
 void figure3d_shutdown(void);
 
 Figure3D figure3d_build(const struct World *w, int npcIndex);
+/* The same from any Npc's looks (seed, profession, look): the player's own figure. */
+Figure3D figure3d_build_npc(const struct Npc *n);
 void figure3d_free(Figure3D *f);
 /* Draw inside BeginMode3D. `world` places the figure's feet. */
 void figure3d_draw(const Figure3D *f, Matrix world, FigurePose pose);
 /* Direction the sunlight comes from, in world space (normalised here). */
 void figure3d_set_sun(Vector3 toSun);
+
+/* Pack animals: walking legs, saddle cloth and bags. Metres, feet at the
+ * origin, facing +Z, about 2 m long. */
+typedef enum AnimalKind { ANIMAL_HORSE, ANIMAL_CAMEL } AnimalKind;
+typedef struct Animal3D {
+    Mesh body, leg[4];
+    Vector3 legPivot[4];
+    bool used;
+    int triangles;
+    uint32_t seed;
+} Animal3D;
+Animal3D figure3d_build_animal(AnimalKind kind, uint32_t seed);
+void figure3d_free_animal(Animal3D *a);
+void figure3d_draw_animal(const Animal3D *a, Matrix world, float time, float walk);
 
 /* The trader waist-up in a three-quarter view, for the market's portrait
  * slot: rendered each call into a texture of pxW x pxH (drawn at twice that

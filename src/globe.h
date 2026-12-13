@@ -103,6 +103,14 @@ void globe_draw_labels(Globe *g, const World *w, Font font, Font fontBold, float
 void globe_draw_route(Globe *g, const World *w, const int *tiles, int count, int startIndex, Vector3 from, float uiScale, Color c);
 /* The player's caravan marker at a point on the globe. */
 void globe_draw_caravan(Globe *g, const World *w, Vector3 pos, float uiScale);
+/* The player on the map as a 3D trader with pack animals behind, standing
+ * on the surface at pos and facing `heading` (any vector; along the route
+ * when travelling, else toward the camera when it is near zero). When the
+ * figure would be too small to see, the diamond marker is drawn instead. */
+struct Figure3D;
+struct Animal3D;
+void globe_draw_traveller(Globe *g, const World *w, const struct Figure3D *fig, const struct Animal3D *pack, int packCount,
+                          Vector3 pos, Vector3 heading, bool walking, float time, float uiScale);
 /* Ease the camera towards looking down at dir. */
 /* Select a stored tile from code (also sets the grid cell on grid maps). */
 void globe_select_tile(Globe *g, const World *w, int tile);
