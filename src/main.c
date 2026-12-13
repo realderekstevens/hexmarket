@@ -763,6 +763,8 @@ void app_new_game(App *app)
     app_log(app, "Welcome to %s. %d towns, %d realms, %d traders.", MAPS[app->mapLoaded].name, w->cityCount, w->realmCount, w->npcCount);
     app_log(app, "Your caravan rests in %s. Buy low, travel, sell high.", w->cities[w->city[app->player.tile]].name);
     app_save(app);
+    /* A world's opening scene, when it has one ("<world key>_intro"). */
+    if (w->def && w->def->key && !getenv("HEXMARKET_SCREENSHOT")) cutscene_play(app, TextFormat("%s_intro", w->def->key));
 }
 
 void app_continue_game(App *app)
@@ -878,7 +880,7 @@ int main(void)
     if (getenv("HEXMARKET_WORLD") && app_map_playable(atoi(getenv("HEXMARKET_WORLD")))) app.mapSelected = atoi(getenv("HEXMARKET_WORLD"));
     app_refresh_save_summary(&app);
     if (getenv("HEXMARKET_NEWGAME")) app.screen = SCREEN_NEWGAME;
-    if (!getenv("HEXMARKET_MAP") && (getenv("HEXMARKET_LOOK") || getenv("HEXMARKET_MARKET") || getenv("HEXMARKET_REALMS") || getenv("HEXMARKET_TRAVEL"))) app_new_game(&app);
+    if (!getenv("HEXMARKET_MAP") && (getenv("HEXMARKET_LOOK") || getenv("HEXMARKET_MARKET") || getenv("HEXMARKET_REALMS") || getenv("HEXMARKET_TRAVEL") || getenv("HEXMARKET_SCENE"))) app_new_game(&app);
     /* HEXMARKET_START=<city> moves the caravan there (testing). */
     if (getenv("HEXMARKET_START") && app.screen == SCREEN_GAME) {
         for (int c = 0; c < app.world.cityCount; c++)
@@ -975,6 +977,15 @@ int main(void)
     }
     /* HEXMARKET_REALMS=1 opens the Realms window. */
     if (getenv("HEXMARKET_REALMS") && app.screen == SCREEN_GAME) app.realmsOpen = true;
+    if (getenv("HEXMARKET_SCENE") && app.screen == SCREEN_GAME) {   /* name[:clicks] plays it, clicked on that many times */
+        char name[64];
+        snprintf(name, sizeof name, "%s", getenv("HEXMARKET_SCENE"));
+        char *colon = strchr(name, ':');
+        int clicks = colon ? atoi(colon + 1) : 0;
+        if (colon) *colon = 0;
+        if (!cutscene_play(&app, name)) fprintf(stderr, "HEXMARKET_SCENE: no scene %s\n", name);
+        app.sceneSkip = clicks;
+    }
     /* HEXMARKET_MARKET=1 opens the market where the caravan stands, with a
      * sample basket, for screenshots. */
     if (getenv("HEXMARKET_MARKET") && app_player_city(&app) >= 0) {
@@ -1094,7 +1105,7 @@ int main(void)
             globe_update(&app.globe, &app.world, true, dt);
         } else {
             app.globe.shiftX = Lerp(app.globe.shiftX, 0.0f, 1.0f - expf(-8.0f * dt));
-            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen) app_to_title(&app);
+            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen && !app.sceneOpen) app_to_title(&app);
             app.globe.yaw += spin * dt;
             globe_update(&app.globe, &app.world, pointerOnUi, dt);
             if (!app.viewOnly) {

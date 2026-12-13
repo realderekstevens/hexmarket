@@ -1401,7 +1401,7 @@ bool ui_begin_frame(App *app)
     Clay_SetPointerState((Clay_Vector2){ m.x / s, m.y / s }, IsMouseButtonDown(MOUSE_BUTTON_LEFT));
     Clay_UpdateScrollContainers(false, (Clay_Vector2){ 0, GetMouseWheelMove() * 48.0f }, GetFrameTime());
 
-    if (app->market.open || app->realmsOpen) return true;
+    if (app->market.open || app->realmsOpen || app->sceneOpen) return true;
     static const char *panels[] = { "TopBar", "SidePanel", "MapCard", "LogPanel" };
     for (int i = 0; i < 4; i++)
         if (Clay_PointerOver(Clay_GetElementId(ui_str(panels[i])))) return true;
@@ -1415,6 +1415,10 @@ void ui_draw(App *app)
     g_controlCount = 0;
     ui_apply_raygui_style(s);
 
+    if (app->sceneOpen && app->screen == SCREEN_GAME) {
+        cutscene_layout(app);
+        if (app->sceneOpen) return;   /* ended this frame: the game shows at once */
+    }
     Clay_BeginLayout();
     if (app->screen == SCREEN_TITLE || app->screen == SCREEN_OPTIONS || app->screen == SCREEN_MAPS || app->screen == SCREEN_NEWGAME) {
         if (app->screen == SCREEN_TITLE) title_layout(app);

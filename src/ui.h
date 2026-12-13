@@ -23,6 +23,9 @@ float ui_splash_skip(float t);
 
 /* Build this frame's layout and draw it (panels, text, then raygui controls). */
 void ui_draw(App *app);
+/* Plays the named cutscene from assets/scenes over the game. False when
+ * there is no such scene. */
+bool cutscene_play(App *app, const char *name);
 /* Screenshot helper: hold a market tile as if dragged (spot is a TradeSpot). */
 void ui_market_fake_drag(App *app, int spot, int good);
 /* Presses Offer in the open market (the button, and screenshots). */

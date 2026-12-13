@@ -38,7 +38,13 @@ static const char *FS =
     "    float sun = max(dot(n, toSun), 0.0);\n"
     "    vec3 amb = mix(vec3(0.50, 0.46, 0.46), vec3(0.58, 0.62, 0.70), 0.5 + 0.5 * n.y);\n"
     "    vec3 light = amb + vec3(0.62, 0.58, 0.50) * sun;\n"
-    "    finalColor = vec4(fragColor.rgb * colDiffuse.rgb * light, fragColor.a * colDiffuse.a);\n"
+    "    /* Fading figures dissolve in a 4x4 ordered dither: no sorting needed. */\n"
+    "    if (colDiffuse.a < 0.999) {\n"
+    "        int i = int(mod(gl_FragCoord.x, 4.0)) + 4 * int(mod(gl_FragCoord.y, 4.0));\n"
+    "        float bayer[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);\n"
+    "        if (colDiffuse.a * 16.0 <= bayer[i] + 0.5) discard;\n"
+    "    }\n"
+    "    finalColor = vec4(fragColor.rgb * colDiffuse.rgb * light, fragColor.a);\n"
     "}\n";
 
 static Shader g_shader;
@@ -1136,6 +1142,18 @@ Texture2D figure3d_portrait(const World *w, int npcIndex, int pxW, int pxH, Expr
     rlSetClipPlanes(nearWas, farWas);
     return g_pRt.texture;
 }
+
+/* ------------------------------------------------------------ stage helpers */
+
+void figure3d_set_alpha(float a)
+{
+    figure3d_init();
+    g_material.maps[MATERIAL_MAP_DIFFUSE].color.a = (unsigned char)(Clamp(a, 0, 1) * 255.0f + 0.5f);
+}
+
+Mesh figure3d_backdrop(Color realm, Color linen) { figure3d_init(); return build_backdrop(realm, linen); }
+
+void figure3d_draw_mesh(Mesh m, Matrix world) { if (g_ready) DrawMesh(m, g_material, world); }
 
 /* ------------------------------------------------------------ thumbnails */
 

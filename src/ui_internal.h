@@ -61,6 +61,7 @@ void ui_render_commands(Clay_RenderCommandArray cmds, float s);
 void ui_apply_raygui_style(float s);
 
 /* ui_market.c */
+void cutscene_layout(App *app);   /* ui_scene.c: the stage and its text box */
 void ui_market_layout(App *app);
 bool ui_market_blocks_pointer(App *app);
 void ui_market_overlay(App *app);   /* the dragged tile, after Clay draws */

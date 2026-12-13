@@ -81,6 +81,14 @@ void figure3d_set_sun(Vector3 toSun);
  * figure3d_portrait, the texture is upside down. */
 Texture2D figure3d_thumb(const struct World *w, int npcIndex, int size);
 
+/* For other stages (cutscenes): fade what is drawn next (1 = solid; below
+ * that the figure dissolves in a dither), the portrait's half-timbered wall
+ * (metres, at z = -1.3, about 9 m wide), and drawing a mesh with the figure
+ * shader. */
+void figure3d_set_alpha(float a);
+Mesh figure3d_backdrop(Color realm, Color linen);
+void figure3d_draw_mesh(Mesh m, Matrix world);
+
 /* Pack animals: walking legs, saddle cloth and bags. Metres, feet at the
  * origin, facing +Z, about 2 m long. */
 typedef enum AnimalKind { ANIMAL_HORSE, ANIMAL_CAMEL } AnimalKind;
