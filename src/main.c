@@ -324,6 +324,9 @@ static void update_journey(App *app, float dt)
     dt = fminf(dt, 0.1f);
     bool sailing = j->ship >= 0;
     float secondsPerTile = sailing ? cost * 0.6f : 0.10f * w->travelScale + cost * 0.035f;
+    /* Regional maps have small tiles: at least a steady walk per tile, so the
+     * trader and pack animals are seen to travel rather than blink there. */
+    if (w->regional && !sailing && secondsPerTile < 0.2f) secondsPerTile = 0.2f;
     j->progress += dt / secondsPerTile;
     while (j->progress >= 1.0f && j->active) {
         j->progress -= 1.0f;
