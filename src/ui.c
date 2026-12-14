@@ -300,7 +300,20 @@ static void stat_chip(const char *label, Clay_String value, Color valueColor)
 
 static void info_row(const char *label, Clay_String value, Color swatch, bool hasSwatch)
 {
-    CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+    if (value.length > 30) {   /* long values go under the label and wrap */
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 4, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+            CLAY_TEXT(ui_str(label), ui_text(FONT_REGULAR, 16, dim(NORD4, 150)));
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 8, .padding = { 12, 0, 0, 0 } } }) {
+                if (hasSwatch) {
+                    CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(12), CLAY_SIZING_FIXED(12) } },
+                           .backgroundColor = cc(swatch), .cornerRadius = CLAY_CORNER_RADIUS(3) }) {}
+                }
+                CLAY_TEXT(value, ui_text_wrap(FONT_MEDIUM, 16, NORD6));
+            }
+        }
+        return;
+    }
+    CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
         CLAY_TEXT(ui_str(label), ui_text(FONT_REGULAR, 16, dim(NORD4, 150)));
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) } } }) {}
         if (hasSwatch) {
@@ -348,16 +361,16 @@ static void people_panel(App *app, int ci)
     if (ps.hungryTotal * 200 >= ps.total && worst >= 0)   /* half a percent or more */
         info_row("Going hungry", ui_fmt("%s, mostly %s", ui_thousands_text(ps.hungryTotal), pop_class_name(worst)), NORD11, true);
     if (hover < 0) return;
-    Clay_ElementData bar = Clay_GetElementData(CLAY_ID("PopBar")), panel = Clay_GetElementData(CLAY_ID("SidePanel"));
+    Clay_ElementData bar = Clay_GetElementData(CLAY_ID("PopBar")), panel = Clay_GetElementData(CLAY_ID("TownPanel"));
     float barY = bar.found && panel.found ? bar.boundingBox.y - panel.boundingBox.y - 20 : 0;
-    /* What hovering a class shows: beside the panel, level with the bar. */
+    /* What hovering a class shows: beside the town panel, level with the bar. */
     char name[24];
     snprintf(name, sizeof name, "%s", pop_class_name(hover));
     name[0] = (char)(name[0] - 'a' + 'A');
     CLAY({ .id = CLAY_ID("PopTip"),
-           .floating = { .attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID, .parentId = CLAY_ID("SidePanel").id,
-                         .attachPoints = { .element = CLAY_ATTACH_POINT_RIGHT_TOP, .parent = CLAY_ATTACH_POINT_LEFT_TOP },
-                         .offset = { -12, barY }, .zIndex = 30, .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH },
+           .floating = { .attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID, .parentId = CLAY_ID("TownPanel").id,
+                         .attachPoints = { .element = CLAY_ATTACH_POINT_LEFT_TOP, .parent = CLAY_ATTACH_POINT_RIGHT_TOP },
+                         .offset = { 12, barY }, .zIndex = 30, .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH },
            .layout = { .sizing = { CLAY_SIZING_FIXED(290), CLAY_SIZING_FIT(0) }, .padding = { 14, 14, 10, 10 }, .childGap = 6,
                        .layoutDirection = CLAY_TOP_TO_BOTTOM },
            .backgroundColor = cc(THEME_PANEL_RAISED), .cornerRadius = CLAY_CORNER_RADIUS(8),
@@ -442,6 +455,7 @@ static void side_panel_grid(App *app)
     CLAY({ .id = CLAY_ID("SidePanel"),
            .layout = { .sizing = { CLAY_SIZING_FIXED(420), CLAY_SIZING_FIT(0) }, .padding = CLAY_PADDING_ALL(22), .childGap = 14,
                        .layoutDirection = CLAY_TOP_TO_BOTTOM },
+           .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() },
            PANEL_STYLE }) {
         const MapRegion *rg = app->globe.region;
         if (app->globe.selectedTile < 0 && rg) {
@@ -583,6 +597,104 @@ static void shipyard_section(App *app, int ci)
     }
 }
 
+/* The town's details, in their own panel on the left: its people, market,
+ * coin, works and seasons. Scrolls when it's taller than the screen. */
+static void town_panel(App *app)
+{
+    const World *w = &app->world;
+    int t = app->globe.selectedTile;
+    int ci = t >= 0 && t < w->tileCount ? w->city[t] : -1;
+    if (ci < 0 || app->viewOnly) return;
+    CLAY({ .id = CLAY_ID("TownPanel"),
+           .layout = { .sizing = { CLAY_SIZING_FIXED(400), CLAY_SIZING_FIT(0) }, .padding = CLAY_PADDING_ALL(22), .childGap = 14,
+                       .layoutDirection = CLAY_TOP_TO_BOTTOM },
+           .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() },
+           PANEL_STYLE }) {
+        ui_section_title("TOWN");
+        CLAY_TEXT(ui_str(w->cities[ci].name), ui_text(FONT_BOLD, 24, NORD6));
+        ui_divider();
+    int present = 0;
+    for (int i = 0; i < w->cities[ci].npcCount; i++)
+        present += npc_present(w, &w->npcs[w->cities[ci].firstNpc + i], app->player.day);
+    if (w->cities[ci].population > 0) {
+        int pop = w->cities[ci].population;
+        info_row("Population", ui_thousands(pop, " people"), BLANK, false);
+    }
+    people_panel(app, ci);
+    info_row("Traders today", ui_fmt("%d of %d", present, w->cities[ci].npcCount), BLANK, false);
+    for (int ni = 0; ni < w->npcCount; ni++) {
+        const Npc *tn = &w->npcs[ni];
+        if (!tn->traveller || !npc_trading_in(w, tn, ci, app->player.day)) continue;
+        int left, next;
+        npc_city_on(w, tn, app->player.day, &left, &next);
+        info_row("Visiting", ui_fmt("%s, %d more day%s", tn->name, left, left == 1 ? "" : "s"), NORD15, true);
+    }
+    char banned[96];
+    law_banned_text(w, w->cities[ci].realm, banned, sizeof banned);
+    if (banned[0]) info_row("Banned here", ui_fmt("%s", banned), NORD11, true);
+    int toMarket = city_days_to_market(w, ci, app->player.day);
+    info_row("Market day", toMarket == 0 ? ui_fmt("today (%s)", weekday_name(w->cities[ci].marketDay))
+                                         : ui_fmt("%s, in %d day%s", weekday_name(w->cities[ci].marketDay), toMarket, toMarket == 1 ? "" : "s"),
+             BLANK, false);
+    /* The realm's coin and how far its prices have risen; the mines that ship here. */
+    int realmCoin = coin_of_realm(w, w->cities[ci].realm);
+    if (realmCoin >= 0) {
+        int idx = mint_index(w, w->cities[ci].realm);
+        info_row("Coin", ui_fmt("%s, %d d", GOODS[realmCoin].name, coin_worth(w, ci, realmCoin)), BLANK, false);
+        if (w->def && w->def->moneyStock > 0)
+            info_row("Prices", ui_fmt("%d (%d = 100)", idx, w->def->startYear), idx > 100 ? NORD12 : BLANK, idx > 100);
+    }
+    for (int mi = 0; w->def && mi < w->def->mineCount; mi++) {
+        const MineDef *md = &w->def->mines[mi];
+        if (mine_city(w, md) != ci) continue;
+        info_row(good_is_coin(md->good) ? "Silver mine" : "Mine", good_is_coin(md->good) ? ui_fmt("%s, to the mint", md->name) : ui_str(md->name), NORD8, true);
+    }
+    for (int wi = 0; w->def && wi < w->def->workCount; wi++) {   /* what is made here */
+        const WorkDef *wk = &w->def->works[wi];
+        if (work_city(w, wk) != ci) continue;
+        float yr = work_year(w, (int)(wk - w->def->works));
+        const char *year = yr >= 1.1f ? " · fine year" : yr <= 0.9f ? " · poor year" : "";
+        info_row(wk->mine ? "Mine" : "Works", ui_fmt("%s · %s %s%s", wk->name, ui_thousands_text(wk->workers), wk->rural ? "up country" : "at work", year),
+                 yr <= 0.9f ? NORD12 : NORD14, true);
+    }
+    if (w->cities[ci].population > 0) {   /* what the town wants, and what it has to spare */
+        int dear[2], cheap[2], nc;
+        int nd = town_extremes(w, ci, dear, cheap, 2, &nc);
+        if (nd) info_row("Short of", nd > 1 ? ui_fmt("%s, %s", GOODS[dear[0]].name, GOODS[dear[1]].name) : ui_str(GOODS[dear[0]].name), NORD12, true);
+        if (nc) info_row("Plenty of", nc > 1 ? ui_fmt("%s, %s", GOODS[cheap[0]].name, GOODS[cheap[1]].name) : ui_str(GOODS[cheap[0]].name), NORD14, true);
+    }
+    for (int ei = 0; w->def && ei < w->def->exportCount; ei++) {   /* what may leave the realm */
+        const ExportDef *ed = &w->def->exports[ei];
+        if (ed->realm != w->cities[ci].realm) continue;
+        info_row(ed->dutyPct == LAW_EXPORT_BANNED ? "No export" : "Export duty",
+                 ed->dutyPct == LAW_EXPORT_BANNED ? ui_str(GOODS[ed->good].name) : ui_fmt("%s, %d%%", GOODS[ed->good].name, ed->dutyPct),
+                 ed->dutyPct == LAW_EXPORT_BANNED ? NORD11 : NORD12, true);
+    }
+    for (int mi = 0; w->def && mi < w->def->mineCount; mi++)   /* shut mines say so */
+        if (mine_city(w, &w->def->mines[mi]) == ci && !mine_open(w, mi))
+            info_row("Shut", ui_fmt("%s, by the %s", w->def->mines[mi].name, w->realms[w->cities[ci].realm].name), NORD11, true);
+    if (w->cities[ci].kontor && w->def && w->def->kontorPct)
+        info_row("Hanse Kontor", ui_fmt("%d%% better terms for you", w->def->kontorPct), NORD8, true);
+    /* Goods that follow the year here. */
+    int doy = world_day_of_year(w, app->player.day);
+    for (int si = 0; doy && w->def && si < w->def->seasonCount; si++) {
+        const SeasonDef *sd = &w->def->seasons[si];
+        if (strcmp(sd->city, w->cities[ci].name)) continue;
+        char from[16], to[16];
+        world_doy_text(sd->from, from, sizeof from);
+        world_doy_text(sd->to, to, sizeof to);
+        bool in = world_in_season(sd, doy);
+        if (town_work(w, ci, sd->good))   /* the works carry the season */
+            info_row(GOODS[sd->good].name, in ? ui_fmt("in season to %s (works busy)", to)
+                                              : ui_fmt("season %s to %s (works quiet)", from, to),
+                     in ? NORD14 : NORD12, true);
+        else info_row(GOODS[sd->good].name, in ? ui_fmt("in season to %s (%+d%%)", to, sd->inPct)
+                                               : ui_fmt("season %s to %s (now %+d%%)", from, to, sd->outPct),
+                      in ? NORD14 : NORD12, true);
+    }
+    }
+}
+
 static void side_panel(App *app)
 {
     const World *w = &app->world;
@@ -604,6 +716,7 @@ static void side_panel(App *app)
     CLAY({ .id = CLAY_ID("SidePanel"),
            .layout = { .sizing = { CLAY_SIZING_FIXED(420), CLAY_SIZING_FIT(0) }, .padding = CLAY_PADDING_ALL(22), .childGap = 14,
                        .layoutDirection = CLAY_TOP_TO_BOTTOM },
+           .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() },
            PANEL_STYLE }) {
         if (t < 0) {
             ui_section_title("NOTHING SELECTED");
@@ -648,87 +761,6 @@ static void side_panel(App *app)
             else
                 info_row("Elevation", ui_thousands((int)roundf(w->elevation[t]), " m"), BLANK, false);
             info_row("Rainfall", w->precip[t] >= 0 ? ui_thousands((int)roundf(w->precip[t]), " mm/yr") : CLAY_STRING("—"), BLANK, false);
-            if (ci >= 0) {
-                int present = 0;
-                for (int i = 0; i < w->cities[ci].npcCount; i++)
-                    present += npc_present(w, &w->npcs[w->cities[ci].firstNpc + i], app->player.day);
-                if (w->cities[ci].population > 0) {
-                    int pop = w->cities[ci].population;
-                    info_row("Population", ui_thousands(pop, " people"), BLANK, false);
-                }
-                people_panel(app, ci);
-                info_row("Traders today", ui_fmt("%d of %d", present, w->cities[ci].npcCount), BLANK, false);
-                for (int ni = 0; ni < w->npcCount; ni++) {
-                    const Npc *tn = &w->npcs[ni];
-                    if (!tn->traveller || !npc_trading_in(w, tn, ci, app->player.day)) continue;
-                    int left, next;
-                    npc_city_on(w, tn, app->player.day, &left, &next);
-                    info_row("Visiting", ui_fmt("%s, %d more day%s", tn->name, left, left == 1 ? "" : "s"), NORD15, true);
-                }
-                char banned[96];
-                law_banned_text(w, w->cities[ci].realm, banned, sizeof banned);
-                if (banned[0]) info_row("Banned here", ui_fmt("%s", banned), NORD11, true);
-                int toMarket = city_days_to_market(w, ci, app->player.day);
-                info_row("Market day", toMarket == 0 ? ui_fmt("today (%s)", weekday_name(w->cities[ci].marketDay))
-                                                     : ui_fmt("%s, in %d day%s", weekday_name(w->cities[ci].marketDay), toMarket, toMarket == 1 ? "" : "s"),
-                         BLANK, false);
-                /* The realm's coin and how far its prices have risen; the mines that ship here. */
-                int realmCoin = coin_of_realm(w, w->cities[ci].realm);
-                if (realmCoin >= 0) {
-                    int idx = mint_index(w, w->cities[ci].realm);
-                    info_row("Coin", ui_fmt("%s, %d d", GOODS[realmCoin].name, coin_worth(w, ci, realmCoin)), BLANK, false);
-                    if (w->def && w->def->moneyStock > 0)
-                        info_row("Prices", ui_fmt("%d (%d = 100)", idx, w->def->startYear), idx > 100 ? NORD12 : BLANK, idx > 100);
-                }
-                for (int mi = 0; w->def && mi < w->def->mineCount; mi++) {
-                    const MineDef *md = &w->def->mines[mi];
-                    if (mine_city(w, md) != ci) continue;
-                    info_row(good_is_coin(md->good) ? "Silver mine" : "Mine", good_is_coin(md->good) ? ui_fmt("%s, to the mint", md->name) : ui_str(md->name), NORD8, true);
-                }
-                for (int wi = 0; w->def && wi < w->def->workCount; wi++) {   /* what is made here */
-                    const WorkDef *wk = &w->def->works[wi];
-                    if (work_city(w, wk) != ci) continue;
-                    float yr = work_year(w, (int)(wk - w->def->works));
-                    const char *year = yr >= 1.1f ? " · fine year" : yr <= 0.9f ? " · poor year" : "";
-                    info_row(wk->mine ? "Mine" : "Works", ui_fmt("%s · %s %s%s", wk->name, ui_thousands_text(wk->workers), wk->rural ? "up country" : "at work", year),
-                             yr <= 0.9f ? NORD12 : NORD14, true);
-                }
-                if (w->cities[ci].population > 0) {   /* what the town wants, and what it has to spare */
-                    int dear[2], cheap[2], nc;
-                    int nd = town_extremes(w, ci, dear, cheap, 2, &nc);
-                    if (nd) info_row("Short of", nd > 1 ? ui_fmt("%s, %s", GOODS[dear[0]].name, GOODS[dear[1]].name) : ui_str(GOODS[dear[0]].name), NORD12, true);
-                    if (nc) info_row("Plenty of", nc > 1 ? ui_fmt("%s, %s", GOODS[cheap[0]].name, GOODS[cheap[1]].name) : ui_str(GOODS[cheap[0]].name), NORD14, true);
-                }
-                for (int ei = 0; w->def && ei < w->def->exportCount; ei++) {   /* what may leave the realm */
-                    const ExportDef *ed = &w->def->exports[ei];
-                    if (ed->realm != w->cities[ci].realm) continue;
-                    info_row(ed->dutyPct == LAW_EXPORT_BANNED ? "No export" : "Export duty",
-                             ed->dutyPct == LAW_EXPORT_BANNED ? ui_str(GOODS[ed->good].name) : ui_fmt("%s, %d%%", GOODS[ed->good].name, ed->dutyPct),
-                             ed->dutyPct == LAW_EXPORT_BANNED ? NORD11 : NORD12, true);
-                }
-                for (int mi = 0; w->def && mi < w->def->mineCount; mi++)   /* shut mines say so */
-                    if (mine_city(w, &w->def->mines[mi]) == ci && !mine_open(w, mi))
-                        info_row("Shut", ui_fmt("%s, by the %s", w->def->mines[mi].name, w->realms[w->cities[ci].realm].name), NORD11, true);
-                if (w->cities[ci].kontor && w->def && w->def->kontorPct)
-                    info_row("Hanse Kontor", ui_fmt("%d%% better terms for you", w->def->kontorPct), NORD8, true);
-                /* Goods that follow the year here. */
-                int doy = world_day_of_year(w, app->player.day);
-                for (int si = 0; doy && w->def && si < w->def->seasonCount; si++) {
-                    const SeasonDef *sd = &w->def->seasons[si];
-                    if (strcmp(sd->city, w->cities[ci].name)) continue;
-                    char from[16], to[16];
-                    world_doy_text(sd->from, from, sizeof from);
-                    world_doy_text(sd->to, to, sizeof to);
-                    bool in = world_in_season(sd, doy);
-                    if (town_work(w, ci, sd->good))   /* the works carry the season */
-                        info_row(GOODS[sd->good].name, in ? ui_fmt("in season to %s (works busy)", to)
-                                                          : ui_fmt("season %s to %s (works quiet)", from, to),
-                                 in ? NORD14 : NORD12, true);
-                    else info_row(GOODS[sd->good].name, in ? ui_fmt("in season to %s (%+d%%)", to, sd->inPct)
-                                                           : ui_fmt("season %s to %s (now %+d%%)", from, to, sd->outPct),
-                                  in ? NORD14 : NORD12, true);
-                }
-            }
 
             const Journey *j = &app->journey;
             bool here = app->player.tile == t;
@@ -1468,8 +1500,8 @@ bool ui_begin_frame(App *app)
     Clay_UpdateScrollContainers(false, (Clay_Vector2){ 0, GetMouseWheelMove() * 48.0f }, GetFrameTime());
 
     if (app->market.open || app->realmsOpen || app->sceneOpen) return true;
-    static const char *panels[] = { "TopBar", "SidePanel", "MapCard", "LogPanel" };
-    for (int i = 0; i < 4; i++)
+    static const char *panels[] = { "TopBar", "SidePanel", "TownPanel", "MapCard", "LogPanel" };
+    for (int i = 0; i < 5; i++)
         if (Clay_PointerOver(Clay_GetElementId(ui_str(panels[i])))) return true;
     return false;
 }
@@ -1505,18 +1537,25 @@ void ui_draw(App *app)
            .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .padding = CLAY_PADDING_ALL(18), .childGap = 14,
                        .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
         top_bar(app);
-        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) } } }) {
-            ui_spacer();
+        /* Left: the town panel above the map card and log; right: the side
+         * panel, the full height. Both scroll when taller than the window. */
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .childGap = 14 } }) {
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .childGap = 14, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) } } }) {
+                    bool grid = app->world.grid && (app->viewOnly || !app->world.regional);
+                    if (app->sidePanelOpen && !grid) town_panel(app);
+                }
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 14,
+                                   .childAlignment = { .y = CLAY_ALIGN_Y_BOTTOM } } }) {
+                    map_card(app);
+                    log_panel(app);
+                }
+            }
             if (app->sidePanelOpen) {
                 /* Streamed maps, and regional maps when exploring, inspect grid cells;
                  * a regional world in play uses the stored tiles like Earth. */
                 if (app->world.grid && (app->viewOnly || !app->world.regional)) side_panel_grid(app); else side_panel(app);
             }
-        }
-        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 14,
-                           .childAlignment = { .y = CLAY_ALIGN_Y_BOTTOM } } }) {
-            map_card(app);
-            log_panel(app);
         }
     }
     tooltip(app);
