@@ -763,8 +763,6 @@ void app_new_game(App *app)
     app_log(app, "Welcome to %s. %d towns, %d realms, %d traders.", MAPS[app->mapLoaded].name, w->cityCount, w->realmCount, w->npcCount);
     app_log(app, "Your caravan rests in %s. Buy low, travel, sell high.", w->cities[w->city[app->player.tile]].name);
     app_save(app);
-    /* A world's opening scene, when it has one ("<world key>_intro"). */
-    if (w->def && w->def->key && !getenv("HEXMARKET_SCREENSHOT")) cutscene_play(app, TextFormat("%s_intro", w->def->key));
 }
 
 void app_continue_game(App *app)
