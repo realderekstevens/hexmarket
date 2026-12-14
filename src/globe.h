@@ -13,6 +13,7 @@ typedef struct GlobeOptions {
     bool showLabels;
     bool showRealmTint;
     bool showGrid;
+    bool showTrade;     /* the busiest trade routes between towns (shipping.h) */
 } GlobeOptions;
 
 /* A named place drawn as a labelled dot (regional maps). Major places are
@@ -128,6 +129,9 @@ void globe_set_region(Globe *g, const World *w, const MapRegion *r);
 void globe_draw_rivers(Globe *g, const World *w, float uiScale);
 /* The world's roads, as dashed lines (under the rivers' bridges, over the land). */
 void globe_draw_roads(Globe *g, const World *w, float uiScale);
+/* The busiest trade routes between towns lately, with goods moving along
+ * them (opts.showTrade; worlds with shipping). */
+void globe_draw_trade(Globe *g, const World *w, float uiScale, float time);
 /* Region outline and place labels (2D/3D overlay). */
 /* places: draw the region's own place markers (explore mode; in play the world's towns label themselves). */
 void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float uiScale, bool places);

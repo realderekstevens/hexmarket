@@ -1,5 +1,6 @@
 /* globe.c - hex globe mesh, lighting shader, orbit camera, picking, overlays. */
 #include "globe.h"
+#include "shipping.h"
 #include "earth.h"
 #include "hydro.h"
 #include "theme.h"
@@ -651,7 +652,7 @@ static float base_min_dist_k(const World *w)
 void globe_init(Globe *g, const World *w)
 {
     memset(g, 0, sizeof(*g));
-    g->opts = (GlobeOptions){ .showBorders = true, .showLabels = true, .showRealmTint = false, .showGrid = true };
+    g->opts = (GlobeOptions){ .showBorders = true, .showLabels = true, .showRealmTint = false, .showGrid = true, .showTrade = true };
     g->shader = LoadShaderFromMemory(GLOBE_VS, GLOBE_FS);
     g->locLightDir = GetShaderLocation(g->shader, "lightDir");
     g->locCamPos = GetShaderLocation(g->shader, "camPos");
@@ -1451,5 +1452,81 @@ void globe_draw_roads(Globe *g, const World *w, float s)
             pts[n++] = q;
         }
         draw_road_run(pts, n, width, 0.9f);
+    }
+}
+
+/* A trade route on screen: a faint smoothed line and dots running along it
+ * at a steady pace, so the goods' direction shows. */
+static void draw_trade_run(const Vector2 *pts, int n, float width, Color col, float phase)
+{
+    if (n < 2) return;
+    static Vector2 *sp; static int cap;
+    int need = n * 9 + 1;
+    if (need > cap) { cap = need * 2; sp = realloc(sp, sizeof(Vector2) * cap); }
+    int m = 0;
+    for (int k = 0; k + 1 < n; k++) {
+        Vector2 a = pts[k > 0 ? k - 1 : k], d = pts[k + 2 < n ? k + 2 : k + 1];
+        int sub = (int)Clamp(Vector2Distance(pts[k], pts[k + 1]) / 5.0f, 1, 8);
+        for (int q = 0; q < sub; q++) sp[m++] = sub > 1 ? catmull(a, pts[k], pts[k + 1], d, (float)q / sub) : pts[k];
+    }
+    sp[m++] = pts[n - 1];
+    Color line = col; line.a = (unsigned char)(col.a * 0.45f);
+    for (int k = 0; k + 1 < m; k++) DrawLineEx(sp[k], sp[k + 1], width, line);
+    float gap = 34.0f + 6.0f * width, run = 0;
+    float off = fmodf(phase, gap);
+    for (int k = 0; k + 1 < m; k++) {
+        float len = Vector2Distance(sp[k], sp[k + 1]);
+        /* dots at run positions where (pos - off) is a multiple of gap */
+        float first = ceilf((run - off) / gap) * gap + off;
+        for (float p = first; p < run + len; p += gap) {
+            float f = (p - run) / (len > 0 ? len : 1);
+            Vector2 at = Vector2Lerp(sp[k], sp[k + 1], f);
+            DrawCircleV(at, width * 0.9f + 1.5f, (Color){ 46, 52, 64, (unsigned char)(col.a * 0.7f) });
+            DrawCircleV(at, width * 0.9f, col);
+        }
+        run += len;
+    }
+}
+
+void globe_draw_trade(Globe *g, const World *w, float s, float time)
+{
+    if (!g->opts.showTrade || !w->linkCount) return;
+    enum { SHOW = 14 };
+    int top[SHOW]; float traffic[SHOW]; int nTop = 0;
+    for (int i = 0; i < w->linkCount; i++) {
+        float t = shipping_link_traffic(w, i);
+        if (t < SHIPPING_NEWS_D * 0.5f || !w->links[i].count) continue;
+        int k = nTop < SHOW ? nTop++ : SHOW;
+        while (k > 0 && traffic[k - 1] < t) { if (k < SHOW) { top[k] = top[k - 1]; traffic[k] = traffic[k - 1]; } k--; }
+        if (k < SHOW) { top[k] = i; traffic[k] = t; }
+    }
+    if (!nTop) return;
+    Vector3 cam = g->camera.position;
+    Vector3 fwd = Vector3Normalize(Vector3Subtract(g->camera.target, cam));
+    float sw = (float)GetScreenWidth(), sh = (float)GetScreenHeight();
+    static Vector2 *pts; static int cap;
+    for (int j = 0; j < nTop; j++) {
+        const TradeLink *l = &w->links[top[j]];
+        /* Which way the goods mostly go: the net of every good's flow. */
+        float net = 0;
+        for (int gd = 0; gd < GOOD_COUNT; gd++) net += w->linkFlow[(size_t)top[j] * GOOD_COUNT + gd];
+        bool forward = net >= 0;
+        if (l->count + 1 > cap) { cap = l->count * 2 + 2; pts = realloc(pts, sizeof(Vector2) * cap); }
+        float k = traffic[j] / traffic[0];
+        float width = fmaxf(1.5f, (1.5f + 2.5f * k) * s);
+        Color col = l->sea ? (Color){ 136, 192, 208, (unsigned char)(150 + 100 * k) } : (Color){ 235, 203, 139, (unsigned char)(150 + 100 * k) };
+        float phase = time * 22.0f * s;
+        int n = 0;
+        for (int q = 0; q < l->count; q++) {
+            int tile = l->tiles[forward ? q : l->count - 1 - q];
+            Vector3 p = w->tiles[tile].center;
+            Vector3 toP = Vector3Subtract(p, cam);
+            float dist = Vector3Length(toP);
+            bool vis = Vector3DotProduct(toP, fwd) > 0 && Vector3DotProduct(Vector3Normalize(p), Vector3Scale(toP, -1.0f / dist)) > 0.01f;
+            Vector2 sc = vis ? GetWorldToScreen(p, g->camera) : (Vector2){ 0 };
+            if (!vis || sc.x < -200 || sc.y < -200 || sc.x > sw + 200 || sc.y > sh + 200) { draw_trade_run(pts, n, width, col, phase); n = 0; continue; }
+            pts[n++] = sc;
+        }
+        draw_trade_run(pts, n, width, col, phase);
     }
 }

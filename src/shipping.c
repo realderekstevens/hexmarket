@@ -19,6 +19,7 @@ float shipping_friction(bool sea, float days)
 
 void shipping_free(World *w)
 {
+    for (int i = 0; i < w->linkCount; i++) free(w->links[i].tiles);
     free(w->links);
     free(w->linkFlow);
     w->links = NULL;
@@ -39,7 +40,10 @@ void shipping_build(World *w)
             Route r;
             if (vessel_port_ok(w, VESSEL_COG, a) && vessel_port_ok(w, VESSEL_COG, b) &&
                 vessel_find_route(w, VESSEL_COG, w->cities[a].tile, w->cities[b].tile, &r)) {
-                if (r.days <= SHIPPING_MAX_SEA_DAYS) { best.sea = true; best.days = r.days; best.friction = shipping_friction(true, r.days); }
+                if (r.days <= SHIPPING_MAX_SEA_DAYS) {
+                    best.sea = true; best.days = r.days; best.friction = shipping_friction(true, r.days);
+                    best.tiles = r.tiles; best.count = r.count; r.tiles = NULL;   /* keep the way */
+                }
                 route_free(&r);
             }
             if (travel_find_route_ex(w, w->cities[a].tile, w->cities[b].tile, TRAVEL_LAND_ONLY, &r)) {
@@ -48,11 +52,14 @@ void shipping_build(World *w)
                  * route between them is the harbour approaches cut short. */
                 bool near = r.days <= SHIPPING_CART_DAYS;
                 if (r.days <= SHIPPING_MAX_LAND_DAYS && (best.days < 0 || near || f < best.friction)) {
+                    free(best.tiles);
                     best.sea = false; best.days = r.days; best.friction = f;
+                    best.tiles = r.tiles; best.count = r.count; r.tiles = NULL;
                 }
                 route_free(&r);
             }
             if (best.days >= 0) w->links[w->linkCount++] = best;
+            else free(best.tiles);
         }
     w->linkFlow = calloc((size_t)w->linkCount * GOOD_COUNT, sizeof(float));
 }

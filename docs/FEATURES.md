@@ -334,6 +334,35 @@ Everything the game does today, in the order it was built. The [README](../READM
   Lübeck's laborers turn restless and the hungry show in the panel and the
   talk.
 
+
+## Towns trade with each other
+
+- **The League's carriers:** besides you, cogs and carters move goods
+  between the Hanse's towns. Every pair of towns has a link, by cog
+  between ports or by cart overland (neighbours within three days by road
+  always by cart), up to 30 days by sea and 14 by land: 270 links in all.
+- **Price gaps narrow, but stay:** each day a little of each good flows
+  from where it's cheap to where it's dear, when the gap beats the cost of
+  carrying it: 12% for loading, handling and risk, plus 1.2% a day by sea
+  or 4% a day by land, plus any export duty. Near towns trade most. What's
+  left of the gap is a merchant's living. Realm export bans hold (no
+  amber leaves the Teutonic Order's lands).
+- **Effects:** Danzig's Vistula grain gets dearer at home as it flows out
+  (x0.59 to about x0.83), most of it to Lübeck; a poor Vistula year is felt
+  there too. Scania herring goes round the Baltic during the fair, Bergen
+  stockfish reaches Bruges and London. London stays dear: the Vistula alone
+  can't feed it.
+- **Winter:** the League's cogs lay up from Martinmas (11 November) to St
+  Peter's Chair (22 February), as Hanse ordinances required; the sea lanes
+  carry nothing and the news says so. (Your own ships still sail.)
+- **News and talk:** a monthly item on the busiest shipment ("News from
+  Bruges: cogs from Bergen bring stockfish by the shipload."); traders say
+  where a dear good comes in from, and the market tooltip adds "most comes
+  in from Danzig".
+- **The map:** the busiest trade routes lately are drawn along their real
+  sea lanes and roads, pale blue by sea and gold by land, brighter and
+  wider the busier, with dots running the way the goods go. "Trade routes"
+  in the Map card turns them off.
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth
   ribbons over the regional and streamed maps, with greener water meadows on

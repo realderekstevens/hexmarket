@@ -825,6 +825,7 @@ static void map_card(App *app)
             ui_control("CbBorders", 0, CTRL_CHECKBOX, "Realm borders", &app->globe.opts.showBorders, 0, 34, false);
             ui_control("CbRealm", 0, CTRL_CHECKBOX, "Realm colours", &app->globe.opts.showRealmTint, 0, 34, false);
             ui_control("CbLabels", 0, CTRL_CHECKBOX, "City names", &app->globe.opts.showLabels, 0, 34, false);
+            if (app->world.linkCount) ui_control("CbTrade", 0, CTRL_CHECKBOX, "Trade routes", &app->globe.opts.showTrade, 0, 34, false);
         }
         ui_control("CbGrid", 0, CTRL_CHECKBOX, "Hex grid", &app->globe.opts.showGrid, 0, 34, false);
         ui_divider();

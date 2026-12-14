@@ -28,6 +28,7 @@ typedef struct TradeLink {
     bool  sea;            /* by cog; else by cart */
     float days;           /* on the way */
     float friction;       /* the gap in log price that carrying costs (shipping_friction) */
+    int  *tiles; int count;   /* the way, from a to b (for the map) */
 } TradeLink;
 
 /* What carrying costs, as a share of a good's price: a base charge for

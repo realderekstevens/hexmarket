@@ -1169,6 +1169,7 @@ int main(void)
             globe_draw_caravan(&app.globe, &app.world, app_caravan_position(&app), app.uiScale);
         }
         if (app.screen == SCREEN_GAME) globe_draw_roads(&app.globe, &app.world, app.uiScale);
+        if (app.screen == SCREEN_GAME) globe_draw_trade(&app.globe, &app.world, app.uiScale, (float)GetTime());
         if (app.screen == SCREEN_GAME && app.world.grid) globe_draw_rivers(&app.globe, &app.world, app.uiScale);
         if (testRoute.count)
             globe_draw_route(&app.globe, &app.world, testRoute.tiles, testRoute.count, 0,
