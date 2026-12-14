@@ -18,11 +18,12 @@
 
 static const char *VS =
     "#version 330\n"
-    "in vec3 vertexPosition; in vec3 vertexNormal; in vec4 vertexColor;\n"
+    "in vec3 vertexPosition; in vec3 vertexNormal; in vec4 vertexColor; in vec2 vertexTexCoord;\n"
     "uniform mat4 mvp; uniform mat4 matNormal;\n"
-    "out vec4 fragColor; out vec3 fragNormal;\n"
+    "out vec4 fragColor; out vec3 fragNormal; out vec2 fragTexCoord;\n"
     "void main() {\n"
     "    fragColor = vertexColor;\n"
+    "    fragTexCoord = vertexTexCoord;\n"
     "    fragNormal = (matNormal * vec4(vertexNormal, 0.0)).xyz;\n"
     "    gl_Position = mvp * vec4(vertexPosition, 1.0);\n"
     "}\n";
@@ -30,8 +31,8 @@ static const char *VS =
 /* One sun plus a sky (from above) / ground (from below) ambient. */
 static const char *FS =
     "#version 330\n"
-    "in vec4 fragColor; in vec3 fragNormal;\n"
-    "uniform vec4 colDiffuse; uniform vec3 toSun;\n"
+    "in vec4 fragColor; in vec3 fragNormal; in vec2 fragTexCoord;\n"
+    "uniform vec4 colDiffuse; uniform vec3 toSun; uniform sampler2D texture0;\n"
     "out vec4 finalColor;\n"
     "void main() {\n"
     "    vec3 n = normalize(fragNormal);\n"
@@ -44,7 +45,9 @@ static const char *FS =
     "        float bayer[16] = float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);\n"
     "        if (colDiffuse.a * 16.0 <= bayer[i] + 0.5) discard;\n"
     "    }\n"
-    "    finalColor = vec4(fragColor.rgb * colDiffuse.rgb * light, fragColor.a);\n"
+    "    vec4 tex = texture(texture0, fragTexCoord);   /* white for the built-in meshes */\n"
+    "    if (tex.a < 0.5) discard;\n"
+    "    finalColor = vec4(fragColor.rgb * tex.rgb * colDiffuse.rgb * light, 1.0);\n"
     "}\n";
 
 static Shader g_shader;
@@ -53,7 +56,7 @@ static int g_sunLoc = -1;
 static bool g_ready;
 
 /* .glb overrides, one per profession, loaded on first use. */
-typedef struct TraderArt { bool tried; bool ok; Model model; ModelAnimation *anims; int animCount; float scale, lift; } TraderArt;
+typedef struct TraderArt { bool tried; bool ok; Model model; ModelAnimation *anims; int animCount, idle, walk; float scale, lift; } TraderArt;
 static TraderArt g_art[PROF_COUNT];
 
 /* The market portrait: one figure, its backdrop and its render target. */
@@ -534,15 +537,29 @@ static int profession_art(int prof)
         snprintf(file, sizeof file, "%s", profession_name(prof));
         for (char *c = file; *c; c++) *c = *c == ' ' ? '_' : (char)tolower((unsigned char)*c);
         snprintf(path, sizeof path, "%sassets/traders/%s.glb", GetApplicationDirectory(), file);
+        if (!FileExists(path)) snprintf(path, sizeof path, "%s/traders/%s.glb", ASSETS_DIR, file);
         if (FileExists(path)) {
-            g_art[prof].model = LoadModel(path);
-            g_art[prof].anims = LoadModelAnimations(path, &g_art[prof].animCount);
+            TraderArt *a = &g_art[prof];
+            a->model = LoadModel(path);
+            a->anims = LoadModelAnimations(path, &a->animCount);
+            /* Lit like the built-in traders, the model's own colours and textures kept. */
+            for (int m = 0; m < a->model.materialCount; m++) a->model.materials[m].shader = g_shader;
+            /* Animations by name: "idle" and "walk" (any case, anywhere in the
+             * name); else the first for both. */
+            a->idle = a->walk = a->animCount > 0 ? 0 : -1;
+            for (int i = 0; i < a->animCount; i++) {
+                const char *n = TextToLower(a->anims[i].name);
+                if (TextFindIndex(n, "walk") >= 0) a->walk = i;
+                else if (TextFindIndex(n, "idle") >= 0) a->idle = i;
+            }
             BoundingBox bb = GetModelBoundingBox(g_art[prof].model);
             float h = bb.max.y - bb.min.y;
             g_art[prof].scale = h > 0 ? 1.78f / h : 1.0f;
             g_art[prof].lift = -bb.min.y * g_art[prof].scale;
             g_art[prof].ok = true;
-            TraceLog(LOG_INFO, "FIGURE: %s uses %s", profession_name(prof), path);
+            TraceLog(LOG_INFO, "FIGURE: %s uses %s (%d triangles, %d animations, idle %s, walk %s)", profession_name(prof), path,
+                     a->model.meshCount > 0 ? a->model.meshes[0].triangleCount : 0, a->animCount,
+                     a->idle >= 0 ? a->anims[a->idle].name : "-", a->walk >= 0 ? a->anims[a->walk].name : "-");
         }
     }
     return g_art[prof].ok ? prof : -1;
@@ -876,8 +893,17 @@ void figure3d_draw(const Figure3D *f, Matrix world, FigurePose pose)
     float walk = Clamp(pose.walk, 0, 1);
     if (f->art >= 0) {
         TraderArt *a = &g_art[f->art];
-        if (a->animCount > 0 && a->anims[0].keyframeCount > 0)
-            UpdateModelAnimation(a->model, a->anims[0], fmodf(t * 30.0f, (float)a->anims[0].keyframeCount));
+        /* raylib samples glTF animations at 60 frames a second; walking
+         * blends in from idle with the pose's walk. */
+        if (a->idle >= 0) {
+            ModelAnimation *ia = &a->anims[a->idle], *wa = &a->anims[a->walk];
+            float fi = fmodf(t * 60.0f, (float)ia->keyframeCount), fw = fmodf(t * 60.0f, (float)wa->keyframeCount);
+            if (a->walk != a->idle && walk > 0.0f && walk < 1.0f) UpdateModelAnimationEx(a->model, *ia, fi, *wa, fw, walk);
+            else if (walk >= 1.0f) UpdateModelAnimation(a->model, *wa, fw);
+            else UpdateModelAnimation(a->model, *ia, fi);
+        }
+        unsigned char alpha = g_material.maps[MATERIAL_MAP_DIFFUSE].color.a;   /* the stage's fade */
+        for (int m = 0; m < a->model.materialCount; m++) a->model.materials[m].maps[MATERIAL_MAP_DIFFUSE].color.a = alpha;
         Matrix m = MatrixMultiply(MatrixScale(a->scale, a->scale, a->scale), MatrixTranslate(0, a->lift, 0));
         Matrix saved = a->model.transform;
         a->model.transform = MatrixMultiply(m, world);
