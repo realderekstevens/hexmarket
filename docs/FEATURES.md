@@ -298,6 +298,42 @@ Everything the game does today, in the order it was built. The [README](../READM
   don't trade with each other, so a poor Vistula harvest doesn't reach
   London.
 
+## Milestone 6: townspeople
+
+- **One person per townsman:** the Hanse's towns hold about 378,000
+  individual people, rebuilt from the world's seed (not saved), in Europa
+  Universalis V's classes: nobles, clergy, burghers, peasants, laborers and
+  soldiers (a default mix per town until per-town figures are pasted into
+  `world_hanse.c`). Laborers are hired at the town's works; everyone earns
+  a wage by class.
+- **Needs:** once a week each person is paid and shops from the town's
+  market in three tiers (food and drink; cloth, fuel and wine; luxuries),
+  as far as their money goes at the town's prices. Nobles live in luxury,
+  laborers rarely see a fur. What they buy leaves the market, so the
+  townsfolk set each town's demand.
+- **Mood:** contentment follows how well each tier was met and how much of
+  the week's pay is left over: prosperous, content, getting by, grumbling,
+  restless. Dear bread shows as grumbling long before anyone goes hungry.
+  Cheap-grain Danzig is the happiest town, dear London the least content,
+  and its soldiers and laborers grumble.
+- **In the town panel:** a bar of the town's classes under its population
+  (hover a class for its mood, how its needs are met, who is going hungry
+  and how many work at the works), the townsfolk's mood, and "Going
+  hungry" when more than one in 200 are.
+- **In the talk:** "How's trade?" now mentions the townsfolk when it has
+  something to say: "Times are hard for the soldiers; they can't pay for
+  grain", "The laborers grumble at the price of beer", or that folk are
+  doing well and the burghers have coin to spend. Market tooltips say who
+  buys a dear good: "Lübeck's burghers buy more than Lübeck gets in".
+- **Speed and balance:** each town's people are laid out in weekly
+  shopping blocks, so a day of all the Hanse's shopping takes about 0.6 ms.
+  A new or loaded game gives them four weeks of shopping at today's prices
+  (without touching the markets), so moods are settled from the first day.
+  In the tests' ten untraded years nobody goes hungry and town moods stay
+  between "getting by" and "prosperous"; with every staple at its dearest,
+  Lübeck's laborers turn restless and the hungry show in the panel and the
+  talk.
+
 - **Rivers, lakes and medieval land cover:** Natural Earth rivers (Rhine,
   Elbe, Oder, Vistula, Daugava, Volkhov and hundreds more) drawn as smooth
   ribbons over the regional and streamed maps, with greener water meadows on

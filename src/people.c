@@ -5,6 +5,7 @@
 #include "goods.h"
 
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 
 static const char *const CLASS_NAMES[POP_CLASS_COUNT] = {
@@ -61,6 +62,19 @@ static uint32_t mix32(uint32_t h)
  * noble's purse of silver. Each person gets 0.5..1.5 times their class's. */
 static const float START_MONEY[POP_CLASS_COUNT] = { 240.0f, 60.0f, 40.0f, 8.0f, 5.0f, 10.0f };
 
+/* A town's people are laid out in PEOPLE_SHOP_DAYS blocks, one per day of
+ * the week's shopping, so a day's shoppers sit together in memory (twice as
+ * fast as striding through everyone). Block b holds the town's people
+ * j = b, b + 7, b + 14 ... in class order, so each day's mix of classes is
+ * the town's. */
+static void people_cohort_range(const City *c, int b, int *lo, int *hi)
+{
+    int n = c->personCount, start = c->firstPerson;
+    for (int a = 0; a < b; a++) start += (n - a + PEOPLE_SHOP_DAYS - 1) / PEOPLE_SHOP_DAYS;
+    *lo = start;
+    *hi = start + (n > b ? (n - b + PEOPLE_SHOP_DAYS - 1) / PEOPLE_SHOP_DAYS : 0);
+}
+
 void people_build(World *w)
 {
     people_free(w);
@@ -96,6 +110,16 @@ void people_build(World *w)
             }
         }
         city->personCount = w->peopleCount - city->firstPerson;
+        /* Into shopping blocks (people_cohort_range). */
+        int n = city->personCount;
+        Person *tmp = malloc((size_t)n * sizeof(Person));
+        if (tmp) {
+            memcpy(tmp, &w->people[city->firstPerson], (size_t)n * sizeof(Person));
+            int at = city->firstPerson;
+            for (int b = 0; b < PEOPLE_SHOP_DAYS; b++)
+                for (int j = b; j < n; j += PEOPLE_SHOP_DAYS) w->people[at++] = tmp[j];
+            free(tmp);
+        }
     }
     people_assign_jobs(w);
 }
@@ -178,7 +202,18 @@ float people_need_k(int cls, int tier)
     return cls >= 0 && cls < POP_CLASS_COUNT && tier >= 0 && tier < NEED_TIER_COUNT ? K[cls][tier] : 0.0f;
 }
 
-void people_day(World *w, int day)
+static void people_shop(World *w, int day, bool market);
+
+void people_day(World *w, int day) { people_shop(w, day, true); }
+
+void people_warm(World *w, int day)
+{
+    if (!w->peopleCount) return;
+    people_build(w);
+    for (int d = day - 4 * PEOPLE_SHOP_DAYS; d < day; d++) people_shop(w, d, false);
+}
+
+static void people_shop(World *w, int day, bool market)
 {
     if (!w->peopleCount) return;
     /* A day of each tier at each town's prices today, for one person at
@@ -197,27 +232,44 @@ void people_day(World *w, int day)
             cost[c][t] *= PEOPLE_SHOP_DAYS;
         }
     int cohort = ((day % PEOPLE_SHOP_DAYS) + PEOPLE_SHOP_DAYS) % PEOPLE_SHOP_DAYS;
-    for (int i = cohort; i < w->peopleCount; i += PEOPLE_SHOP_DAYS) {
+    /* Work on locals and write each person back once: met[] is uint8_t, which
+     * may alias anything, so stores through it would make the compiler
+     * reload everything else. */
+    for (int ci = 0; ci < w->cityCount; ci++) {
+    int lo, hi;
+    people_cohort_range(&w->cities[ci], cohort, &lo, &hi);
+    for (int i = lo; i < hi; i++) {
         Person *p = &w->people[i];
-        p->money += p->wage * PEOPLE_SHOP_DAYS;
+        const float *pc = cost[p->city], *pk = k[p->cls];
+        float *pf = filled[p->city][p->cls];
+        float pay = p->wage * PEOPLE_SHOP_DAYS, money = p->money + pay, spent = 0;
+        int met[NEED_TIER_COUNT];
         for (int t = 0; t < NEED_TIER_COUNT; t++) {
-            float want = cost[p->city][t] * k[p->cls][t];
+            float want = pc[t] * pk[t];
             float f;
             if (want <= 0.0f) f = 1.0f;                       /* wants none of it: content */
             else {
-                f = p->money >= want ? 1.0f : (p->money > 0 ? p->money / want : 0.0f);
-                p->money -= want * f;
-                filled[p->city][p->cls][t] += f;
+                f = money >= want ? 1.0f : (money > 0 ? money / want : 0.0f);
+                money -= want * f;
+                spent += want * f;
+                pf[t] += f;
             }
-            p->met[t] = (uint8_t)(p->met[t] / 2 + (int)(f * 127.5f));
+            met[t] = p->met[t] / 2 + (int)(f * 127.5f);
         }
-        int c = (6 * p->met[NEED_BASIC] + 3 * p->met[NEED_EVERYDAY] + p->met[NEED_LUXURY]) / 10;
-        p->content = (uint8_t)(p->content / 2 + c / 2);
+        /* Contentment: food first, then the everyday, then ease: what's left
+         * of the week's pay (and, for those who want them, luxuries). */
+        float spare = pay > 0 ? 2.0f * (pay - spent) / pay : 0.0f;
+        spare = spare < 0 ? 0 : spare > 1 ? 1 : spare;
+        float ease = pk[NEED_LUXURY] > 0 ? 0.5f * (met[NEED_LUXURY] / 255.0f + spare) : spare;
+        int c = (5 * met[NEED_BASIC] + 3 * met[NEED_EVERYDAY] + (int)(2 * 255 * ease)) / 10;
         float keep = p->wage * PEOPLE_SAVINGS_DAYS;
-        if (p->money > keep) p->money = keep;
+        p->money = money > keep ? keep : money;
+        p->content = (uint8_t)(p->content / 2 + c / 2);
+        for (int t = 0; t < NEED_TIER_COUNT; t++) p->met[t] = (uint8_t)met[t];
+    }
     }
     /* What was bought leaves each town's market. */
-    for (int c = 0; c < w->cityCount; c++)
+    for (int c = 0; market && c < w->cityCount; c++)
         for (int t = 0; t < NEED_TIER_COUNT; t++) {
             float share = 0;   /* person-days of the tier bought */
             for (int cls = 0; cls < POP_CLASS_COUNT; cls++) share += filled[c][cls][t] * k[cls][t];
@@ -252,4 +304,94 @@ const char *person_name(const World *w, const Person *p)
     if (!w->def || p->city >= w->cityCount) return "someone";
     const char *nm = w->def->realms[w->cities[p->city].realm].names[mix32(p->seed ^ 0xabcdu) % 12];
     return nm ? nm : "someone";
+}
+
+bool people_summary(const World *w, int city, PeopleSummary *s)
+{
+    memset(s, 0, sizeof *s);
+    s->dearNeed = -1;
+    if (city < 0 || city >= w->cityCount || !w->cities[city].personCount) return false;
+    const City *c = &w->cities[city];
+    double content[POP_CLASS_COUNT] = { 0 }, met[POP_CLASS_COUNT][NEED_TIER_COUNT] = { { 0 } }, all = 0;
+    for (int i = 0; i < c->personCount; i++) {
+        const Person *p = &w->people[c->firstPerson + i];
+        s->count[p->cls]++;
+        content[p->cls] += p->content;
+        all += p->content;
+        for (int t = 0; t < NEED_TIER_COUNT; t++) met[p->cls][t] += p->met[t];
+        if (p->met[NEED_BASIC] < PEOPLE_HUNGRY_MET) s->hungry[p->cls]++;
+        if (p->job >= 0) s->atWorks++;
+    }
+    for (int k = 0; k < POP_CLASS_COUNT; k++) {
+        int n = s->count[k];
+        if (n) {
+            s->content[k] = (float)(content[k] / n);
+            for (int t = 0; t < NEED_TIER_COUNT; t++) s->met[k][t] = (float)(met[k][t] / n);
+        }
+        s->count[k] *= PEOPLE_PER_AGENT;
+        s->hungry[k] *= PEOPLE_PER_AGENT;
+        s->total += s->count[k];
+        s->hungryTotal += s->hungry[k];
+    }
+    s->atWorks *= PEOPLE_PER_AGENT;
+    s->contentAll = (float)(all / c->personCount);
+    float dearest = 1.03f;
+    int n; const NeedDef *nd = people_needs(NEED_BASIC, &n);
+    for (int i = 0; i < n; i++) {
+        if (!world_has_good(w, nd[i].good)) continue;
+        float l = supply_level(w, city, nd[i].good);
+        if (l > dearest) { dearest = l; s->dearNeed = nd[i].good; }
+    }
+    return true;
+}
+
+const char *people_mood_name(float content)
+{
+    return content >= 238 ? "prosperous" : content >= 215 ? "content" : content >= 195 ? "getting by"
+         : content >= 160 ? "grumbling" : "restless";
+}
+
+int people_worst_class(const PeopleSummary *s)
+{
+    int worst = -1;
+    for (int k = 0; k < POP_CLASS_COUNT; k++) {
+        if (!s->hungry[k]) continue;
+        if (worst < 0 || s->met[k][NEED_BASIC] < s->met[worst][NEED_BASIC] - 4.0f
+            || (fabsf(s->met[k][NEED_BASIC] - s->met[worst][NEED_BASIC]) <= 4.0f && s->count[k] > s->count[worst])) worst = k;
+    }
+    return worst;
+}
+
+float people_use(const World *w, int city, int good)
+{
+    if (city < 0 || city >= w->cityCount || !w->cities[city].personCount || !world_has_good(w, good)) return 0.0f;
+    int counts[POP_CLASS_COUNT];
+    people_town_counts(w, city, counts);
+    float d = 0;
+    for (int t = 0; t < NEED_TIER_COUNT; t++) {
+        int n; const NeedDef *nd = people_needs(t, &n);
+        for (int i = 0; i < n; i++) {
+            if (nd[i].good != good) continue;
+            for (int k = 0; k < POP_CLASS_COUNT; k++) d += (float)counts[k] * people_need_k(k, t) * nd[i].d;
+        }
+    }
+    int value = GOODS[good].value > 0 ? GOODS[good].value : 1;
+    return d * PEOPLE_MARKET_SCALE / (float)value;
+}
+
+int people_main_buyer(const World *w, int city, int good)
+{
+    if (city < 0 || city >= w->cityCount || !w->cities[city].personCount) return -1;
+    int counts[POP_CLASS_COUNT], best = -1;
+    float bestD = 0;
+    people_town_counts(w, city, counts);
+    for (int k = 0; k < POP_CLASS_COUNT; k++) {
+        float d = 0;
+        for (int t = 0; t < NEED_TIER_COUNT; t++) {
+            int n; const NeedDef *nd = people_needs(t, &n);
+            for (int i = 0; i < n; i++) if (nd[i].good == good) d += (float)counts[k] * people_need_k(k, t) * nd[i].d;
+        }
+        if (d > bestD) { bestD = d; best = k; }
+    }
+    return best;
 }

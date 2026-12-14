@@ -653,10 +653,10 @@ static void middle_column(App *app, Npc *n, Deal *d)
     for (int t = 0; t < TALK_COUNT; t++) {
         if (!talk[t]) continue;
         talk[t] = false;
-        char line[256];
+        char line[sizeof m->npcLine];
         dialogue_say(w, n, app_market_inventory(app), m->city, app->player.day, (TalkTopic)t, line, sizeof line);
         if (t == TALK_GOODBYE) {   /* back to the stalls */
-            snprintf(m->status, sizeof m->status, "%s: %s", n->name, line);
+            snprintf(m->status, sizeof m->status, "%s: %.240s", n->name, line);
             m->npc = -1;
             memset(&m->basket, 0, sizeof m->basket);
             m->npcLine[0] = 0;

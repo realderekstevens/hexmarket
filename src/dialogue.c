@@ -6,6 +6,7 @@
 #include "haggle.h"
 #include "supply.h"
 #include "works.h"
+#include "people.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -302,6 +303,25 @@ static void trade_talk(const struct World *w, const Npc *n, int city, int day, c
         good_in_text(pw->good, name, sizeof name);
         u += snprintf(said + u, sizeof said - u, "%sIt's a poor year at %s, mind; less %s about than usual.", u ? " " : "", pw->about, name);
         break;
+    }
+    /* The townsfolk: who's struggling, or who has money to spend. Kept short,
+     * and only while the line has room. */
+    PeopleSummary ps;
+    if (u < 200 && people_summary(w, city, &ps)) {
+        int worst = people_worst_class(&ps), poor = -1;
+        float low = 255;
+        for (int k = POP_PEASANTS; k < POP_CLASS_COUNT; k++) if (ps.count[k] && ps.content[k] < low) { low = ps.content[k]; poor = k; }
+        const char *sp = u ? " " : "";
+        char need[40] = "";
+        if (ps.dearNeed >= 0) good_in_text(ps.dearNeed, need, sizeof need);
+        if (worst >= 0 && ps.hungryTotal * 100 >= ps.total) {
+            if (need[0]) u += snprintf(said + u, sizeof said - u, "%sTimes are hard for the %s; they can't pay for %s.", sp, pop_class_name(worst), need);
+            else u += snprintf(said + u, sizeof said - u, "%sTimes are hard for the %s; many go hungry.", sp, pop_class_name(worst));
+        } else if (poor >= 0 && low < 195 && need[0])
+            u += snprintf(said + u, sizeof said - u, "%sThe %s grumble at the price of %s.", sp, pop_class_name(poor), need);
+        else if (ps.contentAll >= 238 && (roll >> 16) % 2)
+            u += snprintf(said + u, sizeof said - u, "%sFolk are doing well here; the %s have coin to spend.", sp,
+                          pop_class_name(ps.content[POP_BURGHERS] >= ps.content[POP_NOBLES] ? POP_BURGHERS : POP_NOBLES));
     }
     if (!said[0]) snprintf(said, sizeof said, "Quiet. Prices are much as they always are in %s.", w->cities[city].name);
     snprintf(out, len, "\"%s\"", said);

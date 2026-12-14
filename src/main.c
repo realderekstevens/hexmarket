@@ -1,6 +1,7 @@
 /* main.c - Hexmarket entry point: window, main loop, frame order. */
 #include "figure3d.h"
 #include "mint.h"
+#include "people.h"
 #include "works.h"
 #include "coins.h"
 #include "supply.h"
@@ -707,6 +708,7 @@ static void begin_play(App *app)
         if (!app->noSave) settings_save(&app->settings);
     }
     app->seasonDay = app->player.day;
+    people_warm(w, app->player.day);   /* not saved: settle their moods at today's prices */
     for (int r = 0; r < 16; r++) app->priceNews[r] = r < w->realmCount ? mint_index(w, r) / 5 : 0;
     for (int r = 0; r < 16; r++) app->roadNews[r] = r < w->realmCount ? realm_road_state(w, r) : -1;
     app->realmsOpen = false;

@@ -1340,6 +1340,25 @@ int main(int argc, char **argv)
                     if (p->cls == POP_LABORERS) { labs++; hungry += p->met[NEED_BASIC] < 230; }
                 }
                 CHECK(hungry > labs / 2, "staples at x2.5: most laborers go short (%d of %d)", hungry, labs);
+                {
+                    PeopleSummary ps;
+                    CHECK(people_summary(&hw, lub, &ps) && ps.total == 22000 && ps.hungryTotal > 0 && ps.atWorks == works_employed(&hw, lub),
+                          "Lübeck's summary: %d people, %d going hungry, %d at the works", ps.total, ps.hungryTotal, ps.atWorks);
+                    CHECK(people_worst_class(&ps) >= POP_PEASANTS,
+                          "the hungriest are the poor (%s)", pop_class_name(people_worst_class(&ps)));
+                    CHECK(ps.content[POP_LABORERS] < 160 && ps.content[POP_NOBLES] > ps.content[POP_LABORERS] + 40 && ps.dearNeed >= 0,
+                          "the laborers are %s, the nobles %s; dearest need: %s", people_mood_name(ps.content[POP_LABORERS]),
+                          people_mood_name(ps.content[POP_NOBLES]), GOODS[ps.dearNeed].name);
+                    char said[320] = "";
+                    bool told = false;
+                    for (int i = 0; i < hw.cities[lub].npcCount && !told; i++)
+                        for (int day = 56; day < 66 && !told; day++) {
+                            dialogue_say(&hw, &hw.npcs[hw.cities[lub].firstNpc + i], NULL, lub, day, TALK_TRADE, said, sizeof said);
+                            told = strstr(said, "Times are hard") != NULL;
+                        }
+                    CHECK(told, "a Lübeck trader talks of hard times: %s", said);
+                    CHECK(!people_summary(&w, 0, &ps) && ps.dearNeed == -1, "no summary for Earth's cities");
+                }
                 CHECK(clothAfter < clothBefore * 0.8f, "and buy less cloth (%.3f -> %.3f a week)", clothBefore, clothAfter);
                 /* Speed: a day of the whole Hanse's people. */
                 people_build(&hw);
@@ -1360,8 +1379,8 @@ int main(int argc, char **argv)
             {
                 int bru = city[BRU], dan = city[DAN], lub = city[LUB], vis = city[VIS], lon = city[LON], ham = city[HAM];
                 CHECK(town_use(&hw, bru, GOOD_GRAIN) > town_use(&hw, lub, GOOD_GRAIN) && town_use(&hw, lub, GOOD_GRAIN) > town_use(&hw, vis, GOOD_GRAIN) &&
-                      town_use(&hw, bru, GOOD_PEPPER) == 0, "the more people, the more grain eaten; nobody lives on pepper");
-                CHECK(fabsf(town_use(&hw, bru, GOOD_GRAIN) * GOODS[GOOD_GRAIN].value - 40.0f * TOWN_GRAIN_D) < 0.01f, "Bruges eats %.1f d of grain a day", town_use(&hw, bru, GOOD_GRAIN) * GOODS[GOOD_GRAIN].value);
+                      town_use(&hw, bru, GOOD_PEPPER) < town_use(&hw, bru, GOOD_GRAIN) * 0.05f, "the more people, the more grain eaten; pepper is for the few");
+                CHECK(fabsf(town_use(&hw, bru, GOOD_GRAIN) * GOODS[GOOD_GRAIN].value - 40.0f * TOWN_GRAIN_D) < 40.0f * TOWN_GRAIN_D * 0.06f, "Bruges eats %.1f d of grain a day", town_use(&hw, bru, GOOD_GRAIN) * GOODS[GOOD_GRAIN].value);
                 bool earthIdle = true;
                 for (int c = 0; c < w.cityCount; c++) earthIdle &= town_use(&w, c, GOOD_GRAIN) == 0;
                 CHECK(earthIdle, "Earth's cities have no numbers, so no appetite");
@@ -1417,6 +1436,15 @@ int main(int argc, char **argv)
                 char why[160];
                 town_price_reason(&hw, lun, GOOD_SALT, why, sizeof why);
                 CHECK(strstr(why, "salt pans") != NULL, "Lüneburg salt: \"%s\"", why);
+                {   /* dear goods the better-off buy say who buys them */
+                    char who[160] = "";
+                    for (int c = 0; c < hw.cityCount && !who[0]; c++)
+                        for (int g = 0; g < GOOD_COUNT && !who[0]; g++) {
+                            town_price_reason(&hw, c, g, why, sizeof why);
+                            if (strstr(why, "'s nobles buy") || strstr(why, "'s burghers buy") || strstr(why, "'s clergy buy")) snprintf(who, sizeof who, "%s", why);
+                        }
+                    CHECK(who[0], "a dear luxury names its buyers: \"%s\"", who);
+                }
                 town_price_reason(&hw, lon, GOOD_GRAIN, why, sizeof why);
                 CHECK(strstr(why, "London") != NULL, "London grain: \"%s\"", why);
                 town_price_reason(&hw, dan, GOOD_GRAIN, why, sizeof why);
@@ -1545,6 +1573,8 @@ int main(int argc, char **argv)
                 hw.workYearOf = 0;
                 float lvlMin = 9, lvlMax = 0, spreadMin = 99, npcMin = 9, npcMax = 0, herMin = 9, herMax = 0;
                 int monthsNoDear = 0, news = 0, years = 0, lastYear = 0;
+                float hungryMax = 0, moodMin = 255, moodMax = 0, hungrySum = 0, moodSum = 0;
+                int hungryTown = 0, moodTown = 0, samples = 0;
                 int sko = -1;
                 for (int c = 0; c < hw.cityCount; c++) if (!strcmp(hw.cities[c].name, "Skanör")) sko = c;
                 for (int day = 2; day <= 3651; day++) {
@@ -1573,6 +1603,15 @@ int main(int argc, char **argv)
                         if (mx / mn > best) best = mx / mn;
                     }
                     if (best < spreadMin) spreadMin = best;
+                    for (int c = 0; c < hw.cityCount; c++) {   /* the townspeople */
+                        PeopleSummary ps;
+                        if (!people_summary(&hw, c, &ps)) continue;
+                        float hs = (float)ps.hungryTotal / (float)ps.total;
+                        if (hs > hungryMax) { hungryMax = hs; hungryTown = c; }
+                        if (ps.contentAll < moodMin) { moodMin = ps.contentAll; moodTown = c; }
+                        if (ps.contentAll > moodMax) moodMax = ps.contentAll;
+                        hungrySum += hs; moodSum += ps.contentAll; samples++;
+                    }
                     for (int c = 0; c < hw.cityCount; c++) {
                         int d1[1], c1[1];
                         if (hw.cities[c].population >= 2000 && !town_extremes(&hw, c, d1, c1, 1, NULL)) monthsNoDear++;
@@ -1596,6 +1635,15 @@ int main(int argc, char **argv)
                 CHECK(spreadMin >= 1.4f, "every month some staple is %.2fx dearer in one town than another", spreadMin);
                 CHECK(news >= years && news <= years * 7, "gentle news: %d remarkable years at the works in %d years", news, years);
                 CHECK(npcMin >= 0.25f && npcMax <= 3.0f, "traders' staple prices stay %.2f..%.2f x value", npcMin, npcMax);
+                CHECK(hungryMax < 0.02f, "ten untraded years: nobody goes hungry (at worst %.1f%% in %s)", 100 * hungryMax, hw.cities[hungryTown].name);
+                CHECK(moodMin >= 195 && moodMax < 250 && moodMax - moodMin >= 10, "townsfolk moods range %.0f (%s, %s)..%.0f: never grumbling, never all alike",
+                      moodMin, hw.cities[moodTown].name, people_mood_name(moodMin), moodMax);
+                {
+                    PeopleSummary lon, dan;
+                    people_summary(&hw, city[LON], &lon); people_summary(&hw, city[DAN], &dan);
+                    CHECK(lon.contentAll < dan.contentAll && lon.content[POP_LABORERS] < lon.content[POP_BURGHERS],
+                          "dear London is less content than cheap Danzig (%.0f < %.0f); its laborers less than its burghers", lon.contentAll, dan.contentAll);
+                }
                 CHECK(herMin < 0.5f && herMax > 0.9f, "the Scania fair comes and goes (herring x%.2f..x%.2f)", herMin, herMax);
                 mint_reset(&hw); travel_roads_reset(&hw); supply_reset(&hw, 1);
                 hw.workYearOf = 0;

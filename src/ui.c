@@ -2,6 +2,7 @@
 #include "figure3d.h"
 #include "mint.h"
 #include "works.h"
+#include "people.h"
 #include "coins.h"
 #include "vessel.h"
 #include "ui.h"
@@ -311,6 +312,70 @@ static void info_row(const char *label, Clay_String value, Color swatch, bool ha
     }
 }
 
+/* Colours of the classes in the townsfolk bar (people.h's PopClass order). */
+static Color pop_class_color(int cls)
+{
+    static const Color C[POP_CLASS_COUNT] = { NORD15, NORD13, NORD8, NORD14, NORD12, NORD11 };
+    return cls >= 0 && cls < POP_CLASS_COUNT ? C[cls] : NORD4;
+}
+
+static Color mood_color(float content)
+{
+    return content >= 215 ? NORD14 : content >= 195 ? NORD4 : content >= 160 ? NORD12 : NORD11;
+}
+
+/* The town's people: a bar of its classes (hover one for how they're doing),
+ * their mood, and who is going hungry. Only towns with townspeople. */
+static void people_panel(App *app, int ci)
+{
+    const World *w = &app->world;
+    PeopleSummary ps;
+    if (!people_summary(w, ci, &ps) || ps.total <= 0) return;
+    int hover = -1;
+    CLAY({ .id = CLAY_ID("PopBar"), .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(12) }, .childGap = 2 },
+           .cornerRadius = CLAY_CORNER_RADIUS(3) }) {
+        for (int k = 0; k < POP_CLASS_COUNT; k++) {
+            if (!ps.count[k]) continue;
+            Clay_ElementId id = CLAY_IDI("PopSeg", k);
+            bool over = Clay_PointerOver(id);
+            if (over) hover = k;
+            CLAY({ .id = id, .layout = { .sizing = { CLAY_SIZING_PERCENT((float)ps.count[k] / (float)ps.total * 0.97f), CLAY_SIZING_GROW(0) } },
+                   .backgroundColor = cc(over ? pop_class_color(k) : dim(pop_class_color(k), 190)), .cornerRadius = CLAY_CORNER_RADIUS(2) }) {}
+        }
+    }
+    info_row("Townsfolk", ui_fmt("%s", people_mood_name(ps.contentAll)), mood_color(ps.contentAll), true);
+    int worst = people_worst_class(&ps);
+    if (ps.hungryTotal * 200 >= ps.total && worst >= 0)   /* half a percent or more */
+        info_row("Going hungry", ui_fmt("%s, mostly %s", ui_thousands_text(ps.hungryTotal), pop_class_name(worst)), NORD11, true);
+    if (hover < 0) return;
+    Clay_ElementData bar = Clay_GetElementData(CLAY_ID("PopBar")), panel = Clay_GetElementData(CLAY_ID("SidePanel"));
+    float barY = bar.found && panel.found ? bar.boundingBox.y - panel.boundingBox.y - 20 : 0;
+    /* What hovering a class shows: beside the panel, level with the bar. */
+    char name[24];
+    snprintf(name, sizeof name, "%s", pop_class_name(hover));
+    name[0] = (char)(name[0] - 'a' + 'A');
+    CLAY({ .id = CLAY_ID("PopTip"),
+           .floating = { .attachTo = CLAY_ATTACH_TO_ELEMENT_WITH_ID, .parentId = CLAY_ID("SidePanel").id,
+                         .attachPoints = { .element = CLAY_ATTACH_POINT_RIGHT_TOP, .parent = CLAY_ATTACH_POINT_LEFT_TOP },
+                         .offset = { -12, barY }, .zIndex = 30, .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH },
+           .layout = { .sizing = { CLAY_SIZING_FIXED(290), CLAY_SIZING_FIT(0) }, .padding = { 14, 14, 10, 10 }, .childGap = 6,
+                       .layoutDirection = CLAY_TOP_TO_BOTTOM },
+           .backgroundColor = cc(THEME_PANEL_RAISED), .cornerRadius = CLAY_CORNER_RADIUS(8),
+           .border = { .color = cc(pop_class_color(hover)), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+        CLAY_TEXT(ui_fmt("%s · %s", name, ui_thousands_text(ps.count[hover])), ui_text(FONT_BOLD, 16, pop_class_color(hover)));
+        info_row("Mood", ui_fmt("%s", people_mood_name(ps.content[hover])), mood_color(ps.content[hover]), true);
+        static const char *const TIER[NEED_TIER_COUNT] = { "Food and drink", "Cloth, fuel, wine", "Luxuries" };
+        for (int t = 0; t < NEED_TIER_COUNT; t++) {
+            if (people_need_k(hover, t) <= 0) continue;
+            float f = ps.met[hover][t] / 255.0f;
+            const char *how = f >= 0.97f ? "plenty" : f >= 0.85f ? "enough" : f >= 0.6f ? "short" : "going without";
+            info_row(TIER[t], ui_str(how), f >= 0.85f ? NORD14 : f >= 0.6f ? NORD12 : NORD11, true);
+        }
+        if (ps.hungry[hover]) info_row("Going hungry", ui_thousands(ps.hungry[hover], ""), BLANK, false);
+        if (hover == POP_LABORERS && ps.atWorks) info_row("At the works", ui_thousands(ps.atWorks, ""), BLANK, false);
+    }
+}
+
 static Clay_String fmt_lat(float v) { return ui_fmt("%.1f° %c", fabsf(v), v >= 0 ? 'N' : 'S'); }
 static Clay_String fmt_lon(float v) { return ui_fmt("%.1f° %c", fabsf(v), v >= 0 ? 'E' : 'W'); }
 
@@ -591,6 +656,7 @@ static void side_panel(App *app)
                     int pop = w->cities[ci].population;
                     info_row("Population", ui_thousands(pop, " people"), BLANK, false);
                 }
+                people_panel(app, ci);
                 info_row("Traders today", ui_fmt("%d of %d", present, w->cities[ci].npcCount), BLANK, false);
                 for (int ni = 0; ni < w->npcCount; ni++) {
                     const Npc *tn = &w->npcs[ni];

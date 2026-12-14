@@ -51,6 +51,7 @@ float town_need_d(int good)
 float town_use(const World *w, int city, int good)
 {
     if (city < 0 || city >= w->cityCount || w->cities[city].population <= 0 || !world_has_good(w, good)) return 0.0f;
+    if (w->cities[city].personCount) return people_use(w, city, good);   /* the townspeople's needs */
     int value = GOODS[good].value > 0 ? GOODS[good].value : 1;
     return w->cities[city].population / 1000.0f * town_need_d(good) / (float)value;
 }
@@ -132,8 +133,7 @@ void town_price_reason(const World *w, int city, int good, char *out, int len)
     if (city < 0 || city >= w->cityCount || good_is_coin(good)) return;
     float level = supply_level(w, city, good);
     float made = work_made_d(w, city, good);
-    float used = w->cities[city].population / 1000.0f * town_need_d(good);
-    if (w->cities[city].population <= 0) used = 0;
+    float used = town_use(w, city, good) * (float)(GOODS[good].value > 0 ? GOODS[good].value : 1);
     const char *town = w->cities[city].name;
     const WorkDef *wk = NULL;
     for (int i = 0; w->def && i < w->def->workCount && !wk; i++)
@@ -146,7 +146,10 @@ void town_price_reason(const World *w, int city, int good, char *out, int len)
                           : (GOODS[good].tags & TAGBIT(TAG_FOOD)) ? "eats more than it grows"
                           : (GOODS[good].tags & TAGBIT(TAG_DRINK)) ? "drinks more than it brews"
                           : "has to buy in all it uses";
-        if (used > made) snprintf(out, len, "%s %s", town, wants);
+        int buyer = people_main_buyer(w, city, good);
+        bool basic = good == GOOD_GRAIN || good == GOOD_BEER || good == GOOD_SALT_FISH || good == GOOD_SALT || good == GOOD_STOCKFISH;
+        if (used > made && buyer >= 0 && !basic) snprintf(out, len, "%s's %s buy more than %s %s", town, pop_class_name(buyer), town, made > 0 ? "makes" : "gets in");
+        else if (used > made) snprintf(out, len, "%s %s", town, wants);
         else snprintf(out, len, "bought up in %s lately", town);
     }
     if (out[0] >= 'a' && out[0] <= 'z') out[0] = (char)(out[0] - 'a' + 'A');

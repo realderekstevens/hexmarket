@@ -37,7 +37,7 @@ typedef enum NeedTier { NEED_BASIC, NEED_EVERYDAY, NEED_LUXURY, NEED_TIER_COUNT 
 typedef struct Person {
     uint16_t city;
     uint8_t  cls;               /* PopClass */
-    uint8_t  content;           /* 0..255: how well life is going (128 = middling) */
+    uint8_t  content;           /* 0..255: how well life is going: needs met, and pay to spare */
     int16_t  job;               /* index into the world's works, -1 = none */
     uint8_t  met[NEED_TIER_COUNT];  /* 0..255: how well each tier of needs was met lately */
     int8_t   politicsX, politicsY;  /* reserved: the socio-political grid (-100..100) */
@@ -98,8 +98,39 @@ int   work_staff(const struct World *w, int work);
  * most pressing needs first, as far as their money goes at the town's
  * prices. What they buy leaves the town's market (supply_add). */
 void  people_day(struct World *w, int day);
+/* Rebuild the people and give them four weeks of shopping at today's
+ * prices without touching the markets, so a new or loaded game opens with
+ * their moods settled (people aren't saved). */
+void  people_warm(struct World *w, int day);
 /* People of a class in a town (real people; cls < 0: everyone). */
 int   people_count(const struct World *w, int city, int cls);
+/* How a town's people are doing, for the panel and the traders' talk. */
+#define PEOPLE_HUNGRY_MET 192   /* basic needs met below this lately = going hungry */
+typedef struct PeopleSummary {
+    int   total;                        /* real people */
+    int   count[POP_CLASS_COUNT];
+    int   hungry[POP_CLASS_COUNT];      /* going without enough to eat */
+    int   hungryTotal;
+    int   atWorks;                      /* hired at the town's works */
+    float content[POP_CLASS_COUNT];     /* mean contentment 0..255 */
+    float contentAll;
+    float met[POP_CLASS_COUNT][NEED_TIER_COUNT];   /* mean 0..255 */
+    int   dearNeed;                     /* the basic need dearest here today, -1 = none dear */
+} PeopleSummary;
+/* Fills s for a town; false (and s zeroed) when it has no people. */
+bool  people_summary(const struct World *w, int city, PeopleSummary *s);
+/* A word for a contentment level: "prosperous" .. "restless". */
+const char *people_mood_name(float content);
+/* The class worst off (lowest basic needs met; ties go to the larger),
+ * or -1 when everyone eats. */
+int   people_worst_class(const PeopleSummary *s);
+/* What a town's people would buy of a good a day, in units, if they could
+ * afford all their needs (0 for a town without people). */
+float people_use(const struct World *w, int city, int good);
+
+/* The class that buys the most of a good in a town (by its needs), or -1. */
+int   people_main_buyer(const struct World *w, int city, int good);
+
 /* A person's given name (from their realm's names). */
 const char *person_name(const struct World *w, const Person *p);
 
