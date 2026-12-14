@@ -108,6 +108,7 @@ typedef struct App {
     Journey journey;
     int cargoShip;          /* the Cargo window is open for this ship, -1 = closed */
     int seasonDay;          /* seasons announced up to this day */
+    int tradeNews;          /* the last shipment told of (shipping_news), -1 = none */
     int priceNews[16];      /* each realm's price index announced, in steps of 5 */
     int8_t roadNews[16];    /* each realm's road state announced (RoadState, -1 = no roads) */
     bool realmsOpen;        /* the Realms window */

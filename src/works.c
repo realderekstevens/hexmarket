@@ -3,6 +3,7 @@
 #include "world.h"
 #include "supply.h"
 #include "people.h"
+#include "shipping.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -151,6 +152,10 @@ void town_price_reason(const World *w, int city, int good, char *out, int len)
         if (used > made && buyer >= 0 && !basic) snprintf(out, len, "%s's %s buy more than %s %s", town, pop_class_name(buyer), town, made > 0 ? "makes" : "gets in");
         else if (used > made) snprintf(out, len, "%s %s", town, wants);
         else snprintf(out, len, "bought up in %s lately", town);
+        float came = 0;
+        int src = shipping_main_source(w, city, good, &came);
+        size_t n = strlen(out);
+        if (src >= 0 && came >= 50.0f && n < (size_t)len) snprintf(out + n, len - n, "; most comes in from %s", w->cities[src].name);
     }
     if (out[0] >= 'a' && out[0] <= 'z') out[0] = (char)(out[0] - 'a' + 'A');
 }

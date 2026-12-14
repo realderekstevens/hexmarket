@@ -2,6 +2,7 @@
 #include "figure3d.h"
 #include "mint.h"
 #include "people.h"
+#include "shipping.h"
 #include "works.h"
 #include "coins.h"
 #include "supply.h"
@@ -633,9 +634,15 @@ static void reset_session(App *app)
 static void announce_seasons(App *app)
 {
     const World *w = &app->world;
-    if (!w->def || !w->def->seasonCount) return;
+    if (!w->def) return;
+    bool monthly = false;
     for (int d = app->seasonDay + 1; d <= app->player.day; d++) {
         int doy = world_day_of_year(w, d);
+        if (w->linkCount && doy == SHIPPING_ICE_FROM)
+            app_log(app, "News: it's Martinmas, and the League's cogs lay up for the winter. None sail again until St Peter's Chair (22 Feb).");
+        else if (w->linkCount && doy == SHIPPING_ICE_TO + 1)
+            app_log(app, "News: St Peter's Chair is past, and the League's cogs put to sea again.");
+        if (d % 30 == 0) monthly = true;
         for (int i = 0; i < w->def->seasonCount; i++) {
             const SeasonDef *s = &w->def->seasons[i];
             char date[16];
@@ -647,6 +654,8 @@ static void announce_seasons(App *app)
             }
         }
     }
+    char news[200];
+    if (monthly && shipping_news(w, &app->tradeNews, news, sizeof news)) app_log(app, "%s", news);
     app->seasonDay = app->player.day;
 }
 
@@ -711,6 +720,7 @@ static void begin_play(App *app)
         if (!app->noSave) settings_save(&app->settings);
     }
     app->seasonDay = app->player.day;
+    app->tradeNews = -1;
     people_warm(w, app->player.day);   /* not saved: settle their moods at today's prices */
     for (int r = 0; r < 16; r++) app->priceNews[r] = r < w->realmCount ? mint_index(w, r) / 5 : 0;
     for (int r = 0; r < 16; r++) app->roadNews[r] = r < w->realmCount ? realm_road_state(w, r) : -1;

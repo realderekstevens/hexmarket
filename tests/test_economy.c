@@ -1570,6 +1570,17 @@ int main(int argc, char **argv)
                     float traffic = 0;
                     for (int i = 0; i < hw.linkCount; i++) traffic += shipping_link_traffic(&hw, i);
                     CHECK(traffic > 0, "the links carry %.0f d lately", traffic);
+                    char news[200] = "", news2[200] = "";
+                    int key = -1, key1;
+                    bool told = shipping_news(&hw, &key, news, sizeof news);
+                    key1 = key;
+                    bool told2 = shipping_news(&hw, &key, news2, sizeof news2);
+                    CHECK(told && strstr(news, "News from") && (strstr(news, "cogs") || strstr(news, "carters")), "trade news: %s", news);
+                    CHECK(!told2 || (key != key1 && strcmp(news, news2)), "and not the same twice running: %s", news2);
+                    char lubWhy[200];
+                    town_price_reason(&hw, lub, GOOD_GRAIN, lubWhy, sizeof lubWhy);
+                    CHECK(strstr(lubWhy, "comes in from") != NULL, "Lübeck grain: \"%s\"", lubWhy);
+                    printf("  %s\n  %s\n  Lübeck grain: %s\n", news, news2, lubWhy);
 
                     /* A poor Vistula year is felt where Danzig's grain goes. */
                     int buyer = -1;

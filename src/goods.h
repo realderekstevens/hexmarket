@@ -92,4 +92,7 @@ bool  inv_pay(Inventory *inv, int amount);
 void  inv_receive(Inventory *inv, int amount, int coin);
 int   inv_upkeep_per_day(const Inventory *inv); /* provisions for you and your animals */
 
+/* A good's name inside a sentence: "salt", but "Flemish cloth". */
+const char *good_in_text(int g, char *buf, int len);
+
 #endif

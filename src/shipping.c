@@ -8,6 +8,7 @@
 #include "goods.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -152,4 +153,27 @@ float shipping_link_traffic(const World *w, int link)
     float t = 0;
     for (int g = 0; g < GOOD_COUNT; g++) t += fabsf(w->linkFlow[(size_t)link * GOOD_COUNT + g]);
     return t;
+}
+
+bool shipping_news(const World *w, int *last, char *out, int len)
+{
+    int best = -1;
+    float bestD = SHIPPING_NEWS_D;
+    for (int i = 0; i < w->linkCount; i++)
+        for (int g = 0; g < GOOD_COUNT; g++) {
+            float f = fabsf(w->linkFlow[(size_t)i * GOOD_COUNT + g]);
+            int key = i * GOOD_COUNT + g;
+            if (f > bestD && key != *last) { bestD = f; best = key; }
+        }
+    if (best < 0) return false;
+    *last = best;
+    const TradeLink *l = &w->links[best / GOOD_COUNT];
+    int g = best % GOOD_COUNT;
+    bool ab = w->linkFlow[best] > 0;
+    const char *from = w->cities[ab ? l->a : l->b].name, *to = w->cities[ab ? l->b : l->a].name;
+    char good[40];
+    good_in_text(g, good, sizeof good);
+    if (l->sea) snprintf(out, len, "News from %s: cogs from %s bring %s by the shipload.", to, from, good);
+    else snprintf(out, len, "News from %s: carters bring %s in from %s, cartload after cartload.", to, good, from);
+    return true;
 }

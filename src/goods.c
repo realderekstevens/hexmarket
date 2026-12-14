@@ -1,5 +1,7 @@
 /* goods.c - goods catalogue (c. 1300 trade goods) and inventory helpers. */
 #include "goods.h"
+#include <ctype.h>
+#include <stdio.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -250,4 +252,12 @@ void inv_receive(Inventory *inv, int amount, int coin)
     if (coin >= 0 && good_is_coin(coin)) kinds[coin] = 1;
     else memcpy(kinds, inv->count, sizeof kinds);
     give_change(inv, amount, kinds);
+}
+
+const char *good_in_text(int g, char *buf, int len)
+{
+    snprintf(buf, len, "%s", GOODS[g].name);
+    bool proper = g == GOOD_WOOL_CLOTH || g == GOOD_GLASS || g == GOOD_AMBER || g == GOOD_PEARLS;
+    if (!proper) buf[0] = (char)tolower((unsigned char)buf[0]);
+    return buf;
 }

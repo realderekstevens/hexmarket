@@ -7,20 +7,13 @@
 #include "supply.h"
 #include "works.h"
 #include "people.h"
+#include "shipping.h"
 
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
-/* A good's name inside a sentence: "salt", but "Flemish cloth". */
-static const char *good_in_text(int g, char *buf, int len)
-{
-    snprintf(buf, len, "%s", GOODS[g].name);
-    bool proper = g == GOOD_WOOL_CLOTH || g == GOOD_GLASS || g == GOOD_AMBER || g == GOOD_PEARLS;
-    if (!proper) buf[0] = (char)tolower((unsigned char)buf[0]);
-    return buf;
-}
 
 /* "spices, luxury, religious" -> "spices, luxuries and religious goods":
  * category names as nouns, with an "and" before the last. */
@@ -276,6 +269,10 @@ static void trade_talk(const struct World *w, const Npc *n, int city, int day, c
             default: u += snprintf(said + u, sizeof said - u, "%c%s is what %s is short of.", toupper((unsigned char)name[0]), name + 1, w->cities[city].name); break;
             }
         }
+        float came = 0;
+        int src = shipping_main_source(w, city, dear, &came);
+        if (src >= 0 && src != from && came >= 50.0f)
+            u += snprintf(said + u, sizeof said - u, " What we get comes in from %s, and it isn't enough.", w->cities[src].name);
         if (from >= 0) {
             const char *f = w->cities[from].name;
             switch ((roll >> 8) % 3) {

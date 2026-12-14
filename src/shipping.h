@@ -73,6 +73,12 @@ float shipping_flow(const struct World *w, int from, int to, int good);
 /* Where a town's good has lately come from most: the town, or -1 (and the
  * d through *d). */
 int   shipping_main_source(const struct World *w, int city, int good, float *d);
+/* The most remarkable shipment lately, as news ("News from Lübeck: cogs
+ * from Danzig bring grain by the shipload."), if anything has moved more
+ * than SHIPPING_NEWS_D lately and it isn't *last (its key, updated).
+ * False if there's nothing to tell. */
+#define SHIPPING_NEWS_D 60.0f
+bool  shipping_news(const struct World *w, int *last, char *out, int len);
 /* d carried along a link lately, all goods, both ways. */
 float shipping_link_traffic(const struct World *w, int link);
 
