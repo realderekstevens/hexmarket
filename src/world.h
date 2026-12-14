@@ -146,6 +146,7 @@ typedef struct WorldDef {
     const WorkDef *works; int workCount;
     const PopDef *pops; int popCount;   /* townspeople by class (people.h); may be empty */
     float moneyStock;       /* d of each realm's coin in circulation at the start (0 = no minting) */
+    bool shipping;          /* the towns trade with each other (shipping.h) */
 } WorldDef;
 
 enum { WORLD_ID_EARTH = 0, WORLD_ID_HANSE = 1 };
@@ -205,6 +206,8 @@ typedef struct World {
     struct Person *people;  /* the townspeople, town by town (people.h); not saved */
     int peopleCount;
     int supplyDay;          /* town surpluses have faded up to this day */
+    struct TradeLink *links; int linkCount;   /* trade between the towns (shipping.h); not saved */
+    float *linkFlow;        /* linkCount x GOOD_COUNT: d carried lately, + = a to b */
 #define WORLD_MAX_MINES 16
     bool mineShut[WORLD_MAX_MINES];   /* closed by its realm (mint.h) */
 #define WORLD_MAX_WORKS 32

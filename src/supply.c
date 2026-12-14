@@ -5,6 +5,7 @@
 #include "mint.h"
 #include "travel.h"
 #include "works.h"
+#include "shipping.h"
 
 #include <math.h>
 #include <string.h>
@@ -72,6 +73,7 @@ void supply_settle(World *w, int day)
             }
         mint_day(w);
         works_day(w, d + 1);
+        shipping_day(w, d + 1);
         travel_roads_day(w);
     }
     w->supplyDay = day;
@@ -81,6 +83,7 @@ void supply_reset(World *w, int day)
 {
     for (int c = 0; c < w->cityCount; c++) memset(w->cities[c].surplus, 0, sizeof w->cities[c].surplus);
     w->supplyDay = day;
+    shipping_reset(w);
 }
 
 float town_worth(const World *w, int city, int good)

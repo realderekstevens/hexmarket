@@ -18,6 +18,7 @@
 #include "mint.h"
 #include "works.h"
 #include "people.h"
+#include "shipping.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -869,7 +870,7 @@ int main(int argc, char **argv)
                 fisher->stockDay = -1;
                 npc_restock(&hw, fisher, outSeason);
                 int priceOut = npc_sell_price(&hw, fisher, GOOD_SALT_FISH), stockOut = fisher->stock.count[GOOD_SALT_FISH];
-                CHECK(priceIn * 2 < priceOut, "herring is cheap at Skanör in season and dear out of it (%d d vs %d d)", priceIn, priceOut);
+                CHECK(priceIn * 3 < priceOut * 2, "herring is cheap at Skanör in season (the carriers take it round the Baltic) and dear out of it (%d d vs %d d)", priceIn, priceOut);
                 CHECK(stockIn >= 6 && stockOut <= 1, "the season floods the market (%d in stock vs %d)", stockIn, stockOut);
                 CHECK(world_season_pct(&hw, city[HAM], GOOD_SALT_FISH, inSeason) == 0, "the season is Skanör's alone");
                 supply_reset(&hw, 1);
@@ -909,7 +910,7 @@ int main(int argc, char **argv)
                 CHECK(npc_buy_price(&hw, lt, GOOD_GRAIN) == lubBefore, "Lübeck's grain price is untouched (%d d)", lubBefore);
                 supply_settle(&hw, 11);
                 int mid = npc_buy_price(&hw, gt, GOOD_GRAIN);
-                CHECK(mid > after && mid < before, "ten days on it's recovering (%d d)", mid);
+                CHECK(mid > after && mid <= before, "ten days on it's recovered, carried off to the neighbours (%d d -> %d d -> %d d)", before, after, mid);
                 supply_settle(&hw, 36);
                 int later = npc_buy_price(&hw, gt, GOOD_GRAIN);
                 CHECK(later * 10 >= before * 9, "five weeks on it's back (%d d of %d d)", later, before);
@@ -1228,8 +1229,9 @@ int main(int argc, char **argv)
                 supply_reset(&hw, 1);
                 supply_settle(&hw, 61);
                 float sLun = supply_level(&hw, lun, GOOD_SALT), sLub = supply_level(&hw, lub, GOOD_SALT);
-                CHECK(sLun < 0.85f && sLub > 0.99f, "two months on, salt is cheap at Lüneburg (x%.2f), not at Lübeck (x%.2f)", sLun, sLub);
-                CHECK(supply_level(&hw, bru, GOOD_WOOL_CLOTH) < 0.8f && supply_level(&hw, ber, GOOD_STOCKFISH) < 0.8f, "Bruges cloth and Bergen stockfish are cheap at home");
+                CHECK(sLun < 0.88f && sLub > 0.99f, "two months on, salt is cheap at Lüneburg (x%.2f), not at Lübeck (x%.2f)", sLun, sLub);
+                CHECK(supply_level(&hw, bru, GOOD_WOOL_CLOTH) < 0.85f && supply_level(&hw, ber, GOOD_STOCKFISH) < 0.8f, "Bruges cloth (x%.2f) and Bergen stockfish (x%.2f) are cheap at home",
+                      supply_level(&hw, bru, GOOD_WOOL_CLOTH), supply_level(&hw, ber, GOOD_STOCKFISH));
                 bool bounded = true;
                 for (int c = 0; c < hw.cityCount; c++) for (int g = 0; g < GOOD_COUNT; g++) bounded &= supply_level(&hw, c, g) >= SUPPLY_MIN_LEVEL;
                 CHECK(bounded, "levels stay within bounds");
@@ -1389,9 +1391,9 @@ int main(int argc, char **argv)
                 supply_settle(&hw, 61);
                 float gBru = supply_level(&hw, bru, GOOD_GRAIN), gDan = supply_level(&hw, dan, GOOD_GRAIN), gVis = supply_level(&hw, vis, GOOD_GRAIN),
                       gLub = supply_level(&hw, lub, GOOD_GRAIN), gLon = supply_level(&hw, lon, GOOD_GRAIN);
-                CHECK(gBru > 1.25f && gDan < 0.8f, "grain is dear in Bruges (x%.2f), cheap in Danzig (x%.2f)", gBru, gDan);
+                CHECK(gBru > 1.25f && gDan < 0.85f, "grain is dear in Bruges (x%.2f), cheap in Danzig (x%.2f)", gBru, gDan);
                 CHECK(gLon > gLub && gLub > gVis && gVis >= 1.0f, "dearer the bigger the town: London x%.2f, Lübeck x%.2f, Visby x%.2f", gLon, gLub, gVis);
-                CHECK(supply_level(&hw, ham, GOOD_BEER) < 0.85f && supply_level(&hw, lon, GOOD_BEER) > 1.15f, "Hamburg brews beer for itself and more; London thirsts");
+                CHECK(supply_level(&hw, ham, GOOD_BEER) < 0.9f && supply_level(&hw, lon, GOOD_BEER) > 1.15f, "Hamburg brews beer for itself and more (x%.2f); London thirsts (x%.2f)", supply_level(&hw, ham, GOOD_BEER), supply_level(&hw, lon, GOOD_BEER));
                 CHECK(supply_level(&hw, city[LUN], GOOD_SALT) < 0.95f, "Lüneburg still has salt to spare (x%.2f)", supply_level(&hw, city[LUN], GOOD_SALT));
                 bool bounded = true;
                 for (int c = 0; c < hw.cityCount; c++) for (int g = 0; g < GOOD_COUNT; g++) bounded &= supply_level(&hw, c, g) <= SUPPLY_MAX_LEVEL;
@@ -1427,7 +1429,7 @@ int main(int argc, char **argv)
                         if (l > hi) hi = l;
                     }
                     if (hw.cities[c].population >= 2000) { towns++; dear += hi > 1.05f; }   /* villages want little */
-                    cheap += lo < 0.9f;
+                    cheap += lo < 0.95f;   /* the carriers take some of it away (Wismar's beer to Lübeck) */
                     worksTowns += work_made_d(&hw, c, -1) > 0;
                     spread &= lo >= SUPPLY_MIN_LEVEL && hi <= 2.0f;
                 }
@@ -1533,6 +1535,94 @@ int main(int argc, char **argv)
                 char why[64];
                 works_year_news(&hw, vist, why, sizeof why);
                 CHECK(strstr(why, "poor") && strstr(why, "Danzig"), "the news: %s", why);
+
+                /* Trade between the towns (shipping.h). */
+                {
+                    int dan = city[DAN], lon = city[LON], lub = city[LUB], ham = city[HAM], bru = city[BRU], nov = city[NOV];
+                    int lh = shipping_link(&hw, lub, ham), ld = shipping_link(&hw, lub, dan);
+                    CHECK(hw.linkCount >= 150 && w.linkCount == 0, "%d links between the Hanse towns; none on Earth", hw.linkCount);
+                    CHECK(lh >= 0 && !hw.links[lh].sea && hw.links[lh].days < 2, "Lübeck to Hamburg overland (%.1f days)", lh >= 0 ? hw.links[lh].days : -1);
+                    CHECK(ld >= 0 && hw.links[ld].sea && hw.links[ld].days < 10, "Lübeck to Danzig by cog (%.1f days)", ld >= 0 ? hw.links[ld].days : -1);
+                    int novLinks = 0;
+                    for (int i = 0; i < hw.linkCount; i++) novLinks += hw.links[i].a == nov || hw.links[i].b == nov;
+                    CHECK(novLinks >= 2, "Novgorod trades with %d towns", novLinks);
+                    /* Winter: the League's ships stay in port from Martinmas to St Peter's Chair. */
+                    int nov11 = world_next_doy(&hw, 1, 316), feb1 = world_next_doy(&hw, 1, 32), jun1 = world_next_doy(&hw, 1, 152);
+                    CHECK(!shipping_sea_open(&hw, nov11) && !shipping_sea_open(&hw, feb1) && shipping_sea_open(&hw, jun1), "the sea lanes close for the winter");
+
+                    /* With and without the carriers: gaps narrow, but stay. */
+                    for (int i = 0; i < hw.def->workCount; i++) hw.workYear[i] = 1.0f;
+                    hw.workYearOf = 1400;
+                    int links = hw.linkCount;
+                    hw.linkCount = 0;
+                    supply_reset(&hw, 1); supply_settle(&hw, 91);
+                    float dan0 = supply_level(&hw, dan, GOOD_GRAIN), lon0 = supply_level(&hw, lon, GOOD_GRAIN), bru0 = supply_level(&hw, bru, GOOD_GRAIN);
+                    hw.linkCount = links;
+                    supply_reset(&hw, 1); supply_settle(&hw, 91);
+                    float dan1 = supply_level(&hw, dan, GOOD_GRAIN), lon1 = supply_level(&hw, lon, GOOD_GRAIN), bru1 = supply_level(&hw, bru, GOOD_GRAIN);
+                    CHECK(dan1 > dan0 + 0.02f && lon1 < lon0 - 0.02f && bru1 < bru0, "grain ships west: Danzig x%.2f -> x%.2f, London x%.2f -> x%.2f, Bruges x%.2f -> x%.2f",
+                          dan0, dan1, lon0, lon1, bru0, bru1);
+                    float link = shipping_link(&hw, dan, lon) >= 0 ? hw.links[shipping_link(&hw, dan, lon)].friction : 1.0f;
+                    CHECK(logf(lon1 / dan1) > link, "and London's grain still pays the voyage from Danzig (x%.2f vs x%.2f)", lon1, dan1);
+                    float from = 0;
+                    int src = shipping_main_source(&hw, lon, GOOD_GRAIN, &from);
+                    CHECK(src >= 0 && from > 0 && supply_level(&hw, src, GOOD_GRAIN) < 0.9f, "London's grain comes mostly from %s (%.0f d lately)", src >= 0 ? hw.cities[src].name : "nowhere", from);
+                    float traffic = 0;
+                    for (int i = 0; i < hw.linkCount; i++) traffic += shipping_link_traffic(&hw, i);
+                    CHECK(traffic > 0, "the links carry %.0f d lately", traffic);
+
+                    /* A poor Vistula year is felt where Danzig's grain goes. */
+                    int buyer = -1;
+                    float most = 0;
+                    for (int c = 0; c < hw.cityCount; c++) if (shipping_flow(&hw, dan, c, GOOD_GRAIN) > most) { most = shipping_flow(&hw, dan, c, GOOD_GRAIN); buyer = c; }
+                    CHECK(buyer >= 0, "Danzig's grain goes to %s most", buyer >= 0 ? hw.cities[buyer].name : "nobody");
+                    float buyerNormal = buyer >= 0 ? supply_level(&hw, buyer, GOOD_GRAIN) : 0;
+                    hw.workYear[vist] = 0.8f;
+                    supply_reset(&hw, 1); supply_settle(&hw, 91);
+                    float buyerPoor = buyer >= 0 ? supply_level(&hw, buyer, GOOD_GRAIN) : 0;
+                    CHECK(buyerPoor > buyerNormal + 0.004f, "a poor Vistula year is felt in %s: grain x%.3f (x%.3f in a normal one)",
+                          buyer >= 0 ? hw.cities[buyer].name : "-", buyerPoor, buyerNormal);
+                    hw.workYear[vist] = 1.0f;
+
+                    /* The Order lets no amber out; flax, from the same town, goes. */
+                    int amberHome = -1;
+                    for (int c = 0; c < hw.cityCount; c++) if (law_export_duty(&hw, hw.cities[c].realm, GOOD_AMBER) == LAW_EXPORT_BANNED) { amberHome = c; break; }
+                    CHECK(amberHome >= 0, "an Order town");
+                    supply_reset(&hw, 1);
+                    supply_add(&hw, amberHome, GOOD_AMBER, -supply_depth(&hw, amberHome, GOOD_AMBER) * 1.0f);   /* amber dear there: x2.7 */
+                    supply_add(&hw, amberHome, GOOD_FLAX, -supply_depth(&hw, amberHome, GOOD_FLAX) * 1.0f);
+                    float amberOut = 0, flaxOut = 0;
+                    shipping_day(&hw, 2);
+                    for (int c = 0; c < hw.cityCount; c++) {
+                        if (hw.cities[c].realm == hw.cities[amberHome].realm) continue;
+                        amberOut += hw.cities[c].surplus[GOOD_AMBER] < 0;
+                        flaxOut += hw.cities[c].surplus[GOOD_FLAX] < 0;
+                    }
+                    CHECK(amberOut > 0 && flaxOut > 0, "goods flow into a dear town from abroad, amber too (%.0f, %.0f towns)", amberOut, flaxOut);
+                    supply_reset(&hw, 1);
+                    supply_add(&hw, amberHome, GOOD_AMBER, supply_depth(&hw, amberHome, GOOD_AMBER) * 1.0f);   /* amber cheap there: x0.37 */
+                    supply_add(&hw, amberHome, GOOD_FLAX, supply_depth(&hw, amberHome, GOOD_FLAX) * 1.0f);
+                    amberOut = flaxOut = 0;
+                    shipping_day(&hw, 2);
+                    for (int c = 0; c < hw.cityCount; c++) {
+                        if (hw.cities[c].realm == hw.cities[amberHome].realm) continue;
+                        amberOut += hw.cities[c].surplus[GOOD_AMBER] > 0;
+                        flaxOut += hw.cities[c].surplus[GOOD_FLAX] > 0;
+                    }
+                    CHECK(amberOut == 0 && flaxOut > 0, "but cheap amber never leaves the Order's lands; flax does (%.0f towns)", flaxOut);
+
+                    /* Speed. */
+                    clock_t tb = clock();
+                    shipping_build(&hw);
+                    double buildMs = (double)(clock() - tb) * 1000.0 / CLOCKS_PER_SEC;
+                    printf("  towns' trade links built in %.0f ms\n", buildMs);
+                    clock_t t0 = clock();
+                    for (int d = 0; d < 200; d++) shipping_day(&hw, 150);
+                    double ms = (double)(clock() - t0) * 1000.0 / CLOCKS_PER_SEC / 200.0;
+                    CHECK(ms < 0.5, "a day of the towns' trade takes %.3f ms", ms);
+                    printf("  towns' trade day: %.3f ms, %d links\n", ms, hw.linkCount);
+                    supply_reset(&hw, 1);
+                }
                 hw.workYearOf = 0;
                 supply_reset(&hw, 1);
             }
@@ -1644,7 +1734,7 @@ int main(int argc, char **argv)
                     CHECK(lon.contentAll < dan.contentAll && lon.content[POP_LABORERS] < lon.content[POP_BURGHERS],
                           "dear London is less content than cheap Danzig (%.0f < %.0f); its laborers less than its burghers", lon.contentAll, dan.contentAll);
                 }
-                CHECK(herMin < 0.5f && herMax > 0.9f, "the Scania fair comes and goes (herring x%.2f..x%.2f)", herMin, herMax);
+                CHECK(herMin < 0.6f && herMax > 0.9f, "the Scania fair comes and goes (herring x%.2f..x%.2f)", herMin, herMax);
                 mint_reset(&hw); travel_roads_reset(&hw); supply_reset(&hw, 1);
                 hw.workYearOf = 0;
                 for (int i = 0; i < hw.npcCount; i++) hw.npcs[i].stockDay = -1;

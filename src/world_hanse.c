@@ -196,6 +196,7 @@ const WorldDef WORLD_HANSE_1400 = {
     .roads = ROADS, .roadCount = (int)(sizeof ROADS / sizeof ROADS[0]),
     .works = WORKS, .workCount = (int)(sizeof WORKS / sizeof WORKS[0]),
     .pops = POPS, .popCount = (int)(sizeof POPS / sizeof POPS[0]),
+    .shipping = true,                     /* the towns trade with each other (shipping.h) */
     .moneyStock = 200000.0f,              /* each realm's coin in circulation in 1400, in d */
     .level = 9,
     .box = { 50.5f, 61.5f, -2.0f, 34.0f },
