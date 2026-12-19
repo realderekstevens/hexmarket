@@ -77,6 +77,13 @@ add_executable(hexmarket
   src/vendor_impl.c)
 
 target_include_directories(hexmarket PRIVATE src vendor/clay vendor/raygui)
+
+# Merchant Dude Tycoon: the 3D house in Florence, kept apart in src/home3d/.
+option(HEXMARKET_HOME3D "Build the Merchant Dude Tycoon 3D mode" ON)
+if(HEXMARKET_HOME3D)
+  target_sources(hexmarket PRIVATE src/home3d/home.c src/home3d/house.c)
+  target_compile_definitions(hexmarket PRIVATE HEXMARKET_HOME3D)
+endif()
 target_compile_definitions(hexmarket PRIVATE RAYMATH_STATIC_INLINE)
 target_link_libraries(hexmarket PRIVATE hexcore raylib m)
 

@@ -58,7 +58,8 @@ typedef struct Journey {
     bool shipPlanOk[MAX_SHIPS];
 } Journey;
 
-typedef enum Screen { SCREEN_SPLASH, SCREEN_TITLE, SCREEN_GAME, SCREEN_OPTIONS, SCREEN_MAPS, SCREEN_NEWGAME } Screen;
+typedef enum Screen { SCREEN_SPLASH, SCREEN_TITLE, SCREEN_GAME, SCREEN_OPTIONS, SCREEN_MAPS, SCREEN_NEWGAME,
+                      SCREEN_HOME /* Merchant Dude Tycoon (src/home3d/, HEXMARKET_HOME3D) */ } Screen;
 
 /* Saved in settings.ini next to the saves. */
 typedef struct Settings {

@@ -17,6 +17,9 @@
 #include "raymath.h"
 #include "save.h"
 #include "law.h"
+#ifdef HEXMARKET_HOME3D
+#include "home3d/home.h"
+#endif
 
 #include <math.h>
 #include <stdarg.h>
@@ -939,6 +942,9 @@ int main(void)
         figure3d_viewer(&app.world, atoi(getenv("HEXMARKET_FIGURE")), app.fontBold, getenv("HEXMARKET_SCREENSHOT"), frames);
         app.quit = true;
     }
+#ifdef HEXMARKET_HOME3D
+    if (getenv("HEXMARKET_HOME")) home_enter(&app);   /* Merchant Dude Tycoon straight away */
+#endif
     if (getenv("HEXMARKET_OPTIONS")) app_open_options(&app);
     if (getenv("HEXMARKET_MAPS")) app.screen = SCREEN_MAPS;
     /* HEXMARKET_MAP=<index> explores that map straight away (testing). */
@@ -1096,6 +1102,9 @@ int main(void)
          * narrow (tiled) windows, and never below a readable floor. */
         app.uiScale = fmaxf(0.72f, fminf(GetScreenHeight() / UI_REF_HEIGHT, GetScreenWidth() / 1440.0f));
 
+#ifdef HEXMARKET_HOME3D
+        if (app.screen == SCREEN_HOME) { home_frame(&app, dt); continue; }
+#endif
         if (app.screen == SCREEN_SPLASH) {
             bool frozen = shotPath && getenv("HEXMARKET_SPLASH");
             if (!frozen) app.splashTime += dt;
@@ -1185,6 +1194,9 @@ int main(void)
     }
 
     if (!shotPath) app_save(&app);
+#ifdef HEXMARKET_HOME3D
+    home_shutdown();
+#endif
     ui_shutdown();
     globe_unload(&app.globe);
     world_free(&app.world);
