@@ -6,9 +6,6 @@
 #include "coins.h"
 #include "vessel.h"
 #include "ui.h"
-#ifdef HEXMARKET_HOME3D
-#include "home3d/home.h"
-#endif
 #include "ui_internal.h"
 #include "icons.h"
 #include "portrait.h"
@@ -139,7 +136,7 @@ static Font load_font(const char *file)
     /* ASCII plus a few typographic extras used in the HUD. */
     int count = 0;
     int *cps = LoadCodepoints(" !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`"
-                              "abcdefghijklmnopqrstuvwxyz{|}~°·—–×äöüÄÖÜßéèàâêôçåÅøØæ›≈½⅔¼¾ìòùíóúÈ", &count);
+                              "abcdefghijklmnopqrstuvwxyz{|}~°·—–×äöüÄÖÜßéèàâêôçåÅøØæ›", &count);
     Font f = LoadFontEx(path, 64, cps, count);
     UnloadCodepoints(cps);
     GenTextureMipmaps(&f.texture);
@@ -1050,20 +1047,9 @@ static void newgame_layout(App *app)
     int n = 2;
     if (worlds[0] < 0) { worlds[0] = 0; n = 1; }
     if (sel < 0) sel = app->mapSelected == worlds[1] && n > 1 ? 1 : 0;
-    int total = n;
-#ifdef HEXMARKET_HOME3D
-    static bool homePending;   /* Merchant Dude Tycoon: the last card */
-    if (homePending) { homePending = false; sel = -1; home_enter(app); return; }
-    total = n + 1;
-#endif
-    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S) || IsKeyPressed(KEY_RIGHT)) sel = (sel + 1) % total;
-    if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W) || IsKeyPressed(KEY_LEFT)) sel = (sel + total - 1) % total;
-    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE)) {
-        if (sel < n) pending = worlds[sel];
-#ifdef HEXMARKET_HOME3D
-        else homePending = true;
-#endif
-    }
+    if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S) || IsKeyPressed(KEY_RIGHT)) sel = (sel + 1) % n;
+    if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W) || IsKeyPressed(KEY_LEFT)) sel = (sel + n - 1) % n;
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE)) pending = worlds[sel];
     if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACKSPACE)) doBack = true;
     Vector2 mouse = GetMousePosition();
     bool mouseMoved = Vector2Distance(mouse, lastMouse) > 0.5f;
@@ -1108,24 +1094,6 @@ static void newgame_layout(App *app)
                 }
                 if (ui_clicked(id)) pending = i;
             }
-#ifdef HEXMARKET_HOME3D
-            {
-                Clay_ElementId id = CLAY_ID("NewHome");
-                if (mouseMoved && ui_hovered(id)) sel = n;
-                bool on = sel == n;
-                CLAY({ .id = id,
-                       .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 18, 18, 14, 14 }, .childGap = 5,
-                                   .layoutDirection = CLAY_TOP_TO_BOTTOM },
-                       .backgroundColor = cc(on ? NORD2 : dim(NORD1, 150)), .cornerRadius = CLAY_CORNER_RADIUS(12),
-                       .border = { .color = cca(NORD13, on ? 255 : 0), .width = CLAY_BORDER_OUTSIDE(on ? 1 : 0) } }) {
-                    ui_section_title("FLORENCE · ANNO 1400 · IN 3D (EARLY)");
-                    CLAY_TEXT(CLAY_STRING("Merchant Dude Tycoon"), ui_text(FONT_BOLD, 22, NORD6));
-                    CLAY_TEXT(CLAY_STRING("A spicer's shop by the Mercato Vecchio. You live above it, and the world comes to your counter. For now: walk the house."),
-                              ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 200)));
-                }
-                if (ui_clicked(id)) homePending = true;
-            }
-#endif
             CLAY_TEXT(CLAY_STRING("Up / Down to choose · Enter to begin · Esc to go back"), ui_text(FONT_REGULAR, 13, dim(NORD4, 110)));
             ui_control("NewBack", 0, CTRL_BUTTON, "Back", &doBack, 0, 50, false);
         }
