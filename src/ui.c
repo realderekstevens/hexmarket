@@ -139,7 +139,7 @@ static Font load_font(const char *file)
     /* ASCII plus a few typographic extras used in the HUD. */
     int count = 0;
     int *cps = LoadCodepoints(" !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`"
-                              "abcdefghijklmnopqrstuvwxyz{|}~°·—–×äöüÄÖÜßéèàâêôçåÅøØæ›", &count);
+                              "abcdefghijklmnopqrstuvwxyz{|}~°·—–×äöüÄÖÜßéèàâêôçåÅøØæ›≈½⅔¼¾ìòùíóúÈ", &count);
     Font f = LoadFontEx(path, 64, cps, count);
     UnloadCodepoints(cps);
     GenTextureMipmaps(&f.texture);

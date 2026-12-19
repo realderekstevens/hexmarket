@@ -6,6 +6,8 @@
  * then tone-mapped, vignetted and given a little grain. */
 #include "home.h"
 #include "house.h"
+#include "shop.h"
+#include "wares.h"
 #include "../app.h"
 #include "raylib.h"
 #include "raymath.h"
@@ -22,11 +24,17 @@ static const char *SCENE_VS =
     "in vec3 vertexPosition;\n"
     "in vec3 vertexNormal;\n"
     "uniform mat4 mvp;\n"
+    "uniform mat4 matModel;\n"
+    "uniform mat4 matNormal;\n"
     "out vec3 fragPos;\n"
     "out vec3 fragNormal;\n"
+    "out vec3 objPos;\n"
+    "out vec3 objNormal;\n"
     "void main() {\n"
-    "    fragPos = vertexPosition;\n"      /* the house is built in world space */
-    "    fragNormal = vertexNormal;\n"
+    "    fragPos = (matModel * vec4(vertexPosition, 1.0)).xyz;\n"
+    "    fragNormal = normalize((matNormal * vec4(vertexNormal, 0.0)).xyz);\n"
+    "    objPos = vertexPosition;\n"       /* textures stay put on a lot you carry */
+    "    objNormal = vertexNormal;\n"
     "    gl_Position = mvp * vec4(vertexPosition, 1.0);\n"
     "}\n";
 
@@ -35,6 +43,8 @@ static const char *SCENE_FS =
     "#define MAXL 16\n"
     "in vec3 fragPos;\n"
     "in vec3 fragNormal;\n"
+    "in vec3 objPos;\n"
+    "in vec3 objNormal;\n"
     "uniform sampler2D texture0;\n"
     "uniform vec4 colDiffuse;\n"
     "uniform float texScale;\n"
@@ -56,8 +66,8 @@ static const char *SCENE_FS =
     "vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }\n"
     "void main() {\n"
     "    vec3 n = normalize(fragNormal);\n"
-    "    vec3 an = abs(n);\n"
-    "    vec2 uv = an.x > an.y && an.x > an.z ? fragPos.zy : (an.y > an.z ? fragPos.xz : fragPos.xy);\n"
+    "    vec3 an = abs(normalize(objNormal));\n"
+    "    vec2 uv = an.x > an.y && an.x > an.z ? objPos.zy : (an.y > an.z ? objPos.xz : objPos.xy);\n"
     "    vec3 alb = pow(texture(texture0, uv / texScale).rgb * colDiffuse.rgb, vec3(2.2));\n"
     "    if (emissive > 0.0) { finalColor = vec4(pow(aces(alb * emissive), vec3(1.0 / 2.2)), 1.0); return; }\n"
     "    vec3 light;\n"
@@ -227,6 +237,12 @@ typedef struct Home {
     int rtW, rtH;
     Mote motes[MOTES];
 
+    Shop shop;
+    long purse;        /* silver in the strongbox, in denari */
+    int florins;       /* gold in the strongbox */
+    enum { PANEL_NONE, PANEL_STRONGBOX, PANEL_LEDGER } panel;
+    enum { LOOK_NONE, LOOK_STRONGBOX, LOOK_LEDGER } look;
+
     Vector3 feet;
     float yaw, pitch, vy, eye, bob, time;
     int skipMouse;
@@ -317,6 +333,10 @@ static void setup(void)
     UnloadImage(g);
     SetTextureFilter(H.glow, TEXTURE_FILTER_BILINEAR);
     for (int i = 0; i < MOTES; i++) mote_reset(&H.motes[i]);
+    shop_gfx_load();
+    shop_init(&H.shop, &H.house);
+    H.florins = 25;
+    H.purse = 7 * 240 + 5 * 12;   /* 7 lire 5 soldi in silver */
     H.ready = true;
 }
 
@@ -338,6 +358,18 @@ void home_enter(App *app)
         H.yaw = yd * DEG2RAD;
         H.pitch = pd * DEG2RAD;
     }
+    /* more screenshot hooks: HEXMARKET_HOME_PANEL=ledger|strongbox, HEXMARKET_HOME_CARRY=<lot> */
+    const char *pn = getenv("HEXMARKET_HOME_PANEL");
+    if (pn) H.panel = !strcmp(pn, "ledger") ? PANEL_LEDGER : PANEL_STRONGBOX;
+    const char *carry = getenv("HEXMARKET_HOME_CARRY");
+    if (carry && H.shop.carried < 0) {
+        int i = atoi(carry);
+        if (i >= 0 && i < H.shop.count && H.shop.lots[i].slot >= 0) {
+            H.shop.slotLot[H.shop.lots[i].slot] = -1;
+            H.shop.lots[i].slot = -1;
+            H.shop.carried = i;
+        }
+    }
     DisableCursor();
     app->screen = SCREEN_HOME;
 }
@@ -350,6 +382,7 @@ void home_shutdown(void)
         if (m != MAT_BEAM) UnloadTexture(H.tex[m]);
     }
     UnloadTexture(H.glow);
+    shop_gfx_unload();
     UnloadShader(H.scene);
     UnloadShader(H.post);
     if (H.rtW) UnloadRenderTexture(H.rt);
@@ -523,47 +556,199 @@ static void draw_motes(Camera3D cam, float dt)
     }
 }
 
+static const Color INK = { 236, 222, 196, 255 }, DIM = { 186, 172, 148, 255 }, FAINT = { 140, 128, 110, 255 };
+static const Color CLASS_COL[] = { { 222, 178, 60, 255 }, { 96, 168, 108, 255 }, { 160, 154, 142, 255 } };
+
+static float txt(Font f, const char *s, float x, float y, float size, Color c)
+{
+    DrawTextEx(f, s, (Vector2){ x, y }, size, 0, c);
+    return MeasureTextEx(f, s, size, 0).x;
+}
+
+static void panel_box(float x, float y, float w, float h, float s)
+{
+    DrawRectangleRounded((Rectangle){ x, y, w, h }, 0.04f, 8, (Color){ 20, 17, 14, 246 });
+    DrawRectangleRoundedLinesEx((Rectangle){ x, y, w, h }, 0.04f, 8, 1.0f * s, (Color){ 120, 96, 60, 160 });
+}
+
+/* "Saffron · zafferano": English first, the Florentine word beside it. */
+static float name_line(App *app, const Ware *g, float x, float y, float size, float s)
+{
+    (void)s;
+    float w = txt(app->fontBold, g->en, x, y, size, INK);
+    w += txt(app->fontRegular, "  ·  ", x + w, y + size * 0.12f, size * 0.82f, FAINT);
+    w += txt(app->fontRegular, g->it, x + w, y + size * 0.12f, size * 0.82f, DIM);
+    return w;
+}
+
+static void draw_look_card(App *app, const Lot *l, float s, int w, int h)
+{
+    const Ware *g = &WARES[l->good];
+    char b1[96], b2[160], m1[48], m2[48];
+    float cw = 520 * s, ch = 142 * s, x = (w - cw) / 2, y = h - ch - 96 * s;
+    panel_box(x, y, cw, ch, s);
+    float px = x + 18 * s, py = y + 14 * s;
+    name_line(app, g, px, py, 23 * s, s);
+    py += 32 * s;
+    DrawCircle((int)(px + 5 * s), (int)(py + 9 * s), 5 * s, CLASS_COL[l->cls]);
+    float cx = px + 16 * s;
+    cx += txt(app->fontBold, ware_class_en(l->cls), cx, py, 17 * s, CLASS_COL[l->cls]);
+    cx += txt(app->fontRegular, "  ·  ", cx, py, 17 * s, FAINT);
+    cx += txt(app->fontRegular, ware_class_it(l->cls), cx, py, 17 * s, DIM);
+    if (g->grade[l->cls]) {
+        snprintf(b1, sizeof b1, "   —   %s", g->grade[l->cls]);
+        txt(app->fontRegular, b1, cx, py, 17 * s, DIM);
+    }
+    py += 25 * s;
+    money_short(m1, sizeof m1, g->price[l->cls]);
+    money_short(m2, sizeof m2, shop_lot_value(l));
+    snprintf(b2, sizeof b2, "%d %s (%s) in %s   ·   %s the %s   ·   the lot %s", l->qty, ware_unit_name(g->unit, l->qty),
+             ware_unit_note(g->unit), shop_container_name(g->container), m1, ware_unit_name(g->unit, 1), m2);
+    txt(app->fontRegular, b2, px, py, 16 * s, INK);
+    py += 23 * s;
+    snprintf(b2, sizeof b2, "From %s   ·   %s (%s)", g->from, ware_category_en(g->cat), ware_category_it(g->cat));
+    txt(app->fontRegular, b2, px, py, 15 * s, FAINT);
+}
+
+static void hint(App *app, const char *key, const char *what, float s, int w, float y)
+{
+    float kw = MeasureTextEx(app->fontBold, key, 17 * s, 0).x, ww = MeasureTextEx(app->fontRegular, what, 17 * s, 0).x;
+    float x = (w - (kw + 14 * s + ww)) / 2;
+    DrawRectangleRounded((Rectangle){ x - 7 * s, y - 3 * s, kw + 14 * s, 24 * s }, 0.3f, 6, (Color){ 120, 96, 60, 200 });
+    txt(app->fontBold, key, x, y, 17 * s, INK);
+    txt(app->fontRegular, what, x + kw + 14 * s, y, 17 * s, INK);
+}
+
+static void draw_strongbox(App *app, float s, int w, int h)
+{
+    char b[160], m[64];
+    float pw = 500 * s, ph = 250 * s, x = (w - pw) / 2, y = (h - ph) / 2;
+    panel_box(x, y, pw, ph, s);
+    float px = x + 24 * s, py = y + 20 * s;
+    float tw = txt(app->fontBold, "Strongbox", px, py, 26 * s, INK);
+    txt(app->fontRegular, "  ·  cassa forte", px + tw, py + 4 * s, 20 * s, DIM);
+    py += 46 * s;
+    snprintf(b, sizeof b, "Gold:  %d florins  ·  fiorini d'oro", H.florins);
+    txt(app->fontRegular, b, px, py, 18 * s, INK);
+    py += 28 * s;
+    money_lsd(m, sizeof m, H.purse);
+    snprintf(b, sizeof b, "Silver:  %s  ·  moneta di piccioli", m);
+    txt(app->fontRegular, b, px, py, 18 * s, INK);
+    py += 28 * s;
+    snprintf(b, sizeof b, "A florin goes for %d soldi at the changers today.", SOLDI_PER_FLORIN_1400);
+    txt(app->fontRegular, b, px, py, 15 * s, FAINT);
+    py += 34 * s;
+    long stock = 0;
+    for (int i = 0; i < H.shop.count; i++) stock += shop_lot_value(&H.shop.lots[i]);
+    money_lsd(m, sizeof m, stock);
+    snprintf(b, sizeof b, "Your goods at counter prices:  %s  (about %ld florins)", m, stock / (12 * SOLDI_PER_FLORIN_1400));
+    txt(app->fontRegular, b, px, py, 16 * s, DIM);
+    txt(app->fontRegular, "E or Esc to close", px, y + ph - 34 * s, 14 * s, FAINT);
+}
+
+static void draw_ledger(App *app, float s, int w, int h)
+{
+    float pw = fminf(w - 60 * s, 1100 * s), ph = h - 80 * s, x = (w - pw) / 2, y = 40 * s;
+    panel_box(x, y, pw, ph, s);
+    float px = x + 24 * s, py = y + 18 * s;
+    float tw = txt(app->fontBold, "Ledger", px, py, 26 * s, INK);
+    txt(app->fontRegular, "  ·  libro dei conti   —   goods in hand", px + tw, py + 4 * s, 19 * s, DIM);
+    float colW = (pw - 72 * s) / 2, top = py + 48 * s, lh = 21 * s, size = 16 * s;
+    const char *heads[2][2] = { { "In the bottega", "bottega" }, { "In the storeroom", "magazzino" } };
+    long total = 0;
+    for (int col = 0; col < 2; col++) {
+        float cx = px + col * (colW + 24 * s), cy = top;
+        float hw = txt(app->fontBold, heads[col][0], cx, cy, 17 * s, INK);
+        txt(app->fontRegular, "  ·  ", cx + hw, cy + 1 * s, 15 * s, FAINT);
+        txt(app->fontRegular, heads[col][1], cx + hw + MeasureTextEx(app->fontRegular, "  ·  ", 15 * s, 0).x, cy + 1 * s, 15 * s, DIM);
+        cy += 26 * s;
+        long sum = 0;
+        for (int i = 0; i < H.shop.count; i++) {
+            const Lot *l = &H.shop.lots[i];
+            bool inStore = l->slot >= 0 && H.house.slots[l->slot].area == AREA_STORE;
+            if (inStore != (col == 1)) continue;
+            const Ware *g = &WARES[l->good];
+            char q[48], m[32];
+            long v = shop_lot_value(l);
+            sum += v;
+            if (cy > y + ph - 70 * s) continue;
+            float nw = txt(app->fontRegular, g->en, cx, cy, size, INK);
+            txt(app->fontRegular, g->it, cx + nw + 8 * s, cy, size, FAINT);
+            DrawCircle((int)(cx + colW * 0.52f), (int)(cy + 8 * s), 3.5f * s, CLASS_COL[l->cls]);
+            txt(app->fontRegular, ware_class_en(l->cls), cx + colW * 0.52f + 9 * s, cy, size, DIM);
+            snprintf(q, sizeof q, "%d %s", l->qty, ware_unit_name(g->unit, l->qty));
+            txt(app->fontRegular, q, cx + colW * 0.66f, cy, size, DIM);
+            money_short(m, sizeof m, v);
+            float mw = MeasureTextEx(app->fontRegular, m, size, 0).x;
+            txt(app->fontRegular, m, cx + colW - mw, cy, size, INK);
+            cy += lh;
+        }
+        char m[48], b[80];
+        money_lsd(m, sizeof m, sum);
+        snprintf(b, sizeof b, "Worth %s", m);
+        float bw = MeasureTextEx(app->fontBold, b, 15 * s, 0).x;
+        txt(app->fontBold, b, cx + colW - bw, y + ph - 64 * s, 15 * s, INK);
+        total += sum;
+    }
+    char m[48], b[200];
+    money_lsd(m, sizeof m, total);
+    snprintf(b, sizeof b, "All goods at counter prices: %s, about %ld florins.   E or Esc to close", m, total / (12 * SOLDI_PER_FLORIN_1400));
+    txt(app->fontRegular, b, px, y + ph - 34 * s, 15 * s, FAINT);
+}
+
 static void draw_hud(App *app)
 {
     float s = app->uiScale;
     int w = GetScreenWidth(), h = GetScreenHeight();
-    DrawCircle(w / 2, h / 2, 2.2f * s, Fade(RAYWHITE, 0.55f));
+    bool aimed = H.shop.lookLot >= 0 || H.shop.lookSlot >= 0 || H.look != LOOK_NONE;
+    if (H.panel == PANEL_NONE) DrawCircle(w / 2, h / 2, (aimed ? 3.2f : 2.2f) * s, Fade(aimed ? (Color){ 255, 214, 150, 255 } : RAYWHITE, aimed ? 0.9f : 0.55f));
 
     const char *room = house_room(&H.house, H.feet);
     if (room != H.room) { H.room = room; H.roomShown = 0; }
     H.roomShown += GetFrameTime();
     float a = H.roomShown < 3.5f ? 1.0f : fmaxf(0.0f, 1.0f - (H.roomShown - 3.5f));
     if (a > 0) {
-        DrawTextEx(app->fontBold, room, (Vector2){ 36 * s, h - 78 * s }, 30 * s, 1, Fade((Color){ 236, 222, 196, 255 }, a));
+        DrawTextEx(app->fontBold, room, (Vector2){ 36 * s, h - 78 * s }, 30 * s, 1, Fade(INK, a));
         DrawTextEx(app->fontRegular, "Florence, by the Mercato Vecchio · anno 1400", (Vector2){ 36 * s, h - 44 * s }, 17 * s, 0,
                    Fade((Color){ 200, 186, 160, 255 }, 0.8f * a));
     }
-    float hint = fmaxf(0.0f, 1.0f - fmaxf(0.0f, H.time - 9.0f));
-    if (hint > 0) {
-        DrawTextEx(app->fontBold, "MERCHANT DUDE TYCOON", (Vector2){ 36 * s, 30 * s }, 20 * s, 3, Fade((Color){ 236, 222, 196, 255 }, hint));
-        DrawTextEx(app->fontRegular, "WASD walk  ·  mouse look  ·  Shift hurry  ·  Esc leave", (Vector2){ 36 * s, 58 * s }, 16 * s, 0,
-                   Fade((Color){ 200, 186, 160, 255 }, 0.8f * hint));
+    float hn = fmaxf(0.0f, 1.0f - fmaxf(0.0f, H.time - 9.0f));
+    if (hn > 0) {
+        DrawTextEx(app->fontBold, "MERCHANT DUDE TYCOON", (Vector2){ 36 * s, 30 * s }, 20 * s, 3, Fade(INK, hn));
+        DrawTextEx(app->fontRegular, "WASD walk  ·  mouse look  ·  E or click take and set down  ·  Shift hurry  ·  Esc leave",
+                   (Vector2){ 36 * s, 58 * s }, 16 * s, 0, Fade((Color){ 200, 186, 160, 255 }, 0.8f * hn));
+    }
+
+    if (H.panel == PANEL_STRONGBOX) { draw_strongbox(app, s, w, h); return; }
+    if (H.panel == PANEL_LEDGER) { draw_ledger(app, s, w, h); return; }
+
+    float hy = h - 76 * s;
+    if (H.shop.lookLot >= 0) {
+        draw_look_card(app, &H.shop.lots[H.shop.lookLot], s, w, h);
+        hint(app, "E", "take it up", s, w, hy);
+    } else if (H.shop.carried >= 0) {
+        const Lot *l = &H.shop.lots[H.shop.carried];
+        char b[160];
+        snprintf(b, sizeof b, "In your hands: %s  ·  %s, %s", WARES[l->good].en, WARES[l->good].it, ware_class_en(l->cls));
+        float bw = MeasureTextEx(app->fontRegular, b, 17 * s, 0).x;
+        txt(app->fontRegular, b, (w - bw) / 2, hy - 34 * s, 17 * s, INK);
+        if (H.shop.lookSlot >= 0) {
+            SlotArea ar = H.house.slots[H.shop.lookSlot].area;
+            hint(app, "E", ar == AREA_STORE ? "set it down in the storeroom" : ar == AREA_COUNTER ? "set it on the counter" : "set it out for sale", s, w, hy);
+        } else {
+            const char *t = "Find it a place on a shelf, the counter or the table";
+            float tw = MeasureTextEx(app->fontRegular, t, 15 * s, 0).x;
+            txt(app->fontRegular, t, (w - tw) / 2, hy, 15 * s, FAINT);
+        }
+    } else if (H.look == LOOK_STRONGBOX) {
+        hint(app, "E", "open the strongbox  ·  cassa forte", s, w, hy);
+    } else if (H.look == LOOK_LEDGER) {
+        hint(app, "E", "read the ledger  ·  libro dei conti", s, w, hy);
     }
 }
 
-void home_frame(App *app, float dt)
+static Camera3D make_camera(void)
 {
-    dt = fminf(dt, 0.05f);
-    H.time += dt;
-    if (IsKeyPressed(KEY_ESCAPE)) {
-        EnableCursor();
-        app->screen = SCREEN_TITLE;
-        return;
-    }
-    walk(dt);
-
-    int w = GetScreenWidth(), h = GetScreenHeight();
-    if (w != H.rtW || h != H.rtH) {
-        if (H.rtW) UnloadRenderTexture(H.rt);
-        H.rt = LoadRenderTexture(w, h);
-        H.rtW = w; H.rtH = h;
-    }
-
     float bob = sinf(H.bob) * 0.022f;
     Camera3D cam = { 0 };
     cam.position = (Vector3){ H.feet.x, H.feet.y + H.eye + bob, H.feet.z };
@@ -572,25 +757,80 @@ void home_frame(App *app, float dt)
     cam.up = (Vector3){ 0, 1, 0 };
     cam.fovy = 68;
     cam.projection = CAMERA_PERSPECTIVE;
+    return cam;
+}
+
+#define REACH 2.3f
+
+static void aim(Camera3D cam)
+{
+    Ray ray = { cam.position, Vector3Normalize(Vector3Subtract(cam.target, cam.position)) };
+    shop_aim(&H.shop, &H.house, ray, REACH);
+    H.look = LOOK_NONE;
+    if (H.shop.carried >= 0 || H.shop.lookLot >= 0 || H.shop.lookSlot >= 0) return;
+    float wall = house_ray(&H.house, ray, REACH) + 0.03f;
+    RayCollision c = GetRayCollisionBox(ray, H.house.strongbox);
+    if (c.hit && c.distance < wall) { H.look = LOOK_STRONGBOX; wall = c.distance; }
+    c = GetRayCollisionBox(ray, H.house.ledger);
+    if (c.hit && c.distance < wall) H.look = LOOK_LEDGER;
+}
+
+void home_frame(App *app, float dt)
+{
+    dt = fminf(dt, 0.05f);
+    H.time += dt;
+    bool use = IsKeyPressed(KEY_E) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    if (H.panel != PANEL_NONE) {
+        if (use || IsKeyPressed(KEY_ESCAPE)) H.panel = PANEL_NONE;
+        GetMouseDelta();
+        use = false;
+    } else {
+        if (IsKeyPressed(KEY_ESCAPE)) {
+            EnableCursor();
+            app->screen = SCREEN_TITLE;
+            return;
+        }
+        walk(dt);
+    }
+
+    int w = GetScreenWidth(), h = GetScreenHeight();
+    if (w != H.rtW || h != H.rtH) {
+        if (H.rtW) UnloadRenderTexture(H.rt);
+        H.rt = LoadRenderTexture(w, h);
+        H.rtW = w; H.rtH = h;
+    }
+
+    Camera3D cam = make_camera();
+    aim(cam);
+    if (use && !shop_use(&H.shop)) {
+        if (H.look == LOOK_STRONGBOX) H.panel = PANEL_STRONGBOX;
+        else if (H.look == LOOK_LEDGER) H.panel = PANEL_LEDGER;
+    }
+    if (use) aim(cam);
 
     set_lights(cam);
     BeginTextureMode(H.rt);
     ClearBackground((Color){ 170, 196, 222, 255 });   /* the sky over the street */
     BeginMode3D(cam);
     rlDisableBackfaceCulling();
+    float em = 0;
+    SetShaderValue(H.scene, H.locEmissive, &em, SHADER_UNIFORM_FLOAT);
     for (int m = 0; m < MAT_COUNT; m++) {
-        float scale = MAT_SCALE[m], em = 0;
+        float scale = MAT_SCALE[m];
         SetShaderValue(H.scene, H.locTexScale, &scale, SHADER_UNIFORM_FLOAT);
-        SetShaderValue(H.scene, H.locEmissive, &em, SHADER_UNIFORM_FLOAT);
         DrawMesh(H.mesh[m], H.material[m], MatrixIdentity());
     }
     rlEnableBackfaceCulling();
+    ShopGfx gfx = { H.scene, H.locTexScale };
+    shop_draw(&H.shop, &H.house, gfx);
+    shop_draw_target(&H.shop, &H.house);
     rlDisableDepthMask();
     BeginBlendMode(BLEND_ADDITIVE);
     draw_flames(cam);
     draw_motes(cam, dt);
     EndBlendMode();
     rlEnableDepthMask();
+    shop_draw_held(&H.shop, cam, gfx, sinf(H.bob) * 0.022f);
     EndMode3D();
     EndTextureMode();
 

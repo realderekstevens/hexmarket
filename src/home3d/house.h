@@ -34,12 +34,27 @@ typedef struct HouseLight {
 } HouseLight;
 
 #define HOUSE_MAX_LIGHTS 16
+#define HOUSE_MAX_SLOTS 160
+
+/* Where a lot of goods can stand: shelf boards, the counter, the shop table,
+ * the storeroom floor. Customers only see what is in the shop. */
+typedef enum SlotArea { AREA_SHOP, AREA_COUNTER, AREA_STORE } SlotArea;
+
+typedef struct HouseSlot {
+    Vector3 pos;     /* centre of the surface the lot stands on */
+    float yaw;       /* the lot's front faces this way (radians about y; 0 = +z) */
+    float clear;     /* headroom above the surface */
+    SlotArea area;
+} HouseSlot;
 
 typedef struct House {
     HouseBox *boxes;
     int count, cap;
     HouseLight lights[HOUSE_MAX_LIGHTS];
     int lightCount;
+    HouseSlot slots[HOUSE_MAX_SLOTS];
+    int slotCount;
+    BoundingBox strongbox, ledger;   /* things you can use */
     Vector3 spawn;
     float spawnYaw;
     float floor2;      /* upper floor level */

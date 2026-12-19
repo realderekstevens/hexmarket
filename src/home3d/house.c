@@ -79,7 +79,18 @@ static void wall(House *h, bool alongX, float u0, float u1, float v0, float v1, 
 
 /* Open shelving against a wall: two uprights and boards. Along z at x0..x1
  * (depth) from z0 to z1, or along x when alongX. */
-static void shelves(House *h, bool alongX, float a0, float a1, float d0, float d1, float y0, float height, int boards)
+static void slot(House *h, float x, float y, float z, float yaw, float clear, SlotArea area)
+{
+    if (h->slotCount < HOUSE_MAX_SLOTS) h->slots[h->slotCount++] = (HouseSlot){ { x, y, z }, yaw, clear, area };
+}
+
+#define FACE_PX  1.5707963f    /* front towards +x */
+#define FACE_NX -1.5707963f
+#define FACE_NZ  3.1415927f
+
+/* With yaw set, every board gets slots about every 0.45 m, facing yaw. */
+static void shelves_slots(House *h, bool alongX, float a0, float a1, float d0, float d1, float y0, float height,
+                          int boards, float yaw, int area)
 {
     float t = 0.05f;
     for (int s = 0; s < 2; s++) {
@@ -91,7 +102,22 @@ static void shelves(House *h, bool alongX, float a0, float a1, float d0, float d
         float y = y0 + 0.3f + b * (height - 0.35f) / (boards - 1);
         if (alongX) BOX(a0, y, d0, a1, y + 0.04f, d1, MAT_WOOD);
         else        BOX(d0, y, a0, d1, y + 0.04f, a1, MAT_WOOD);
+        if (area < 0) continue;
+        float gap = (height - 0.35f) / (boards - 1) - 0.04f;
+        float clear = b == boards - 1 ? 0.5f : gap;
+        int n = (int)((a1 - a0 - 0.1f) / 0.45f);
+        float step = (a1 - a0) / n;
+        for (int i = 0; i < n; i++) {
+            float a = a0 + step * (i + 0.5f), d = (d0 + d1) / 2;
+            if (alongX) slot(h, a, y + 0.04f, d, yaw, clear, area);
+            else        slot(h, d, y + 0.04f, a, yaw, clear, area);
+        }
     }
+}
+
+static void shelves(House *h, bool alongX, float a0, float a1, float d0, float d1, float y0, float height, int boards)
+{
+    shelves_slots(h, alongX, a0, a1, d0, d1, y0, height, boards, 0, -1);
 }
 
 static void table(House *h, float x0, float z0, float x1, float z1, float y0, float top)
@@ -185,19 +211,27 @@ void house_build(House *h)
     /* ---- the bottega */
     BOX(2.2f, 0, 5.4f, 5.6f, 1.0f, 6.1f, MAT_WOOD);                          /* counter */
     BOX(2.15f, 1.0f, 5.34f, 5.65f, 1.06f, 6.16f, MAT_STONE);
-    shelves(h, false, 0.8f, 2.8f, W - 0.45f, W, 0, 2.4f, 4);                  /* along the right wall */
-    shelves(h, false, 3.2f, 5.2f, W - 0.45f, W, 0, 2.4f, 4);
-    shelves(h, true, 1.4f, 3.6f, PART1 - 0.42f, PART1, 0, 2.2f, 4);           /* behind the counter */
-    shelves(h, true, 5.1f, 6.3f, PART1 - 0.42f, PART1, 0, 2.2f, 4);
+    shelves_slots(h, false, 0.8f, 2.8f, W - 0.45f, W, 0, 2.4f, 4, FACE_NX, AREA_SHOP);   /* along the right wall */
+    shelves_slots(h, false, 3.2f, 5.2f, W - 0.45f, W, 0, 2.4f, 4, FACE_NX, AREA_SHOP);
+    shelves_slots(h, true, 1.4f, 3.6f, PART1 - 0.42f, PART1, 0, 2.2f, 4, FACE_NZ, AREA_SHOP);   /* behind the counter */
+    shelves_slots(h, true, 5.1f, 6.3f, PART1 - 0.42f, PART1, 0, 2.2f, 4, FACE_NZ, AREA_SHOP);
     table(h, 2.6f, 2.8f, 4.1f, 3.8f, 0, 0.86f);
     Vector3 counterFlame = candle(h, 5.1f, 1.06f, 5.85f, 0.16f);
+    for (int i = 0; i < 5; i++) slot(h, 2.55f + i * 0.45f, 1.06f, 5.75f, FACE_NZ, 0.6f, AREA_COUNTER);
+    for (int i = 0; i < 6; i++) slot(h, 2.95f + (i % 3) * 0.4f, 0.86f, 3.05f + (i / 3) * 0.5f, FACE_NZ, 0.6f, AREA_SHOP);   /* the table */
 
     /* ---- the storeroom */
     BOX(0.25f, 0, 8.6f, 1.05f, 0.7f, 9.4f, MAT_WOOD);
     BOX(0.25f, 0, 9.5f, 1.05f, 0.7f, 10.3f, MAT_WOOD);
     BOX(0.35f, 0.7f, 8.8f, 0.95f, 1.2f, 9.3f, MAT_WOOD);
     BOX(4.9f, 0, 10.6f, 6.2f, 0.85f, 11.8f, MAT_WOOD);
-    shelves(h, false, 8.0f, 10.0f, W - 0.5f, W, 0, 2.6f, 5);
+    shelves_slots(h, false, 8.0f, 10.0f, W - 0.5f, W, 0, 2.6f, 5, FACE_NX, AREA_STORE);
+    for (int i = 0; i < 6; i++) slot(h, 1.55f + i * 0.5f, 0, D - 0.35f, FACE_NZ, 1.0f, AREA_STORE);   /* along the back wall */
+    for (int i = 0; i < 3; i++) slot(h, 1.55f + i * 0.5f, 0, PART1 + 0.55f, 0, 1.0f, AREA_STORE);    /* and the front */
+    slot(h, 0.65f, 0.7f, 9.9f, FACE_PX, 0.6f, AREA_STORE);      /* on the crates */
+    slot(h, 0.65f, 1.2f, 9.05f, FACE_PX, 0.6f, AREA_STORE);
+    slot(h, 5.25f, 0.85f, 11.2f, FACE_NX, 0.6f, AREA_STORE);
+    slot(h, 5.85f, 0.85f, 11.2f, FACE_NX, 0.6f, AREA_STORE);
     DECO(0, 2.0f, 9.96f, 0.16f, 2.04f, 10.04f, MAT_IRON);                     /* sconce */
     Vector3 storeFlame = candle(h, 0.12f, 2.04f, 10.0f, 0.14f);
 
@@ -220,6 +254,8 @@ void house_build(House *h)
     DECO(3.2f, F2 + 0.78f, 11.3f, 3.75f, F2 + 0.84f, 11.68f, MAT_BEAM);       /* the ledger */
     BOX(3.3f, F2, 10.4f, 3.8f, F2 + 0.46f, 10.9f, MAT_WOOD);                  /* stool */
     BOX(0.3f, F2, 10.8f, 1.3f, F2 + 0.55f, 11.6f, MAT_WOOD);                  /* strongbox */
+    h->strongbox = (BoundingBox){ { 0.3f, F2, 10.8f }, { 1.3f, F2 + 0.6f, 11.6f } };
+    h->ledger = (BoundingBox){ { 3.2f, F2 + 0.7f, 11.3f }, { 3.75f, F2 + 0.9f, 11.68f } };
     for (int i = 0; i < 3; i++)
         DECO(0.28f + i * 0.45f, F2, 10.78f, 0.34f + i * 0.45f, F2 + 0.57f, 11.62f, MAT_IRON);
     shelves(h, false, 8.8f, 10.4f, 0, 0.35f, F2, 2.2f, 4);
