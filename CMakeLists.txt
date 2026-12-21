@@ -34,6 +34,7 @@ add_library(hexcore STATIC
   src/earth.c
   src/hexsphere.c
   src/goods.c
+  src/collection.c
   src/npc.c
   src/trade.c
   src/travel.c

@@ -13,6 +13,7 @@
 #include "ui.h"
 #include "theme.h"
 #include "sfx.h"
+#include "collection.h"
 #include "earth.h"
 #include "hydro.h"
 #include "raymath.h"
@@ -715,6 +716,20 @@ static void announce_roads(App *app)
 }
 
 /* Enter the game view at the caravan's position. */
+/* New entries in the collection book make the news, the finest with a chime. */
+static void announce_collection(App *app)
+{
+    int best;
+    int fresh = collection_note(&app->world, &app->player, app->player.day, app_player_city(app), &best);
+    if (!fresh || best < 0) return;
+    int g = best % GOOD_COUNT, t = best / GOOD_COUNT;
+    char name[48];
+    good_in_text(g, name, sizeof name);
+    if (good_has_tiers(g) && t > 0) app_log(app, "New in your collection: %s %s%s.", tier_name(t), name, fresh > 1 ? TextFormat(", and %d more", fresh - 1) : "");
+    else app_log(app, "New in your collection: %s%s.", name, fresh > 1 ? TextFormat(", and %d more", fresh - 1) : "");
+    if (t >= TIER_RARE) sfx_play(SFX_CHIME, 0.4f, 0.9f + 0.1f * t);
+}
+
 static void begin_play(App *app)
 {
     World *w = &app->world;
@@ -728,6 +743,9 @@ static void begin_play(App *app)
     for (int r = 0; r < 16; r++) app->priceNews[r] = r < w->realmCount ? mint_index(w, r) / 5 : 0;
     for (int r = 0; r < 16; r++) app->roadNews[r] = r < w->realmCount ? realm_road_state(w, r) : -1;
     app->realmsOpen = false;
+    app->collectionOpen = false;
+    /* What you set out with is in the book from the start, without news. */
+    collection_note(w, &app->player, app->player.day, app_player_city(app), NULL);
     app->harvestYear = 0;   /* this year's news when play begins */
     globe_select_tile(&app->globe, &app->world, app->player.tile); /* so "Enter market" is right there */
     app->sidePanelOpen = true;
@@ -997,6 +1015,7 @@ int main(void)
     }
     /* HEXMARKET_REALMS=1 opens the Realms window. */
     if (getenv("HEXMARKET_REALMS") && app.screen == SCREEN_GAME) app.realmsOpen = true;
+    if (getenv("HEXMARKET_COLLECTION") && app.screen == SCREEN_GAME) app.collectionOpen = true;
     if (getenv("HEXMARKET_SCENE") && app.screen == SCREEN_GAME) {   /* name[:clicks] plays it, clicked on that many times */
         char name[64];
         snprintf(name, sizeof name, "%s", getenv("HEXMARKET_SCENE"));
@@ -1137,7 +1156,7 @@ int main(void)
             globe_update(&app.globe, &app.world, true, dt);
         } else {
             app.globe.shiftX = Lerp(app.globe.shiftX, 0.0f, 1.0f - expf(-8.0f * dt));
-            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen && !app.sceneOpen) app_to_title(&app);
+            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen && !app.collectionOpen && !app.sceneOpen) app_to_title(&app);
             app.globe.yaw += spin * dt;
             globe_update(&app.globe, &app.world, pointerOnUi, dt);
             if (!app.viewOnly) {
@@ -1150,6 +1169,7 @@ int main(void)
     announce_prices(&app);
     announce_roads(&app);
     announce_years(&app);
+                announce_collection(&app);
                 if (cargoHook && !app.journey.active) { cargoHook = false; app_open_cargo(&app, atoi(getenv("HEXMARKET_CARGO"))); }
             }
         }

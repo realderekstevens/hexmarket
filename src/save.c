@@ -211,6 +211,17 @@ bool save_write_version(const char *path, const World *w, const Player *p, int v
             }
         }
     }
+    if (ok && version >= 12) {  /* collection: count, then (good, tier, day, city) */
+        int32_t n = 0;
+        for (int g = 0; g < GOOD_COUNT; g++) for (int t = 0; t < TIER_COUNT; t++) n += p->found[g][t].day > 0;
+        ok = fwrite(&n, sizeof n, 1, f) == 1;
+        for (int g = 0; ok && g < GOOD_COUNT; g++)
+            for (int t = 0; ok && t < TIER_COUNT; t++) {
+                if (p->found[g][t].day <= 0) continue;
+                int32_t rec[4] = { g, t, p->found[g][t].day, p->found[g][t].city };
+                ok = fwrite(rec, sizeof rec, 1, f) == 1;
+            }
+    }
     ok = (fclose(f) == 0) && ok;
     if (!ok) { remove(tmp); return false; }
 #ifdef _WIN32
@@ -382,8 +393,20 @@ bool save_read(const char *path, World *w, Player *p)
             ok = fread(tiers[i], sizeof tiers[i], 1, f) == 1 && tiers[i][1] >= 0 && tiers[i][1] < GOOD_COUNT &&
                  tiers[i][2] >= 1 && tiers[i][2] < TIER_COUNT && tiers[i][3] > 0;
     }
+    static Found found[GOOD_COUNT][TIER_COUNT];
+    memset(found, 0, sizeof found);
+    if (ok && version >= 12) {
+        int32_t n = 0;
+        ok = fread(&n, sizeof n, 1, f) == 1 && n >= 0 && n <= GOOD_COUNT * TIER_COUNT;
+        for (int i = 0; ok && i < n; i++) {
+            int32_t rec[4];
+            ok = fread(rec, sizeof rec, 1, f) == 1 && rec[0] >= 0 && rec[0] < GOOD_COUNT && rec[1] >= 0 && rec[1] < TIER_COUNT && rec[2] > 0;
+            if (ok) found[rec[0]][rec[1]] = (Found){ rec[2], (int16_t)rec[3] };
+        }
+    }
     fclose(f);
     if (ok) {
+        memcpy(p->found, found, sizeof found);
         for (int r = 0; r < w->realmCount; r++) w->realms[r].minted = minted[r];
         for (int r = 0; r < w->realmCount; r++) w->realms[r].mendDays = mend[r];
         for (int i = 0; i < WORLD_MAX_MINES; i++) w->mineShut[i] = shut[i] != 0;

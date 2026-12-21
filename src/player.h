@@ -17,12 +17,17 @@ typedef struct Ship {
     Inventory hold;
 } Ship;
 
+/* The collection: when and where you first held each good at each tier
+ * (day 0 = not yet). See collection.h. */
+typedef struct Found { int32_t day; int16_t city; } Found;
+
 typedef struct Player {
     Inventory inv;          /* goods and coins */
     int day;
     int tile;               /* where the caravan is */
     Ship ships[MAX_SHIPS];
     int shipCount;
+    Found found[GOOD_COUNT][TIER_COUNT];
 } Player;
 
 #endif

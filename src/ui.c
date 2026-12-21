@@ -8,6 +8,7 @@
 #include "ui.h"
 #include "ui_internal.h"
 #include "sfx.h"
+#include "collection.h"
 #include "icons.h"
 #include "portrait.h"
 
@@ -432,6 +433,7 @@ static void top_bar(App *app)
         else stat_chip("Day", ui_fmt("%d · %.3s", app->player.day, weekday_name(world_weekday(app->player.day))), NORD6);
         stat_chip("Load", ui_fmt("%.0f / %d", inv_weight(inv), inv_capacity(inv)), NORD14);
         if (app->player.shipCount) stat_chip("Ships", ui_fmt("%d", app->player.shipCount), NORD9);
+        ui_control("CollectionToggle", 0, CTRL_TOGGLE, "Collection", &app->collectionOpen, 130, 40, false);
         if (w->def && (w->def->moneyStock > 0 || w->def->roadCount))
             ui_control("RealmsToggle", 0, CTRL_TOGGLE, "Realms", &app->realmsOpen, 116, 40, false);
         ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, 116, 40, false);
@@ -1208,6 +1210,130 @@ static void realm_cell(float width, Clay_String text, Color col, int font)
 
 /* The realms side by side: their coin and what it fetches where you are,
  * prices since the start, mines, what they won't let go, tolls and roads. */
+/* ------------------------------------------------------------- collection */
+
+/* The collection book: a card per good with a pip per tier, lit once found. */
+static void collection_layout(App *app)
+{
+    const World *w = &app->world;
+    const Player *p = &app->player;
+    if (IsKeyPressed(KEY_ESCAPE)) { app->collectionOpen = false; return; }
+    float sw = GetScreenWidth() / app->uiScale, sh = GetScreenHeight() / app->uiScale;
+    float cardW = fminf(1300, sw - 40), inner = cardW - 48;
+    int cols = (int)((inner + 12) / (196 + 12));
+    if (cols < 2) cols = 2;
+    float itemW = (inner - 12 * (cols - 1)) / cols;
+    int total = 0, found = collection_found(w, p, -1, &total);
+    static int hoverGood = -1;
+    int hovered = -1;
+
+    CLAY({ .id = CLAY_ID("CollectionShade"),
+           .floating = { .attachTo = CLAY_ATTACH_TO_ROOT, .zIndex = 20 },
+           .layout = { .sizing = { CLAY_SIZING_FIXED(sw), CLAY_SIZING_FIXED(sh) },
+                       .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } },
+           .backgroundColor = { 10, 12, 16, 160 } }) {
+        CLAY({ .id = CLAY_ID("Collection"),
+               .layout = { .sizing = { CLAY_SIZING_FIXED(cardW), CLAY_SIZING_FIT(0, sh - 40) }, .padding = CLAY_PADDING_ALL(24), .childGap = 14,
+                           .layoutDirection = CLAY_TOP_TO_BOTTOM },
+               .backgroundColor = cc(NORD0), .cornerRadius = CLAY_CORNER_RADIUS(14),
+               .border = { .color = cc(NORD3), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                CLAY({ .layout = { .childGap = 4, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                    ui_section_title("COLLECTION");
+                    CLAY_TEXT(ui_fmt("%d of %d found", found, total), ui_text(FONT_BOLD, 26, NORD6));
+                }
+                ui_spacer();
+                ui_control("CollectionClose", 0, CTRL_TOGGLE, "Close", &app->collectionOpen, 120, 40, false);
+            }
+            /* Progress per tier. */
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10 } }) {
+                for (int t = 0; t < TIER_COUNT; t++) {
+                    int tt = 0, ft = collection_found(w, p, t, &tt);
+                    CLAY({ .layout = { .padding = { 12, 12, 6, 6 }, .childGap = 8, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
+                           .backgroundColor = cca(tier_color(t), 28), .cornerRadius = CLAY_CORNER_RADIUS(8),
+                           .border = { .color = cca(tier_color(t), 140), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+                        CLAY_TEXT(ui_str(tier_name(t)), ui_text(FONT_BOLD, 15, tier_color(t)));
+                        CLAY_TEXT(ui_fmt("%d / %d", ft, tt), ui_text(FONT_MEDIUM, 15, NORD4));
+                    }
+                }
+            }
+            CLAY({ .id = CLAY_ID("CollectionGrid"),
+                   .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .childGap = 12, .layoutDirection = CLAY_TOP_TO_BOTTOM },
+                   .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() } }) {
+                int list[GOOD_COUNT], nl = 0;
+                for (int g = 0; g < GOOD_COUNT; g++) if (collection_has(w, g, TIER_COMMON)) list[nl++] = g;
+                for (int i = 0; i < nl; i += cols) {
+                    CLAY({ .layout = { .childGap = 12 } }) {
+                        for (int j = i; j < nl && j < i + cols; j++) {
+                            int g = list[j];
+                            bool any = false;
+                            int top = -1;
+                            for (int t = 0; t < TIER_COUNT; t++) if (p->found[g][t].day > 0) { any = true; top = t; }
+                            Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("CollCard"), (uint32_t)g);
+                            bool hov = ui_hovered(id);
+                            if (hov) hovered = g;
+                            Color edge = top > 0 ? tier_color(top) : (any ? NORD3 : dim(NORD3, 120));
+                            CLAY({ .id = id,
+                                   .layout = { .sizing = { CLAY_SIZING_FIXED(itemW), CLAY_SIZING_FIT(0) }, .padding = CLAY_PADDING_ALL(10), .childGap = 10,
+                                               .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
+                                   .backgroundColor = cc(hov ? NORD2 : (any ? NORD1 : dim(NORD1, 140))), .cornerRadius = CLAY_CORNER_RADIUS(10),
+                                   .border = { .color = cc(edge), .width = CLAY_BORDER_OUTSIDE(top >= TIER_EPIC ? 2 : 1) } }) {
+                                /* Unfound goods are a dark silhouette. */
+                                CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(44), CLAY_SIZING_FIXED(44) } },
+                                       .image = { .imageData = (void *)icon_image(g) },
+                                       .backgroundColor = any ? (Clay_Color){ 255, 255, 255, 255 } : (Clay_Color){ 30, 32, 38, 255 } }) {}
+                                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 6, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                                    CLAY_TEXT(ui_str(any ? GOODS[g].name : "?"), ui_text(FONT_BOLD, 15, any ? NORD6 : dim(NORD4, 120)));
+                                    CLAY({ .layout = { .childGap = 5 } }) {
+                                        for (int t = 0; t < TIER_COUNT; t++) {
+                                            if (!collection_has(w, g, t)) continue;
+                                            bool f = p->found[g][t].day > 0;
+                                            CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(14), CLAY_SIZING_FIXED(14) } },
+                                                   .backgroundColor = f ? cc(tier_color(t)) : cca(tier_color(t), 22), .cornerRadius = CLAY_CORNER_RADIUS(3),
+                                                   .border = { .color = cca(tier_color(t), f ? 255 : 110), .width = CLAY_BORDER_OUTSIDE(1) } }) {}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    hoverGood = hovered;
+    if (hoverGood < 0) return;
+    /* Where and when each tier was first found. */
+    int g = hoverGood;
+    Vector2 mp = GetMousePosition();
+    float x = mp.x / app->uiScale + 18, y = mp.y / app->uiScale + 18;
+    if (x + 300 > sw) x -= 336;
+    if (y + 200 > sh) y -= 220;
+    CLAY({ .id = CLAY_ID("CollTip"),
+           .floating = { .attachTo = CLAY_ATTACH_TO_ROOT, .offset = { x, y }, .zIndex = 40,
+                         .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH },
+           .layout = { .sizing = { CLAY_SIZING_FIT(240, 320), CLAY_SIZING_FIT(0) }, .padding = { 14, 14, 10, 12 }, .childGap = 5,
+                       .layoutDirection = CLAY_TOP_TO_BOTTOM },
+           .backgroundColor = cc(NORD0), .cornerRadius = CLAY_CORNER_RADIUS(8),
+           .border = { .color = cc(NORD3), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+        bool any = false;
+        for (int t = 0; t < TIER_COUNT; t++) any |= p->found[g][t].day > 0;
+        CLAY_TEXT(ui_str(any ? GOODS[g].name : "Not yet found"), ui_text(FONT_BOLD, 17, NORD6));
+        for (int t = 0; t < TIER_COUNT; t++) {
+            if (!collection_has(w, g, t)) continue;
+            const Found *f = &p->found[g][t];
+            if (f->day <= 0) { CLAY_TEXT(ui_fmt("%s: not yet", tier_name(t)), ui_text(FONT_REGULAR, 14, dim(NORD4, 130))); continue; }
+            char date[40];
+            world_date_text(w, f->day, false, date, sizeof date);
+            const char *where = f->city >= 0 && f->city < w->cityCount ? w->cities[f->city].name : "on the road";
+            char line[120];
+            if (date[0]) snprintf(line, sizeof line, "%s: %s, %s", tier_name(t), where, date);
+            else snprintf(line, sizeof line, "%s: %s, day %d", tier_name(t), where, f->day);
+            CLAY_TEXT(ui_fmt("%s", line), ui_text(FONT_MEDIUM, 14, t > 0 ? tier_color(t) : NORD4));
+        }
+    }
+}
+
 static void realms_layout(App *app)
 {
     const World *w = &app->world;
@@ -1512,7 +1638,7 @@ bool ui_begin_frame(App *app)
     Clay_SetPointerState((Clay_Vector2){ m.x / s, m.y / s }, IsMouseButtonDown(MOUSE_BUTTON_LEFT));
     Clay_UpdateScrollContainers(false, (Clay_Vector2){ 0, GetMouseWheelMove() * 48.0f }, GetFrameTime());
 
-    if (app->market.open || app->realmsOpen || app->sceneOpen) return true;
+    if (app->market.open || app->realmsOpen || app->collectionOpen || app->sceneOpen) return true;
     static const char *panels[] = { "TopBar", "SidePanel", "TownPanel", "MapCard", "LogPanel" };
     for (int i = 0; i < 5; i++)
         if (Clay_PointerOver(Clay_GetElementId(ui_str(panels[i])))) return true;
@@ -1584,12 +1710,16 @@ void ui_draw(App *app)
         g_layer = 1;
         realms_layout(app);
         g_layer = 0;
+    } else if (app->collectionOpen) {
+        g_layer = 1;
+        collection_layout(app);
+        g_layer = 0;
     }
     Clay_RenderCommandArray cmds = Clay_EndLayout();
 
     g_zMax = UI_Z_OVER_CONTROLS - 1;
     ui_render_commands(cmds, s);
-    draw_controls(s, app->market.open || app->cargoShip >= 0 || app->realmsOpen ? 1 : 0);
+    draw_controls(s, app->market.open || app->cargoShip >= 0 || app->realmsOpen || app->collectionOpen ? 1 : 0);
     g_zMin = UI_Z_OVER_CONTROLS; g_zMax = 32767;
     ui_render_commands(cmds, s);
     g_zMin = -32768;
