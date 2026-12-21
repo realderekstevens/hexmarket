@@ -46,13 +46,14 @@ static const char *GLOBE_FS =
     "  float diff = max(dot(n, normalize(lightDir)), 0.0);\n"
     "  vec3 v = normalize(camPos - fragPos);\n"
     "  float rim = pow(1.0 - max(dot(n, v), 0.0), 2.5);\n"
-    "  vec3 c = fragColor.rgb * (0.52 + 0.60 * diff);\n"
+    "  vec3 c = fragColor.rgb * (0.62 + 0.48 * diff);\n"         /* softer shading */
+    "  c = mix(c, vec3(dot(c, vec3(0.299, 0.587, 0.114))), 0.12);\n" /* a touch less saturated */
     "  float e = fragColor.a;\n"
     "  float px = max(fwidth(e), 1e-5);\n"                    /* edge units per pixel */
-    "  float band = max(0.11, 1.3 * px);\n"                   /* at least ~1.3 px wide */
+    "  float band = max(0.08, 1.2 * px);\n"                   /* a fine line, at least ~1.2 px */
     "  float line = smoothstep(1.0 - band - px, 1.0 - band, e);\n"
     "  float fade = clamp((1.0 / px - 4.0) / 6.0, 0.0, 1.0);\n" /* hide below ~4 px */
-    "  c *= 1.0 - 0.24 * line * fade * gridStrength;\n"
+    "  c *= 1.0 - 0.12 * line * fade * gridStrength;\n"       /* a gentle grid */
     "  c = mix(c, vec3(0.533, 0.753, 0.816), rim * 0.45);\n"   /* nord8 atmosphere */
     "  finalColor = vec4(c, 1.0);\n"
     "}\n";
@@ -1000,13 +1001,25 @@ void globe_draw_labels(Globe *g, const World *w, Font font, Font fontBold, float
         if (c < GLOBE_MAX_CITY_HITS) g->cityHit[c] = (Rectangle){ sp.x - hr, sp.y - hr, 2 * hr, 2 * hr };
         unsigned char a = (unsigned char)(255 * alpha);
 
-        if (city->capital) {
-            DrawCircleV(sp, 7.0f * s, (Color){ 46, 52, 64, a });
-            DrawCircleV(sp, 5.0f * s, (Color){ realm.r, realm.g, realm.b, a });
-            DrawCircleLinesV(sp, 7.0f * s, (Color){ 236, 239, 244, a });
-        } else {
-            DrawCircleV(sp, 4.5f * s, (Color){ 46, 52, 64, a });
-            DrawCircleV(sp, 3.0f * s, (Color){ 236, 239, 244, a });
+        /* Towns are little houses; a capital is a bigger one with its realm's pennant. */
+        {
+            float k = (city->capital ? 1.45f : 1.0f) * s;
+            float bw = 6.0f * k, bh = 5.0f * k, rh = 5.0f * k, o = 1.6f * s;
+            Vector2 b = { sp.x, sp.y + 2.0f * k };   /* bottom centre */
+            Color ink = { 30, 33, 40, a }, wall = { 236, 230, 214, a }, roof = { 176, 92, 72, a };
+            /* outline first, a little larger */
+            DrawRectangleRec((Rectangle){ b.x - bw - o, b.y - bh - o, 2 * bw + 2 * o, bh + 2 * o }, ink);
+            DrawTriangle((Vector2){ b.x, b.y - bh - rh - 2 * o }, (Vector2){ b.x - bw - 2.2f * o, b.y - bh + o * 0.5f },
+                         (Vector2){ b.x + bw + 2.2f * o, b.y - bh + o * 0.5f }, ink);
+            DrawRectangleRec((Rectangle){ b.x - bw, b.y - bh, 2 * bw, bh }, wall);
+            DrawTriangle((Vector2){ b.x, b.y - bh - rh }, (Vector2){ b.x - bw - o, b.y - bh }, (Vector2){ b.x + bw + o, b.y - bh }, roof);
+            DrawRectangleRec((Rectangle){ b.x - 1.2f * k, b.y - 2.8f * k, 2.4f * k, 2.8f * k }, ink);   /* door */
+            if (city->capital) {
+                Vector2 top = { b.x + bw * 0.55f, b.y - bh - rh - 6.0f * k };
+                DrawLineEx((Vector2){ top.x, b.y - bh - rh * 0.4f }, top, 1.4f * s, ink);
+                DrawTriangle(top, (Vector2){ top.x, top.y + 3.6f * k }, (Vector2){ top.x + 6.0f * k, top.y + 1.8f * k },
+                             (Color){ realm.r, realm.g, realm.b, a });
+            }
         }
 
         if (!g->opts.showLabels) continue;

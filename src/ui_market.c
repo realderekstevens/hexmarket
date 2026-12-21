@@ -830,6 +830,42 @@ static void portrait(App *app, Npc *n)
     /* The picture keeps its shape and fills the slot (last frame's size). */
     Clay_ElementData slot = Clay_GetElementData(CLAY_ID("Portrait"));
     float h = slot.found ? slot.boundingBox.height : 300, w = slot.found ? slot.boundingBox.width : 280;
+    /* Your own art first: assets/portraits/<name>.png for one trader, else
+     * <profession>.png (lowercase, spaces as _), drawn whole, standing on the bottom. */
+    {
+        static UiImage art[1024];
+        static signed char tried[1024];   /* 0 not yet, 1 found, -1 none */
+        int slotI = npcIndex % 1024;
+        if (!tried[slotI]) {
+            char file[128], base[64];
+            snprintf(base, sizeof base, "%s", n->name);
+            for (char *c = base; *c; c++) *c = (*c >= 'A' && *c <= 'Z') ? (char)(*c + 32) : (*c == ' ' ? '_' : *c);
+            snprintf(file, sizeof file, "portraits/%s.png", base);
+            Texture2D t = ui_load_texture(file);
+            if (!t.id) {
+                snprintf(base, sizeof base, "%s", profession_name(n->profession));
+                for (char *c = base; *c; c++) *c = (*c >= 'A' && *c <= 'Z') ? (char)(*c + 32) : (*c == ' ' ? '_' : *c);
+                snprintf(file, sizeof file, "portraits/%s.png", base);
+                t = ui_load_texture(file);
+            }
+            tried[slotI] = t.id ? 1 : -1;
+            if (t.id) art[slotI] = ui_image(t);
+        }
+        if (tried[slotI] > 0) {
+            const UiImage *img = &art[slotI];
+            float k = fminf(w / img->src.width, h / img->src.height);
+            CLAY({ .id = CLAY_ID("Portrait"),
+                   .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(240) },
+                               .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_BOTTOM } },
+                   .backgroundColor = cca(realm->color, 45), .cornerRadius = CLAY_CORNER_RADIUS(12),
+                   .border = { .color = cca(realm->color, 120), .width = CLAY_BORDER_OUTSIDE(1) },
+                   .clip = { .horizontal = true, .vertical = true } }) {
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(img->src.width * k), CLAY_SIZING_FIXED(img->src.height * k) } },
+                       .image = { .imageData = (void *)img } }) {}
+            }
+            return;
+        }
+    }
     if (app->settings.traders3d) {   /* the 3D trader, rendered to fit the slot exactly */
         static UiImage img3d;
         int pw = (int)(w * app->uiScale), ph = (int)(h * app->uiScale);

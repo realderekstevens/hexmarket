@@ -99,3 +99,7 @@ HEXMARKET_FIGURE=0 ./build/hexmarket
 ```
 
 `build/` is not in git, so the test model never reaches the repository.
+
+## 2D portraits
+
+Drop your own art into `assets/portraits/` and the market shows it instead of the 3D or pixel trader: `<name>.png` for one trader (lowercase, spaces as `_`, e.g. `wobbeke.png`), or `<profession>.png` for everyone in a trade (`merchant.png`, `horse_trader.png`). The picture is drawn whole, scaled to fit, standing on the bottom of the portrait panel, so a tall transparent PNG of the figure works best.
