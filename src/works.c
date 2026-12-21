@@ -94,8 +94,8 @@ void works_year_news(const World *w, int i, char *out, int len)
     char good[40];
     snprintf(good, sizeof good, "%s", GOODS[wk->good].name);
     if (wk->good != GOOD_WOOL_CLOTH) good[0] = (char)tolower((unsigned char)good[0]);
-    if (y >= 1.1f) snprintf(out, len, "News from %s: a fine year for the %s; %s will be cheap there.", wk->town, wk->name, good);
-    else if (y <= 0.9f) snprintf(out, len, "News from %s: a poor year for the %s, and less %s about.", wk->town, wk->name, good);
+    if (y >= 1.1f) snprintf(out, len, "News from %s: a fine year for the %s; expect a surplus of %s there.", wk->town, wk->name, good);
+    else if (y <= 0.9f) snprintf(out, len, "News from %s: a poor year for the %s; %s will be in demand.", wk->town, wk->name, good);
 }
 
 void works_day(World *w, int day)

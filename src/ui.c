@@ -653,8 +653,8 @@ static void town_rows(App *app, int ci)
     if (w->cities[ci].population > 0) {   /* what the town wants, and what it has to spare */
         int dear[2], cheap[2], nc;
         int nd = town_extremes(w, ci, dear, cheap, 2, &nc);
-        if (nd) info_row("Short of", nd > 1 ? ui_fmt("%s, %s", GOODS[dear[0]].name, GOODS[dear[1]].name) : ui_str(GOODS[dear[0]].name), NORD12, true);
-        if (nc) info_row("Plenty of", nc > 1 ? ui_fmt("%s, %s", GOODS[cheap[0]].name, GOODS[cheap[1]].name) : ui_str(GOODS[cheap[0]].name), NORD14, true);
+        if (nd) info_row("In demand", nd > 1 ? ui_fmt("%s, %s", GOODS[dear[0]].name, GOODS[dear[1]].name) : ui_str(GOODS[dear[0]].name), NORD12, true);
+        if (nc) info_row("Surplus", nc > 1 ? ui_fmt("%s, %s", GOODS[cheap[0]].name, GOODS[cheap[1]].name) : ui_str(GOODS[cheap[0]].name), NORD14, true);
     }
     for (int ei = 0; w->def && ei < w->def->exportCount; ei++) {   /* what may leave the realm */
         const ExportDef *ed = &w->def->exports[ei];
@@ -1284,8 +1284,8 @@ static void town_goods(App *app, int ci, bool wanted)
         while (k > 0 && (wanted ? lv[k - 1] < l : lv[k - 1] > l)) { if (k < 8) { list[k] = list[k - 1]; lv[k] = lv[k - 1]; } k--; }
         if (k < 8) { list[k] = g; lv[k] = l; }
     }
-    ui_section_title(wanted ? "DEAR HERE: BRING THESE" : "CHEAP HERE: BUY THESE");
-    if (!n) CLAY_TEXT(wanted ? CLAY_STRING("Nothing is dear just now.") : CLAY_STRING("Nothing is going cheap just now."),
+    ui_section_title(wanted ? "HIGH DEMAND · SELL HERE" : "SURPLUS · BUY HERE");
+    if (!n) CLAY_TEXT(wanted ? CLAY_STRING("No goods in high demand right now.") : CLAY_STRING("No surplus right now."),
                       ui_text(FONT_REGULAR, 15, dim(NORD4, 150)));
     for (int i = 0; i < n; i++) {
         float d = wanted ? lv[i] - 1.0f : 1.0f - lv[i];   /* how far off the usual */
@@ -1294,7 +1294,7 @@ static void town_goods(App *app, int ci, bool wanted)
             CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(32), CLAY_SIZING_FIXED(32) } }, .image = { .imageData = (void *)icon_image(list[i]) } }) {}
             CLAY_TEXT(ui_str(GOODS[list[i]].name), ui_text(FONT_MEDIUM, 16, NORD6));
             ui_spacer();
-            CLAY_TEXT(ui_fmt("%s%d%%", wanted ? "+" : "-", (int)roundf(d * 100)), ui_text(FONT_MEDIUM, 14, c));
+            CLAY_TEXT(ui_fmt("%s%d%% vs avg", wanted ? "+" : "-", (int)roundf(d * 100)), ui_text(FONT_MEDIUM, 14, c));
             CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(70), CLAY_SIZING_FIXED(6) } }, .backgroundColor = cca(NORD4, 30),
                    .cornerRadius = CLAY_CORNER_RADIUS(3) }) {
                 CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(70 * fminf(1.0f, d / 0.6f)), CLAY_SIZING_GROW(0) } },

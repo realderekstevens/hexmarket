@@ -1733,7 +1733,7 @@ int main(int argc, char **argv)
                 for (int i = 0; i < hw.def->workCount; i++) if (!strcmp(hw.def->works[i].name, "Novgorod trappers")) trap = i;
                 hw.workYear[trap] = 1.15f;
                 works_year_news(&hw, trap, news, sizeof news);
-                CHECK(strstr(news, "the Novgorod trappers") && strstr(news, "sable furs will be cheap"), "news: %s", news);
+                CHECK(strstr(news, "the Novgorod trappers") && strstr(news, "a surplus of sable furs"), "news: %s", news);
                 hw.workYearOf = 0;
                 supply_reset(&hw, 1);
             }

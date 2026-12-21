@@ -390,6 +390,7 @@ static void update_journey(App *app, float dt)
                 app_log(app, "The %s made port in %s on day %d after %.0f days: wages %d d, provisions %d d.", ship_name(ship),
                         w->cities[city].name, app->player.day, ceilf(j->daysSpent), j->wagesPaid, j->paid);
             else if (city >= 0) app_log(app, "Arrived in %s on day %d after %.0f days; provisions cost %d d.", w->cities[city].name, app->player.day, j->daysSpent, j->paid);
+            if (city >= 0) app->townOpen = true;   /* arriving, you see the town first */
             else app_log(app, "The caravan halts in the %s on day %d.", TextToLower(terrain_name(w->terrain[app->player.tile])), app->player.day);
             route_free(&j->trip);
             globe_select_tile(&app->globe, &app->world, app->player.tile);
@@ -780,7 +781,7 @@ static void begin_play(App *app)
     for (int r = 0; r < 16; r++) app->roadNews[r] = r < w->realmCount ? realm_road_state(w, r) : -1;
     app->realmsOpen = false;
     app->collectionOpen = false;
-    app->townOpen = false;
+    app->townOpen = app_player_city(app) >= 0 && !getenv("HEXMARKET_SCREENSHOT");   /* start in town, on its screen */
     app->queueCity = 0;   /* a fresh day's queue at the next market */
     /* What you set out with is in the book from the start, without news. */
     collection_note(w, &app->player, app->player.day, app_player_city(app), NULL);
