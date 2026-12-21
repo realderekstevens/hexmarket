@@ -167,6 +167,18 @@ void ui_market_offer(App *app)
     OfferResult r = trade_offer(&app->world, n, app_market_inventory(app), &m->basket, &m->haggle, app->player.day, &q);
     int offer = q.hasCoins ? q.coinsIn - q.coinsOut : q.net;
     int price = m->haggle.active ? m->haggle.counter : q.net;
+    /* The back-and-forth so far: your offer, then their answer. */
+    if (!wasHaggling) { m->haggleLogN = 0; m->patienceMax = m->haggle.patience + 1; }
+    if (m->haggleLogN > 6) { memmove(m->haggleLog, m->haggleLog + 2, sizeof(int) * 6); m->haggleLogN = 6; }
+    m->haggleLog[m->haggleLogN++] = offer;
+    if (r == OFFER_COUNTER || r == OFFER_INSULTED) m->haggleLog[m->haggleLogN++] = price;
+    m->npcLineAt = GetTime();
+    switch (r) {
+    case OFFER_ACCEPTED: sfx_play(SFX_CHIME, 0.45f, 1.0f); sfx_play(SFX_COIN, 0.8f, 1.0f); break;
+    case OFFER_COUNTER: sfx_play(SFX_COIN, 0.35f, 0.85f); break;
+    case OFFER_INSULTED: case OFFER_WALK_AWAY: case OFFER_FIXED: case OFFER_TIRED: sfx_play(SFX_REFUSE, 0.6f, 0.9f); break;
+    default: break;
+    }
     char coins[96];
     fmt_coins(price - offer > 0 ? price - offer : 0, coins, sizeof coins);
     bool buying = q.net >= 0;
@@ -818,7 +830,7 @@ static void middle_column(App *app, Npc *n, Deal *d)
 {
     World *w = &app->world;
     Market *m = &app->market;
-    static bool doDeal, doClear, doBalance, talk[TALK_COUNT];
+    static bool doDeal, doClear, doBalance, talk[TALK_COUNT], quick[5];
     for (int t = 0; t < TALK_COUNT; t++) {
         if (!talk[t]) continue;
         talk[t] = false;
@@ -845,6 +857,28 @@ static void middle_column(App *app, Npc *n, Deal *d)
         if (d->ok) ui_market_offer(app);
         *d = deal_state(app, n);
     }
+    /* Quick offers: one click puts the coins down and makes the offer.
+     * 0-2: 90/80/70% of their price (asking 10/20/30% more when selling);
+     * 3: halfway between your last offer and their counter; 4: their price. */
+    for (int k = 0; k < 5; k++) {
+        if (!quick[k]) continue;
+        quick[k] = false;
+        int price = d->price, target = price;
+        if (k < 3) {
+            float pct = 0.1f * (k + 1);
+            target = price >= 0 ? (int)lroundf(price * (1 - pct)) : (int)lroundf(price * (1 + pct));
+        } else if (k == 3 && m->haggleLogN >= 2) {
+            target = (m->haggleLog[m->haggleLogN - 2] + price) / 2;
+            if (target == m->haggleLog[m->haggleLogN - 2]) target += price > target ? 1 : -1;
+        }
+        if (!trade_balance_to(w, n, app_market_inventory(app), &m->basket, target)) {
+            snprintf(m->status, sizeof m->status, "The coins on hand can't make that offer (yours for paying, theirs for change).");
+            break;
+        }
+        *d = deal_state(app, n);
+        if (d->ok) ui_market_offer(app);
+        *d = deal_state(app, n);
+    }
 
     CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .childGap = 12, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
         /* Name banner */
@@ -862,11 +896,12 @@ static void middle_column(App *app, Npc *n, Deal *d)
         portrait(app, n);
 
         /* Speech box: their last words, or a greeting that says what they like. */
+        float said = (float)(GetTime() - m->npcLineAt), flash = m->npcLine[0] && said < 0.6f ? 1.0f - said / 0.6f : 0.0f;
         CLAY({ .id = CLAY_ID("Speech"),
                .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(64) }, .padding = { 18, 18, 12, 12 }, .childGap = 4,
                            .layoutDirection = CLAY_TOP_TO_BOTTOM },
-               .backgroundColor = cc(NORD1), .cornerRadius = CLAY_CORNER_RADIUS(10),
-               .border = { .color = cc(NORD3), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+               .backgroundColor = cc(ColorLerp(NORD1, NORD13, 0.12f * flash)), .cornerRadius = CLAY_CORNER_RADIUS(10),
+               .border = { .color = cc(ColorLerp(NORD3, NORD13, flash)), .width = CLAY_BORDER_OUTSIDE(flash > 0 ? 2 : 1) } }) {
             if (m->npcLine[0]) {
                 CLAY_TEXT(ui_str(m->npcLine), ui_text_wrap(FONT_MEDIUM, 17, NORD13));
             } else {
@@ -887,16 +922,11 @@ static void middle_column(App *app, Npc *n, Deal *d)
 
         /* Things to say. */
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 8, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-            static const char *TALK[TALK_COUNT] = { [TALK_WHO] = "Who are you?", [TALK_NEEDS] = "What do you need?", [TALK_ADVICE] = "Any advice?",
-                                                    [TALK_GOODBYE] = "Goodbye", [TALK_TRADE] = "How's trade?" };
-            static const int ROWS[2][3] = { { TALK_WHO, TALK_NEEDS, TALK_TRADE }, { TALK_ADVICE, TALK_GOODBYE, -1 } };
-            for (int row = 0; row < 2; row++) {
-                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 8 } }) {
-                    for (int k = 0; k < 3 && ROWS[row][k] >= 0; k++) {
-                        int t = ROWS[row][k];
-                        ui_control("Talk", t, CTRL_BUTTON, TALK[t], &talk[t], 0, 38, false);
-                    }
-                }
+            static const char *TALK[TALK_COUNT] = { [TALK_WHO] = "Who?", [TALK_NEEDS] = "Needs?", [TALK_ADVICE] = "Advice?",
+                                                    [TALK_GOODBYE] = "Bye", [TALK_TRADE] = "Trade?" };
+            static const int ORDER[5] = { TALK_WHO, TALK_NEEDS, TALK_TRADE, TALK_ADVICE, TALK_GOODBYE };
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 6 } }) {
+                for (int k = 0; k < 5; k++) ui_control("Talk", ORDER[k], CTRL_BUTTON, TALK[ORDER[k]], &talk[ORDER[k]], 0, 36, false);
             }
         }
 
@@ -932,14 +962,45 @@ static void middle_column(App *app, Npc *n, Deal *d)
                 ui_control("DealBalance", 0, CTRL_BUTTON, "Balance", &doBalance, 120, 48, d->q.empty);
                 ui_control("DealGo", 0, CTRL_BUTTON, "Offer", &doDeal, 0, 48, !d->ok);
             }
-            if (!d->q.empty) {
-                if (d->haggling)
-                    CLAY_TEXT(ui_fmt("Patience: %d more offer%s. Balance meets their price.", m->haggle.patience,
-                                     m->haggle.patience == 1 ? "" : "s"), ui_text_wrap(FONT_REGULAR, 14, m->haggle.patience <= 1 ? BAD_BADGE : dim(NORD4, 150)));
-                else if (!d->q.hasCoins)
-                    hint(haggle_willing(n) ? "Offer pays their price. To haggle, press Balance, take some coins out, then Offer."
-                                           : "Offer pays their price. This trader keeps fixed prices.");
+            bool canHaggle = haggle_willing(n) && n->haggleLockDay != app->player.day;
+            if (!d->q.empty && canHaggle) {
+                /* One-click haggling. */
+                bool selling = d->price < 0;
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 8 } }) {
+                    if (!d->haggling) {
+                        static const char *BUY[3] = { "Try 90%", "Try 80%", "Try 70%" }, *SELL[3] = { "Ask +10%", "Ask +20%", "Ask +30%" };
+                        for (int k = 0; k < 3; k++) ui_control("Quick", k, CTRL_BUTTON, selling ? SELL[k] : BUY[k], &quick[k], 0, 40, false);
+                    } else {
+                        ui_control("Quick", 3, CTRL_BUTTON, "Meet halfway", &quick[3], 0, 40, m->haggleLogN < 2);
+                        ui_control("Quick", 4, CTRL_BUTTON, "Take their price", &quick[4], 0, 40, false);
+                    }
+                }
             }
+            if (!d->q.empty && d->haggling) {
+                /* Patience as pips, and the offers so far. */
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 5, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                    CLAY_TEXT(CLAY_STRING("Patience"), ui_text(FONT_MEDIUM, 14, dim(NORD4, 170)));
+                    int maxP = m->patienceMax > m->haggle.patience ? m->patienceMax : m->haggle.patience;
+                    for (int i = 0; i < maxP && i < 12; i++) {
+                        bool left = i < m->haggle.patience;
+                        Color c = m->haggle.patience <= 1 ? BAD_BADGE : NORD13;
+                        CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(12), CLAY_SIZING_FIXED(12) } },
+                               .backgroundColor = left ? cc(c) : cca(c, 25), .cornerRadius = CLAY_CORNER_RADIUS(6),
+                               .border = { .color = cca(c, 160), .width = CLAY_BORDER_OUTSIDE(1) } }) {}
+                    }
+                    ui_spacer();
+                    for (int i = 0; i < m->haggleLogN; i++) {
+                        bool mine = i % 2 == 0;
+                        int v = m->haggleLog[i];
+                        CLAY({ .layout = { .padding = { 6, 6, 2, 2 } }, .backgroundColor = cca(mine ? NORD8 : NORD13, 40), .cornerRadius = CLAY_CORNER_RADIUS(5) }) {
+                            CLAY_TEXT(ui_fmt("%s%d", mine ? "" : "› ", v < 0 ? -v : v), ui_text(FONT_BOLD, 13, mine ? NORD8 : NORD13));
+                        }
+                    }
+                }
+            } else if (!d->q.empty && !d->q.hasCoins)
+                hint(canHaggle ? (d->price < 0 ? "Offer takes their price, or ask more above. Each try costs a little patience."
+                                               : "Offer pays their price, or try a lower one above. Each try costs a little patience.")
+                               : "Offer pays their price. This trader keeps fixed prices today.");
         }
     }
 }
