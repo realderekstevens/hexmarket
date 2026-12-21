@@ -1067,7 +1067,19 @@ int main(void)
      * radii) to HEXMARKET_LOOK's over the recording. */
     float zoomFrom = getenv("HEXMARKET_ZOOM_FROM") ? (float)atof(getenv("HEXMARKET_ZOOM_FROM")) * app.world.radius : 0.0f;
     float zoomTo = app.globe.targetDistance;
+    int loopFrame = 0;
     while (!WindowShouldClose() && !app.quit) {
+        /* testing: HEXMARKET_CLICKS=x,y,frame;... presses at frame, releases the next (screen px, raygui only) */
+        if (getenv("HEXMARKET_CLICKS")) {
+            extern bool test_click_mode; extern Vector2 test_click_pos; extern int test_click_state;
+            test_click_mode = true; test_click_state = 0;
+            for (const char *c = getenv("HEXMARKET_CLICKS"); c && *c; c = strchr(c, ';') ? strchr(c, ';') + 1 : NULL) {
+                float x, y; int f;
+                if (sscanf(c, "%f,%f,%d", &x, &y, &f) != 3) break;
+                if (loopFrame == f || loopFrame == f + 1) { test_click_pos = (Vector2){ x, y }; test_click_state = loopFrame == f ? 1 : 2; }
+            }
+            loopFrame++;
+        }
         if (recordDir && frame >= 20) {
             Image img = LoadImageFromScreen();
             ExportImage(img, TextFormat("%s/f%04d.png", recordDir, frame - 20));

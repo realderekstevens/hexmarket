@@ -1426,9 +1426,10 @@ static void options_layout(App *app)
     if (!synced) { showFps = st->showFps; fullscreen = st->fullscreen; intro = st->intro; traders3d = st->traders3d; synced = true; }
     if (doBack) { doBack = false; synced = false; app_close_options(app); return; }
     /* Radio behaviour for the text size toggles. */
-    for (int i = 0; i < 3; i++) if (textSel[i] && i != st->textSize) { st->textSize = i; ui_textScale = (float[]){ 1.0f, 1.18f, 1.3f }[i]; }
+    /* Take the newly clicked toggle; the old one is still set this frame, so stop at the first. */
+    for (int i = 0; i < 3; i++) if (textSel[i] && i != st->textSize) { st->textSize = i; ui_textScale = (float[]){ 1.0f, 1.18f, 1.3f }[i]; break; }
     for (int i = 0; i < 3; i++) textSel[i] = i == st->textSize;
-    for (int i = 0; i < PALETTE_COUNT; i++) if (palSel[i] && i != st->palette) { st->palette = i; theme_set(i); }
+    for (int i = 0; i < PALETTE_COUNT; i++) if (palSel[i] && i != st->palette) { st->palette = i; theme_set(i); break; }
     for (int i = 0; i < PALETTE_COUNT; i++) palSel[i] = i == st->palette;
     st->showFps = showFps;
     st->fullscreen = fullscreen;
