@@ -12,6 +12,7 @@
 #include "looks.h"
 #include "ui.h"
 #include "theme.h"
+#include "sfx.h"
 #include "earth.h"
 #include "hydro.h"
 #include "raymath.h"
@@ -461,7 +462,7 @@ static int default_world_map(void)
 
 static void settings_load(Settings *s)
 {
-    *s = (Settings){ .earthLevel = 5, .textSize = 1, .showFps = false, .fullscreen = false, .intro = true, .traders3d = true,
+    *s = (Settings){ .earthLevel = 5, .textSize = 1, .showFps = false, .fullscreen = false, .intro = true, .traders3d = true, .sound = true,
                      .world = default_world_map() };
     FILE *f = fopen(settings_path(), "r");
     if (!f) return;
@@ -475,6 +476,7 @@ static void settings_load(Settings *s)
         else if (sscanf(line, "intro=%d", &v) == 1) s->intro = v != 0;
         else if (sscanf(line, "traders_3d=%d", &v) == 1) s->traders3d = v != 0;
         else if (sscanf(line, "world=%d", &v) == 1 && app_map_playable(v)) s->world = v;
+        else if (sscanf(line, "sound=%d", &v) == 1) s->sound = v != 0;
         else if (sscanf(line, "palette=%d", &v) == 1 && v >= 0 && v < PALETTE_COUNT) s->palette = v;
     }
     fclose(f);
@@ -485,8 +487,8 @@ static void settings_save(const Settings *s)
     save_make_dirs(settings_path());
     FILE *f = fopen(settings_path(), "w");
     if (!f) return;
-    fprintf(f, "earth_level=%d\ntext_size=%d\nshow_fps=%d\nfullscreen=%d\nintro=%d\ntraders_3d=%d\nworld=%d\npalette=%d\n", s->earthLevel, s->textSize, s->showFps,
-            s->fullscreen, s->intro, s->traders3d, s->world, s->palette);
+    fprintf(f, "earth_level=%d\ntext_size=%d\nshow_fps=%d\nfullscreen=%d\nintro=%d\ntraders_3d=%d\nworld=%d\npalette=%d\nsound=%d\n", s->earthLevel, s->textSize, s->showFps,
+            s->fullscreen, s->intro, s->traders3d, s->world, s->palette, s->sound);
     fclose(f);
 }
 
@@ -869,6 +871,8 @@ int main(void)
              earth_has_hd() ? "found" : "not installed", earth_hd_dir());
     settings_load(&app.settings);
     theme_set(app.settings.palette);
+    sfx_init();
+    sfx_set_enabled(app.settings.sound && !getenv("HEXMARKET_SCREENSHOT"));
     if (getenv("HEXMARKET_PALETTE")) theme_set(app.settings.palette = atoi(getenv("HEXMARKET_PALETTE")) % PALETTE_COUNT);   /* testing */
     if (getenv("HEXMARKET_PIXEL")) app.settings.traders3d = false;   /* testing: the pixel portraits */
     if (getenv("HEXMARKET_LEVEL")) app.settings.earthLevel = atoi(getenv("HEXMARKET_LEVEL"));   /* testing */
@@ -1203,6 +1207,7 @@ int main(void)
     ui_shutdown();
     globe_unload(&app.globe);
     world_free(&app.world);
+    sfx_close();
     CloseWindow();
     return 0;
 }

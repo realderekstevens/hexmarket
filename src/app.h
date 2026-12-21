@@ -70,6 +70,7 @@ typedef struct Settings {
     bool traders3d;         /* 3D traders in the market, else the pixel portraits */
     int world;              /* map index of the last world played (default: the Hanse) */
     int palette;            /* PaletteId: Nord (default), Blue, Green, Black */
+    bool sound;             /* sound effects */
 } Settings;
 
 /* Maps on the title screen. The first is the trading game; the others are

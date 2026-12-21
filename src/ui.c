@@ -7,6 +7,7 @@
 #include "vessel.h"
 #include "ui.h"
 #include "ui_internal.h"
+#include "sfx.h"
 #include "icons.h"
 #include "portrait.h"
 
@@ -1421,9 +1422,9 @@ static void maps_layout(App *app)
 static void options_layout(App *app)
 {
     Settings *st = &app->settings;
-    static bool doBack, textSel[3], palSel[PALETTE_COUNT], showFps, fullscreen, intro, traders3d;
+    static bool doBack, textSel[3], palSel[PALETTE_COUNT], sound, showFps, fullscreen, intro, traders3d;
     static bool synced;
-    if (!synced) { showFps = st->showFps; fullscreen = st->fullscreen; intro = st->intro; traders3d = st->traders3d; synced = true; }
+    if (!synced) { sound = st->sound; showFps = st->showFps; fullscreen = st->fullscreen; intro = st->intro; traders3d = st->traders3d; synced = true; }
     if (doBack) { doBack = false; synced = false; app_close_options(app); return; }
     /* Radio behaviour for the text size toggles. */
     /* Take the newly clicked toggle; the old one is still set this frame, so stop at the first. */
@@ -1432,6 +1433,7 @@ static void options_layout(App *app)
     for (int i = 0; i < PALETTE_COUNT; i++) if (palSel[i] && i != st->palette) { st->palette = i; theme_set(i); break; }
     for (int i = 0; i < PALETTE_COUNT; i++) palSel[i] = i == st->palette;
     st->showFps = showFps;
+    if (st->sound != sound) { st->sound = sound; sfx_set_enabled(sound); }
     st->fullscreen = fullscreen;
     st->intro = intro;
     st->traders3d = traders3d;
@@ -1488,6 +1490,7 @@ static void options_layout(App *app)
                 for (int i = 0; i < PALETTE_COUNT; i++)
                     ui_control("Palette", i, CTRL_TOGGLE, theme_name(i), &palSel[i], 100, 40, false);
             }
+            ui_control("OptSound", 0, CTRL_CHECKBOX, "Sound effects", &sound, 0, 34, false);
             ui_control("OptFps", 0, CTRL_CHECKBOX, "Show frames per second in the top bar", &showFps, 0, 34, false);
             ui_control("OptFull", 0, CTRL_CHECKBOX, "Borderless fullscreen (F11)", &fullscreen, 0, 34, false);
             ui_control("OptIntro", 0, CTRL_CHECKBOX, "Play the raylib / Clay / raygui intro at startup", &intro, 0, 34, false);

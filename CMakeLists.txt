@@ -74,6 +74,7 @@ add_executable(hexmarket
   src/figure3d.c
   src/ui_splash.c
   src/theme.c
+  src/sfx.c
   src/regions.c
   src/vendor_impl.c)
 

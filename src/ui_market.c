@@ -4,6 +4,9 @@
 #include "supply.h"
 #include "works.h"
 #include "ui_internal.h"
+#include "sfx.h"
+#include "rlgl.h"
+#include <math.h>
 #include "icons.h"
 #include "npc.h"
 #include "trade.h"
@@ -230,7 +233,25 @@ static struct {
     Vector2 grab;           /* mouse offset inside the tile, screen px (-1: centre) */
     int target;             /* drop spot under the mouse, -1 none */
     const char *refusal;    /* why the target won't take it, NULL if it will */
+    Vector2 pos;            /* drawn top-left, screen px: trails the mouse a little */
+    float tilt, lift;       /* degrees; 0..1 picked-up scale and shadow */
+    Rectangle origin;       /* the tile it came from, screen px */
 } g_drag;
+
+/* Feel: what plays after a drop. A tile that lands flies to its new slot and
+ * settles with a bounce, the zone flashes and a few motes puff out; a refused
+ * tile glides back to where it came from. */
+typedef struct {
+    bool active, refused;
+    int good;
+    TradeSpot to;
+    Vector2 from;           /* release point (tile top-left), screen px */
+    float size;
+    Rectangle back;         /* refused: where it glides home to */
+    double t0;
+} LandFx;
+static LandFx g_land;
+static struct { int spot; double t0; bool bad; } g_flash = { -1, 0, false };
 
 static bool g_escUsed;      /* Esc cancelled a drag this frame, so don't leave */
 
@@ -277,9 +298,22 @@ static void do_move(App *app, Npc *n, int g, TradeSpot from, TradeSpot to, int c
     if (no) {
         snprintf(m->npcLine, sizeof m->npcLine, "%s", no);
         react(n, m->npc, EXPR_STERN, MOOD_REFUSED);
+        sfx_play(SFX_REFUSE, 0.7f, 1.0f);
+        g_flash.spot = to; g_flash.t0 = GetTime(); g_flash.bad = true;
         return;
     }
     if (!trade_move(&m->basket, m->concealed, &n->stock, app_market_inventory(app), g, from, to, count)) return;
+    /* Bigger moves land heavier: louder and a touch lower. */
+    float heft = fminf(1.0f, 0.55f + 0.12f * log2f((float)count + 1));
+    sfx_play_good(g, heft, 1.05f - 0.08f * heft);
+    g_flash.spot = to; g_flash.t0 = GetTime(); g_flash.bad = false;
+    if (g_land.t0 != GetTime()) {   /* not set by a drop this frame */
+        /* A click (no drag): fly from the tile it left. */
+        Clay_ElementData d = Clay_GetElementData(tile_id(from, g));
+        float sc = app->uiScale;
+        g_land = (LandFx){ .active = true, .good = g, .to = to, .t0 = GetTime(),
+                                   .from = { d.boundingBox.x * sc, d.boundingBox.y * sc }, .size = d.boundingBox.width * sc };
+    }
     /* Offering something they like or dislike shows on their face. */
     if (to == SPOT_YOUR_OFFER && !good_is_coin(g)) {
         int bias = npc_bias(&app->world, n, g);
@@ -307,7 +341,11 @@ static void drag_update(App *app, Npc *n)
     g_escUsed = false;
     if (!g_drag.pressed) return;
     if (IsKeyPressed(KEY_ESCAPE)) { drag_reset(); g_escUsed = true; return; }
-    if (!g_drag.active && Vector2Distance(mp, g_drag.pressPos) > 6 * s) g_drag.active = true;
+    if (!g_drag.active && Vector2Distance(mp, g_drag.pressPos) > 6 * s) {
+        g_drag.active = true;
+        g_drag.pos = (Vector2){ g_drag.origin.x, g_drag.origin.y };
+        sfx_play_good(g_drag.good, 0.3f, 1.3f);   /* a light lift */
+    }
 
     int amount = g_drag.active ? move_amount(app, n, g_drag.good, g_drag.from) : 0;
     g_drag.target = -1;
@@ -319,7 +357,17 @@ static void drag_update(App *app, Npc *n)
     }
     if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
         if (!g_drag.active) do_move(app, n, g_drag.good, g_drag.from, CLICK_TO[g_drag.from], move_amount(app, n, g_drag.good, g_drag.from));
-        else if (g_drag.target >= 0) do_move(app, n, g_drag.good, g_drag.from, (TradeSpot)g_drag.target, amount);
+        else if (g_drag.target >= 0 && !g_drag.refusal) {
+            g_land = (LandFx){ .active = true, .good = g_drag.good, .to = (TradeSpot)g_drag.target, .t0 = GetTime(),
+                                       .from = g_drag.pos, .size = g_drag.origin.width };
+            do_move(app, n, g_drag.good, g_drag.from, (TradeSpot)g_drag.target, amount);
+        } else {
+            /* Refused, or dropped on nothing: it glides home. */
+            if (g_drag.target >= 0) do_move(app, n, g_drag.good, g_drag.from, (TradeSpot)g_drag.target, amount);
+            else sfx_play_good(g_drag.good, 0.25f, 0.9f);
+            g_land = (LandFx){ .active = true, .refused = true, .good = g_drag.good, .to = g_drag.from, .t0 = GetTime(),
+                                       .from = g_drag.pos, .size = g_drag.origin.width, .back = g_drag.origin };
+        }
         drag_reset();
     }
 }
@@ -341,6 +389,7 @@ static void tile(App *app, Npc *n, TradeSpot spot, int g, int count, bool refuse
         g_drag.good = g;
         g_drag.pressPos = mp;
         g_drag.grab = (Vector2){ mp.x - d.boundingBox.x * s, mp.y - d.boundingBox.y * s };
+        g_drag.origin = (Rectangle){ d.boundingBox.x * s, d.boundingBox.y * s, d.boundingBox.width * s, d.boundingBox.height * s };
     }
     /* Right-click takes one (Shift: five) back out of an offer or Concealed. */
     if (ui_right_clicked(id)) {
@@ -400,7 +449,17 @@ typedef struct { Clay_Color bg, edge; uint16_t width; } ZoneLook;
 static ZoneLook zone_look(TradeSpot spot, Color bg, Color edge, unsigned char bgAlpha)
 {
     ZoneLook z = { cca(bg, bgAlpha), cc(edge), 1 };
+    float since = (float)(GetTime() - g_flash.t0);
+    if (g_flash.spot == (int)spot && since < 0.4f && !g_drag.active) {
+        float k = 1.0f - since / 0.4f;
+        Color c = g_flash.bad ? BAD_BADGE : NORD8;
+        return (ZoneLook){ cca(c, (unsigned char)(70 * k)), cca(c, (unsigned char)(255 * k)), 2 };
+    }
     if (!g_drag.active || !trade_move_allowed(g_drag.good, g_drag.from, spot)) return z;
+    if (g_drag.target != (int)spot) {   /* a gentle pulse on every zone that would take it */
+        float p = 0.5f + 0.5f * sinf((float)GetTime() * 6.0f);
+        return (ZoneLook){ cca(bg, bgAlpha), cca(NORD8, (unsigned char)(90 + 90 * p)), 2 };
+    }
     if (g_drag.target == (int)spot) {
         Color c = g_drag.refusal ? BAD_BADGE : NORD8;
         return (ZoneLook){ cca(c, 45), cc(c), 2 };
@@ -452,6 +511,92 @@ void ui_market_fake_react(App *app, int expression)
     g_react.at = 1e9;   /* far in the future: holds, without the bounce */
 }
 
+/* A tile drawn by hand over everything: the icon on its plate, scaled about
+ * its centre, turned, with an optional count badge. */
+static void draw_float_tile(int good, Rectangle r, float scale, float rot, Color edge, float shadow, int count, float s)
+{
+    Vector2 c = { r.x + r.width / 2, r.y + r.height / 2 };
+    float w = r.width * scale, h = r.height * scale;
+    if (shadow > 0) {   /* falls further away the higher it's held */
+        Rectangle sh = { c.x - w / 2 + 7 * s * shadow, c.y - h / 2 + 12 * s * shadow, w, h };
+        DrawRectangleRounded(sh, 0.18f, 8, Fade(BLACK, 0.35f * shadow));
+        DrawRectangleRounded((Rectangle){ sh.x - 3 * s, sh.y - 3 * s, sh.width + 6 * s, sh.height + 6 * s }, 0.2f, 8, Fade(BLACK, 0.12f * shadow));
+        /* On dark panels a shadow hardly shows, so it glows a little too. */
+        for (int i = 1; i <= 3; i++) {
+            float g = 4.0f * i * s * shadow;
+            DrawRectangleRounded((Rectangle){ c.x - w / 2 - g, c.y - h / 2 - g, w + 2 * g, h + 2 * g }, 0.25f, 8, Fade(edge, 0.10f * shadow));
+        }
+    }
+    rlPushMatrix();
+    rlTranslatef(c.x, c.y, 0);
+    rlRotatef(rot, 0, 0, 1);
+    Rectangle q = { -w / 2, -h / 2, w, h };
+    DrawRectangleRounded(q, 0.18f, 8, dim(NORD1, 240));
+    DrawRectangleRoundedLinesEx(q, 0.18f, 8, 2 * s, edge);
+    const UiImage *img = icon_image(good);
+    float pad = 3 * s * scale;
+    DrawTexturePro(img->tex, img->src, (Rectangle){ q.x + pad, q.y + pad, q.width - 2 * pad, q.height - 2 * pad }, (Vector2){ 0, 0 }, 0, WHITE);
+    if (count > 0) {
+        const char *txt = TextFormat("%d", count);
+        float fs = 15 * UI_TEXT_SCALE * s;
+        Vector2 m = MeasureTextEx(ui_fonts[FONT_BOLD], txt, fs, 0);
+        Rectangle badge = { q.x + q.width - m.x - 12 * s, q.y + q.height - m.y - 6 * s, m.x + 10 * s, m.y + 2 * s };
+        DrawRectangleRounded(badge, 0.4f, 6, dim(NORD0, 230));
+        DrawTextEx(ui_fonts[FONT_BOLD], txt, (Vector2){ badge.x + 5 * s, badge.y + 1 * s }, fs, 0, NORD6);
+    }
+    rlPopMatrix();
+}
+
+static float ease_out(float t) { t = 1 - t; return 1 - t * t * t; }
+
+/* The landing after a drop: fly to the slot, squash, settle; motes and a ring. */
+static void draw_landing(App *app)
+{
+    if (!g_land.active) return;
+    float s = app->uiScale, t = (float)(GetTime() - g_land.t0);
+    const float FLY = 0.13f, SETTLE = 0.32f;
+    Rectangle dest;
+    if (g_land.refused) dest = g_land.back;
+    else {
+        Clay_ElementData d = Clay_GetElementData(tile_id(g_land.to, g_land.good));
+        if (!d.found) { g_land.active = false; return; }
+        dest = (Rectangle){ d.boundingBox.x * s, d.boundingBox.y * s, d.boundingBox.width * s, d.boundingBox.height * s };
+    }
+    if (g_land.refused) {
+        const float BACK = 0.22f;
+        if (t > BACK) { g_land.active = false; return; }
+        float k = ease_out(t / BACK);
+        Rectangle r = { g_land.from.x + (dest.x - g_land.from.x) * k, g_land.from.y + (dest.y - g_land.from.y) * k, dest.width, dest.height };
+        draw_float_tile(g_land.good, r, 1.12f - 0.12f * k, 0, BAD_BADGE, 1 - k, 0, s);
+        return;
+    }
+    if (t > FLY + SETTLE) { g_land.active = false; return; }
+    Vector2 c = { dest.x + dest.width / 2, dest.y + dest.height / 2 };
+    if (t < FLY) {
+        float k = ease_out(t / FLY);
+        Rectangle r = { g_land.from.x + (dest.x - g_land.from.x) * k, g_land.from.y + (dest.y - g_land.from.y) * k, dest.width, dest.height };
+        draw_float_tile(g_land.good, r, 1.12f - 0.12f * k, 0, NORD8, 1 - k, 0, s);
+        return;
+    }
+    float u = (t - FLY) / SETTLE;
+    /* Damped bounce: squashes on impact, springs back. */
+    float bounce = expf(-6 * u) * cosf(u * 2 * PI * 1.6f);
+    float scale = 1.0f - 0.10f * bounce;
+    draw_float_tile(g_land.good, dest, scale, 0, Fade(NORD8, 1 - u), 0, 0, s);
+    /* Ring spreading from the slot. */
+    float ring = dest.width * (0.55f + 0.6f * ease_out(u));
+    DrawRing(c, ring - 2 * s, ring, 0, 360, 48, Fade(NORD8, 0.5f * (1 - u)));
+    /* Motes: coins sparkle gold, everything else puffs dust. */
+    bool coin = good_is_coin(g_land.good);
+    Color mote = coin ? NORD13 : NORD4;
+    for (int i = 0; i < 8; i++) {
+        float a = (i / 8.0f) * 2 * PI + g_land.good * 0.7f;
+        float dist = dest.width * (0.45f + 0.5f * ease_out(u));
+        Vector2 p = { c.x + cosf(a) * dist, c.y + sinf(a) * dist * 0.8f - (coin ? 10 * s * u : 0) };
+        DrawCircleV(p, (coin ? 2.6f : 3.2f) * s * (1 - u), Fade(mote, 0.8f * (1 - u)));
+    }
+}
+
 /* For screenshots: hold a tile as if picked up (HEXMARKET_DRAG). */
 void ui_market_fake_drag(App *app, int spot, int good)
 {
@@ -461,36 +606,43 @@ void ui_market_fake_drag(App *app, int spot, int good)
     g_drag.good = good;
     g_drag.grab = (Vector2){ -1, -1 };   /* centred: the scale isn't known yet */
     g_drag.pressPos = (Vector2){ -100, -100 };
+    g_drag.lift = 1;
+    g_drag.pos = (Vector2){ -1, -1 };
     (void)app;
 }
 
-/* The dragged tile follows the mouse, drawn with raylib after Clay so it
- * floats over everything. */
+/* The dragged tile follows the mouse with a little weight: it trails behind,
+ * tilts with its swing, is held up with a shadow beneath. Drawn with raylib
+ * after Clay so it floats over everything. */
 void ui_market_overlay(App *app)
 {
-    if (!app->market.open || !g_drag.active || app->market.npc < 0) return;
+    if (!app->market.open || app->market.npc < 0) { g_land.active = false; return; }
+    draw_landing(app);
+    if (!g_drag.active) return;
     Npc *n = &app->world.npcs[app->market.npc];
-    float s = app->uiScale;
+    float s = app->uiScale, dt = fminf(GetFrameTime(), 0.05f);
     Vector2 mp = GetMousePosition();
     int cells = icon_tile_cells(g_drag.good);
     float size = (TILE_CELL * cells + TILE_GAP * (cells - 1)) * s;
+    if (g_drag.origin.width <= 0) g_drag.origin = (Rectangle){ mp.x - size / 2, mp.y - size / 2, size, size };
     Vector2 grab = g_drag.grab.x < 0 ? (Vector2){ size / 2, size / 2 } : g_drag.grab;
-    Rectangle r = { mp.x - grab.x, mp.y - grab.y, size, size };
-    Color edge = g_drag.refusal ? BAD_BADGE : NORD8;
-    DrawRectangleRounded(r, 0.18f, 8, dim(NORD1, 230));
-    DrawRectangleRoundedLinesEx(r, 0.18f, 8, 2 * s, edge);
-    const UiImage *img = icon_image(g_drag.good);
-    float pad = 3 * s;
-    DrawTexturePro(img->tex, img->src, (Rectangle){ r.x + pad, r.y + pad, r.width - 2 * pad, r.height - 2 * pad }, (Vector2){ 0, 0 }, 0, WHITE);
+    Vector2 want = { mp.x - grab.x, mp.y - grab.y };
+    if (g_drag.pos.x < 0) g_drag.pos = want;
+    Vector2 prev = g_drag.pos;
+    float follow = 1 - expf(-dt * 22);   /* trails by a few frames */
+    g_drag.pos.x += (want.x - g_drag.pos.x) * follow;
+    g_drag.pos.y += (want.y - g_drag.pos.y) * follow;
+    float vx = dt > 0 ? (g_drag.pos.x - prev.x) / dt / s : 0;
+    float wantTilt = fmaxf(-14, fminf(14, vx * 0.02f));
+    g_drag.tilt += (wantTilt - g_drag.tilt) * (1 - expf(-dt * 14));
+    g_drag.lift += (1 - g_drag.lift) * (1 - expf(-dt * 18));
     int amount = move_amount(app, n, g_drag.good, g_drag.from);
     int have = spot_count(app, n, g_drag.good, g_drag.from);
     if (amount > have) amount = have;
-    const char *txt = TextFormat("%d", amount);
-    float fs = 15 * UI_TEXT_SCALE * s;
-    Vector2 m = MeasureTextEx(ui_fonts[FONT_BOLD], txt, fs, 0);
-    Rectangle badge = { r.x + r.width - m.x - 12 * s, r.y + r.height - m.y - 6 * s, m.x + 10 * s, m.y + 2 * s };
-    DrawRectangleRounded(badge, 0.4f, 6, dim(NORD0, 230));
-    DrawTextEx(ui_fonts[FONT_BOLD], txt, (Vector2){ badge.x + 5 * s, badge.y + 1 * s }, fs, 0, NORD6);
+    Color edge = g_drag.refusal ? BAD_BADGE : NORD8;
+    /* Over a zone that will take it, it dips toward the slot. */
+    float scale = 1.0f + 0.14f * g_drag.lift - (g_drag.target >= 0 && !g_drag.refusal ? 0.05f : 0);
+    draw_float_tile(g_drag.good, (Rectangle){ g_drag.pos.x, g_drag.pos.y, size, size }, scale, g_drag.tilt, edge, g_drag.lift, amount, s);
 }
 
 /* ------------------------------------------------------------ deal state */
