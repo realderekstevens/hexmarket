@@ -119,6 +119,13 @@ typedef struct App {
     int8_t roadNews[16];    /* each realm's road state announced (RoadState, -1 = no roads) */
     bool realmsOpen;        /* the Realms window */
     bool collectionOpen;    /* the Collection book */
+    bool townOpen;          /* the Town screen, for the selected town */
+    /* The market day's traders, in the random order they come to you; kept
+     * for the day, so leaving and coming back picks up where you were. */
+    int queueCity;          /* city + 1, 0 = none */
+    int queueDay;
+    int queue[48];
+    int queueN, queuePos;
     bool sceneOpen;         /* a cutscene is playing (ui_scene.c) */
     int sceneSkip;          /* screenshots: lines to click through (first options) */
     int harvestYear;        /* the year whose good and poor works were announced */
@@ -150,6 +157,8 @@ bool app_save_summary(const App *app, int index, char *out, int len);
 int  app_player_city(const App *app);       /* city index the caravan is in, or -1 */
 void app_open_market(App *app, int city);
 void app_close_market(App *app);
+/* The next trader in today's queue steps up (none left: market.npc = -1). */
+void app_market_next(App *app);
 /* What the market trades from: your caravan, or a ship's hold with your purse. */
 Inventory *app_market_inventory(App *app);
 void app_market_set_source(App *app, int ship);  /* -1 = the caravan; a ship lying in this town */

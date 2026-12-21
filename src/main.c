@@ -57,10 +57,44 @@ void app_open_market(App *app, int city)
     app->market.city = city;
     app->market.from = -1;
     app->cargoShip = -1;
-    app->market.npc = c->firstNpc;   /* start with the merchant, who is always there */
+    /* Today's traders come to you one by one, in an order that's random but
+     * fixed for the day (leave and return, and you're where you were). */
+    int day = app->player.day;
+    if (app->queueCity != city + 1 || app->queueDay != day) {
+        app->queueCity = city + 1;
+        app->queueDay = day;
+        app->queueN = app->queuePos = 0;
+        int cap = (int)(sizeof app->queue / sizeof app->queue[0]);
+        for (int i = 0; i < c->npcCount && app->queueN < cap; i++)
+            if (npc_present(w, &w->npcs[c->firstNpc + i], day)) app->queue[app->queueN++] = c->firstNpc + i;
+        for (int i = 0; i < w->npcCount && app->queueN < cap; i++)
+            if (w->npcs[i].traveller && npc_trading_in(w, &w->npcs[i], city, day)) app->queue[app->queueN++] = i;
+        uint32_t r = ((uint32_t)city * 2654435761u) ^ ((uint32_t)day * 40503u) ^ w->seed;
+        for (int i = app->queueN - 1; i > 0; i--) {   /* Fisher-Yates */
+            r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+            int j = (int)(r % (uint32_t)(i + 1)), t = app->queue[i];
+            app->queue[i] = app->queue[j];
+            app->queue[j] = t;
+        }
+    }
+    app->market.npc = app->queuePos < app->queueN ? app->queue[app->queuePos] : -1;
     for (int i = 0; i < w->npcCount; i++)   /* yesterday's quarrels fade */
         if (npc_trading_in(w, &w->npcs[i], city, app->player.day) || w->npcs[i].city == city) npc_mood_settle(&w->npcs[i], app->player.day);
-    app_log(app, "You enter the market of %s.", c->name);
+    if (app->market.npc >= 0)
+        app_log(app, "You enter the market of %s. %s comes to you first.", c->name, w->npcs[app->market.npc].name);
+    else
+        app_log(app, "You enter the market of %s. You've seen everyone today.", c->name);
+}
+
+void app_market_next(App *app)
+{
+    Market *m = &app->market;
+    if (app->queuePos < app->queueN) app->queuePos++;
+    m->npc = app->queuePos < app->queueN ? app->queue[app->queuePos] : -1;
+    memset(&m->basket, 0, sizeof m->basket);
+    memset(&m->haggle, 0, sizeof m->haggle);
+    m->haggleLogN = 0;
+    m->npcLine[0] = 0;
 }
 
 void app_close_market(App *app)
@@ -746,6 +780,8 @@ static void begin_play(App *app)
     for (int r = 0; r < 16; r++) app->roadNews[r] = r < w->realmCount ? realm_road_state(w, r) : -1;
     app->realmsOpen = false;
     app->collectionOpen = false;
+    app->townOpen = false;
+    app->queueCity = 0;   /* a fresh day's queue at the next market */
     /* What you set out with is in the book from the start, without news. */
     collection_note(w, &app->player, app->player.day, app_player_city(app), NULL);
     app->harvestYear = 0;   /* this year's news when play begins */
@@ -1018,6 +1054,7 @@ int main(void)
     /* HEXMARKET_REALMS=1 opens the Realms window. */
     if (getenv("HEXMARKET_REALMS") && app.screen == SCREEN_GAME) app.realmsOpen = true;
     if (getenv("HEXMARKET_COLLECTION") && app.screen == SCREEN_GAME) app.collectionOpen = true;
+    if (getenv("HEXMARKET_TOWN") && app.screen == SCREEN_GAME) app.townOpen = true;   /* the Town screen for the selected town */
     if (getenv("HEXMARKET_SCENE") && app.screen == SCREEN_GAME) {   /* name[:clicks] plays it, clicked on that many times */
         char name[64];
         snprintf(name, sizeof name, "%s", getenv("HEXMARKET_SCENE"));
@@ -1031,6 +1068,9 @@ int main(void)
      * sample basket, for screenshots. */
     if (getenv("HEXMARKET_MARKET") && app_player_city(&app) >= 0) {
         app_open_market(&app, app_player_city(&app));
+        if (getenv("HEXMARKET_SEEN")) {   /* =n: the first n of today's traders already seen */
+            for (int k = atoi(getenv("HEXMARKET_SEEN")); k > 0; k--) app_market_next(&app);
+        }
         /* HEXMARKET_REVISIT=<days>: come back that many days later, to see what changed. */
         if (getenv("HEXMARKET_REVISIT")) {
             app.player.day += atoi(getenv("HEXMARKET_REVISIT"));
@@ -1165,7 +1205,7 @@ int main(void)
             globe_update(&app.globe, &app.world, true, dt);
         } else {
             app.globe.shiftX = Lerp(app.globe.shiftX, 0.0f, 1.0f - expf(-8.0f * dt));
-            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen && !app.collectionOpen && !app.sceneOpen) app_to_title(&app);
+            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen && !app.collectionOpen && !app.townOpen && !app.sceneOpen) app_to_title(&app);
             app.globe.yaw += spin * dt;
             globe_update(&app.globe, &app.world, pointerOnUi, dt);
             if (!app.viewOnly) {
@@ -1185,7 +1225,7 @@ int main(void)
 
         BeginDrawing();
         ClearBackground(THEME_SPACE);
-        if (!app.market.open) {   /* the market covers the window: no need to draw the world under it */
+        if (!app.market.open && !app.townOpen) {   /* the market and town cover the window: no need to draw the world under it */
             globe_draw_background(&app.globe, &app.world);
             globe_draw(&app.globe, &app.world);
         }

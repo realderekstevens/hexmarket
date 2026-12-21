@@ -909,11 +909,11 @@ static void middle_column(App *app, Npc *n, Deal *d)
         talk[t] = false;
         char line[sizeof m->npcLine];
         dialogue_say(w, n, app_market_inventory(app), m->city, app->player.day, (TalkTopic)t, line, sizeof line);
-        if (t == TALK_GOODBYE) {   /* back to the stalls */
-            snprintf(m->status, sizeof m->status, "%s: %.240s", n->name, line);
-            m->npc = -1;
-            memset(&m->basket, 0, sizeof m->basket);
-            m->npcLine[0] = 0;
+        if (t == TALK_GOODBYE) {   /* they go, and the next in line steps up */
+            app_market_next(app);
+            drag_reset();
+            if (m->npc >= 0) snprintf(m->status, sizeof m->status, "%s: %.200s  Next up: %s.", n->name, line, w->npcs[m->npc].name);
+            else snprintf(m->status, sizeof m->status, "%s: %.240s", n->name, line);
             return;
         }
         snprintf(m->npcLine, sizeof m->npcLine, "%s", line);
@@ -1091,18 +1091,18 @@ static void middle_column(App *app, Npc *n, Deal *d)
 
 /* ------------------------------------------------------------ trader stalls */
 
-static void stall(App *app, int npcIndex)
+/* One trader in today's line: done (seen already), at your stall now, or waiting. */
+static void stall(App *app, int npcIndex, bool done)
 {
     World *w = &app->world;
     Npc *n = &w->npcs[npcIndex];
     Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("Stall"), (uint32_t)npcIndex);
     bool selected = app->market.npc == npcIndex;
-    bool hover = ui_hovered(id);
     const Realm *realm = &w->realms[n->realm];
     CLAY({ .id = id,
            .layout = { .sizing = { CLAY_SIZING_FIT(0), CLAY_SIZING_FIXED(64) }, .padding = { 10, 16, 0, 0 }, .childGap = 10,
                        .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
-           .backgroundColor = cc(selected ? NORD2 : (hover ? NORD1 : dim(NORD1, 120))), .cornerRadius = CLAY_CORNER_RADIUS(10),
+           .backgroundColor = cc(selected ? NORD2 : dim(NORD1, done ? 60 : 120)), .cornerRadius = CLAY_CORNER_RADIUS(10),
            .border = { .color = cca(NORD8, selected ? 255 : 0), .width = CLAY_BORDER_OUTSIDE(selected ? 2 : 0) } }) {
         const UiImage *thumb = portrait_thumb(w, npcIndex);
         if (app->settings.traders3d) {   /* one still per stall in view, upside down like any render texture */
@@ -1113,20 +1113,15 @@ static void stall(App *app, int npcIndex)
             thumb = t;
         }
         CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(PORTRAIT_THUMB), CLAY_SIZING_FIXED(PORTRAIT_THUMB) } },
-               .image = { .imageData = (void *)thumb },
-               .border = { .color = cca(realm->color, 200), .width = CLAY_BORDER_OUTSIDE(1) } }) {}
+               .image = { .imageData = (void *)thumb }, .backgroundColor = { 255, 255, 255, done ? 90 : 255 },
+               .border = { .color = cca(realm->color, done ? 80 : 200), .width = CLAY_BORDER_OUTSIDE(1) } }) {}
         CLAY({ .layout = { .childGap = 1, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-            CLAY_TEXT(ui_str(n->name), ui_text(FONT_BOLD, 17, NORD6));
-            if (n->traveller) CLAY_TEXT(ui_fmt("%s · travelling", profession_name(n->profession)), ui_text(FONT_REGULAR, 13, NORD15));
+            CLAY_TEXT(ui_str(n->name), ui_text(FONT_BOLD, 17, done ? dim(NORD4, 120) : NORD6));
+            if (done) CLAY_TEXT(CLAY_STRING("seen today"), ui_text(FONT_REGULAR, 13, dim(NORD4, 110)));
+            else if (selected) CLAY_TEXT(ui_fmt("%s · at your stall", profession_name(n->profession)), ui_text(FONT_REGULAR, 13, NORD13));
+            else if (n->traveller) CLAY_TEXT(ui_fmt("%s · travelling", profession_name(n->profession)), ui_text(FONT_REGULAR, 13, NORD15));
             else CLAY_TEXT(ui_str(profession_name(n->profession)), ui_text(FONT_REGULAR, 13, NORD8));
         }
-    }
-    if (ui_clicked(id) && !selected) {
-        app->market.npc = npcIndex;
-        drag_reset();
-        memset(&app->market.basket, 0, sizeof(app->market.basket));
-        app->market.status[0] = 0;
-        app->market.npcLine[0] = 0;
     }
 }
 
@@ -1138,13 +1133,12 @@ static void stall_row(App *app)
            .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
            .clip = { .horizontal = true, .childOffset = Clay_GetScrollOffset() } }) {
         int away = 0;
-        for (int i = 0; i < city->npcCount; i++) {
-            int ni = city->firstNpc + i;
-            if (npc_present(w, &w->npcs[ni], app->player.day)) stall(app, ni);
-            else away++;
+        for (int i = 0; i < city->npcCount; i++) away += !npc_present(w, &w->npcs[city->firstNpc + i], app->player.day);
+        /* Today's line, in the order they come; those seen already stay, greyed. */
+        for (int q = 0; q < app->queueN; q++) {
+            if (q > 0) CLAY_TEXT(CLAY_STRING("›"), ui_text(FONT_BOLD, 20, dim(NORD4, 90)));
+            stall(app, app->queue[q], q < app->queuePos);
         }
-        for (int ni = 0; ni < w->npcCount; ni++)
-            if (w->npcs[ni].traveller && npc_trading_in(w, &w->npcs[ni], app->market.city, app->player.day)) stall(app, ni);
         if (away) {
             CLAY({ .layout = { .sizing = { CLAY_SIZING_FIT(0, 260), CLAY_SIZING_FIT(0) }, .padding = { 8, 0, 0, 0 } } }) {
                 CLAY_TEXT(ui_fmt("%d trader%s away. Everyone comes on market day (%s).", away, away == 1 ? " is" : "s are",
@@ -1239,11 +1233,36 @@ static void tooltip(App *app)
 static void trade_area(App *app)
 {
     World *w = &app->world;
-    if (app->market.npc < 0) {
+    if (app->market.npc < 0) {   /* everyone's been: the day's trading is done */
+        static bool doRest, doLeave;
+        int cost = inv_upkeep_per_day(&app->player.inv);
+        const City *city = &w->cities[app->market.city];
+        int toMarket = city_days_to_market(w, app->market.city, app->player.day + 1);
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) },
                            .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } } }) {
-            CLAY_TEXT(CLAY_STRING("Choose a trader to see their wares."), ui_text(FONT_REGULAR, 20, dim(NORD4, 150)));
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(520), CLAY_SIZING_FIT(0) }, .padding = CLAY_PADDING_ALL(28), .childGap = 14,
+                               .layoutDirection = CLAY_TOP_TO_BOTTOM, .childAlignment = { .x = CLAY_ALIGN_X_CENTER } },
+                   .backgroundColor = cc(NORD1), .cornerRadius = CLAY_CORNER_RADIUS(14) }) {
+                CLAY_TEXT(app->queueN ? CLAY_STRING("That's everyone for today.") : CLAY_STRING("No one is trading today."),
+                          ui_text(FONT_BOLD, 24, NORD6));
+                CLAY_TEXT(ui_fmt(toMarket == 0 ? "Tomorrow is market day in %s: every trader will be here." :
+                                 "New faces may come tomorrow. Market day in %s is %s.", city->name, weekday_name(city->marketDay)),
+                          ui_text_wrap(FONT_REGULAR, 16, dim(NORD4, 200)));
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 12 } }) {
+                    ui_control("MarketRest", 0, CTRL_BUTTON, ui_fmt("Stay the night (%d d)", cost).chars, &doRest, 0, 44,
+                               inv_purse(&app->player.inv) < cost);
+                    ui_control("MarketLeave", 0, CTRL_BUTTON, "Leave market", &doLeave, 0, 44, false);
+                }
+            }
         }
+        if (doRest) {   /* a night's sleep, then tomorrow's line */
+            doRest = false;
+            int c = app->market.city;
+            app_close_market(app);
+            app_rest_day(app);
+            app_open_market(app, c);
+        }
+        if (doLeave) { doLeave = false; app_close_market(app); }
         return;
     }
     Npc *n = &w->npcs[app->market.npc];

@@ -9,6 +9,8 @@
 #include "ui_internal.h"
 #include "sfx.h"
 #include "collection.h"
+#include "workshop.h"
+#include "supply.h"
 #include "icons.h"
 #include "portrait.h"
 
@@ -600,22 +602,10 @@ static void shipyard_section(App *app, int ci)
     }
 }
 
-/* The town's details, in their own panel on the left: its people, market,
- * coin, works and seasons. Scrolls when it's taller than the screen. */
-static void town_panel(App *app)
+/* The town's facts as rows: people, traders, coin, works, wants, seasons. */
+static void town_rows(App *app, int ci)
 {
     const World *w = &app->world;
-    int t = app->globe.selectedTile;
-    int ci = t >= 0 && t < w->tileCount ? w->city[t] : -1;
-    if (ci < 0 || app->viewOnly) return;
-    CLAY({ .id = CLAY_ID("TownPanel"),
-           .layout = { .sizing = { CLAY_SIZING_FIXED(400), CLAY_SIZING_FIT(0) }, .padding = CLAY_PADDING_ALL(22), .childGap = 14,
-                       .layoutDirection = CLAY_TOP_TO_BOTTOM },
-           .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() },
-           PANEL_STYLE }) {
-        ui_section_title("TOWN");
-        CLAY_TEXT(ui_str(w->cities[ci].name), ui_text(FONT_BOLD, 24, NORD6));
-        ui_divider();
     int present = 0;
     for (int i = 0; i < w->cities[ci].npcCount; i++)
         present += npc_present(w, &w->npcs[w->cities[ci].firstNpc + i], app->player.day);
@@ -695,6 +685,25 @@ static void town_panel(App *app)
                                                : ui_fmt("season %s to %s (now %+d%%)", from, to, sd->outPct),
                       in ? NORD14 : NORD12, true);
     }
+}
+
+/* The town's details, in their own panel on the left: its people, market,
+ * coin, works and seasons. Scrolls when it's taller than the screen. */
+static void town_panel(App *app)
+{
+    const World *w = &app->world;
+    int t = app->globe.selectedTile;
+    int ci = t >= 0 && t < w->tileCount ? w->city[t] : -1;
+    if (ci < 0 || app->viewOnly) return;
+    CLAY({ .id = CLAY_ID("TownPanel"),
+           .layout = { .sizing = { CLAY_SIZING_FIXED(400), CLAY_SIZING_FIT(0) }, .padding = CLAY_PADDING_ALL(22), .childGap = 14,
+                       .layoutDirection = CLAY_TOP_TO_BOTTOM },
+           .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() },
+           PANEL_STYLE }) {
+        ui_section_title("TOWN");
+        CLAY_TEXT(ui_str(w->cities[ci].name), ui_text(FONT_BOLD, 24, NORD6));
+        ui_divider();
+        town_rows(app, ci);
     }
 }
 
@@ -810,6 +819,8 @@ static void side_panel(App *app)
                 ui_control("RestDay", 0, CTRL_BUTTON, ui_fmt("Rest a day (%d d)", cost).chars, &doRest, 0, 44,
                            inv_purse(&app->player.inv) < cost);
             }
+            if (ci >= 0 && !app->viewOnly)
+                ui_control("TownOpen", 0, CTRL_TOGGLE, "Look around town", &app->townOpen, 0, 44, false);
             if (ci >= 0 && !app->viewOnly)
                 ui_control("EnterMarket", 0, CTRL_BUTTON, here && !j->active ? "Enter market" : "Market (travel here first)",
                            &enterMarket, 0, 44, !here || j->active);
@@ -1215,6 +1226,160 @@ static void realm_cell(float width, Clay_String text, Color col, int font)
 /* ------------------------------------------------------------- collection */
 
 /* The collection book: a card per good with a pip per tier, lit once found. */
+/* One trader of the town on the Town screen: who, whether they're about
+ * today, how you stand with them, and what their trade is. */
+static void town_trader(App *app, int ni, int ci)
+{
+    const World *w = &app->world;
+    const Npc *n = &w->npcs[ni];
+    int day = app->player.day;
+    bool visiting = n->traveller;
+    bool here = visiting ? npc_trading_in(w, n, ci, day) : npc_present(w, n, day);
+    int rg = npc_regard(n);
+    CLAY({ .id = CLAY_IDI("TownTrader", ni),
+           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = CLAY_PADDING_ALL(12), .childGap = 12 },
+           .backgroundColor = cca(NORD1, here ? 255 : 150), .cornerRadius = CLAY_CORNER_RADIUS(10) }) {
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(PORTRAIT_THUMB), CLAY_SIZING_FIXED(PORTRAIT_THUMB) } },
+               .image = { .imageData = (void *)portrait_thumb(w, ni) }, .backgroundColor = { 255, 255, 255, here ? 255 : 110 },
+               .border = { .color = cca(w->realms[n->realm].color, 200), .width = CLAY_BORDER_OUTSIDE(1) } }) {}
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 3, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 8, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                CLAY_TEXT(ui_str(n->name), ui_text(FONT_BOLD, 17, here ? NORD6 : dim(NORD4, 170)));
+                CLAY_TEXT(ui_str(profession_name(n->profession)), ui_text(FONT_REGULAR, 14, visiting ? NORD15 : NORD8));
+                ui_spacer();
+                CLAY_TEXT(ui_str(regard_name(rg)), ui_text(FONT_MEDIUM, 14, rg >= REGARD_FRIEND ? NORD13 : rg > 0 ? NORD14 : dim(NORD4, 150)));
+            }
+            Clay_String where;
+            if (visiting) {
+                int left, next;
+                npc_city_on(w, n, day, &left, &next);
+                where = ui_fmt("Visiting from afar, %d more day%s", left, left == 1 ? "" : "s");
+            } else if (here) where = CLAY_STRING("At the market today");
+            else where = ui_fmt("Away until market day (%s)", weekday_name(w->cities[ci].marketDay));
+            CLAY_TEXT(where, ui_text(FONT_REGULAR, 14, here ? NORD14 : dim(NORD4, 140)));
+            const char *line = workshop_line(w, n->profession);
+            if (line && line[0]) CLAY_TEXT(ui_fmt("\"%s\"", line), ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 170)));
+        }
+    }
+}
+
+/* What this town pays well for, and what it has plenty of. */
+static void town_goods(App *app, int ci, bool wanted)
+{
+    const World *w = &app->world;
+    int list[8], n = 0;
+    float lv[8];
+    for (int g = 0; g < GOOD_COUNT; g++) {
+        if (good_is_coin(g) || !world_has_good(w, g) || good_has_tag(g, TAG_ANIMAL) || GOODS[g].value < 4) continue;
+        /* The town's price: its traders' asking and buying prices, averaged, against the usual worth. */
+        const City *c = &w->cities[ci];
+        float sum = 0;
+        for (int i = 0; i < c->npcCount; i++) {
+            const Npc *tn = &w->npcs[c->firstNpc + i];
+            sum += 0.5f * (npc_sell_price(w, tn, g) + npc_buy_price(w, tn, g));
+        }
+        float l = c->npcCount ? sum / c->npcCount / GOODS[g].value : 1.0f;
+        if (wanted ? l <= 1.05f : l >= 0.95f) continue;
+        int k = n < 8 ? n++ : 8;
+        while (k > 0 && (wanted ? lv[k - 1] < l : lv[k - 1] > l)) { if (k < 8) { list[k] = list[k - 1]; lv[k] = lv[k - 1]; } k--; }
+        if (k < 8) { list[k] = g; lv[k] = l; }
+    }
+    ui_section_title(wanted ? "DEAR HERE: BRING THESE" : "CHEAP HERE: BUY THESE");
+    if (!n) CLAY_TEXT(wanted ? CLAY_STRING("Nothing is dear just now.") : CLAY_STRING("Nothing is going cheap just now."),
+                      ui_text(FONT_REGULAR, 15, dim(NORD4, 150)));
+    for (int i = 0; i < n; i++) {
+        float d = wanted ? lv[i] - 1.0f : 1.0f - lv[i];   /* how far off the usual */
+        Color c = wanted ? NORD12 : NORD14;
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(32), CLAY_SIZING_FIXED(32) } }, .image = { .imageData = (void *)icon_image(list[i]) } }) {}
+            CLAY_TEXT(ui_str(GOODS[list[i]].name), ui_text(FONT_MEDIUM, 16, NORD6));
+            ui_spacer();
+            CLAY_TEXT(ui_fmt("%s%d%%", wanted ? "+" : "-", (int)roundf(d * 100)), ui_text(FONT_MEDIUM, 14, c));
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(70), CLAY_SIZING_FIXED(6) } }, .backgroundColor = cca(NORD4, 30),
+                   .cornerRadius = CLAY_CORNER_RADIUS(3) }) {
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(70 * fminf(1.0f, d / 0.6f)), CLAY_SIZING_GROW(0) } },
+                       .backgroundColor = cc(c), .cornerRadius = CLAY_CORNER_RADIUS(3) }) {}
+            }
+        }
+    }
+}
+
+/* The Town screen: a full window about the selected town, its people,
+ * traders and trade, with the market a click away when you're there. */
+static void town_layout(App *app)
+{
+    World *w = &app->world;
+    int t = app->globe.selectedTile;
+    int ci = t >= 0 && t < w->tileCount ? w->city[t] : -1;
+    if (ci < 0) ci = app_player_city(app);   /* else the town you're in */
+    if (ci < 0 || IsKeyPressed(KEY_ESCAPE)) { app->townOpen = false; return; }
+    const City *city = &w->cities[ci];
+    const Realm *realm = &w->realms[city->realm];
+    bool here = app->player.tile == city->tile && !app->journey.active;
+    static bool enter;
+    if (enter) { enter = false; app->townOpen = false; app_open_market(app, ci); return; }
+    float sw = GetScreenWidth() / app->uiScale, sh = GetScreenHeight() / app->uiScale;
+
+    CLAY({ .id = CLAY_ID("TownShade"),
+           .floating = { .attachTo = CLAY_ATTACH_TO_ROOT, .zIndex = 20 },
+           .layout = { .sizing = { CLAY_SIZING_FIXED(sw), CLAY_SIZING_FIXED(sh) }, .childAlignment = { .x = CLAY_ALIGN_X_CENTER } },
+           .backgroundColor = cc(THEME_SPACE) }) {
+        CLAY({ .id = CLAY_ID("Town"),
+               .layout = { .sizing = { CLAY_SIZING_FIXED(fminf(1880, sw)), CLAY_SIZING_FIXED(sh) }, .padding = { 24, 24, 18, 18 }, .childGap = 16,
+                           .layoutDirection = CLAY_TOP_TO_BOTTOM },
+               .backgroundColor = cc(NORD0) }) {
+            /* Header: name, realm, size; the market and the way out. */
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 16, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                CLAY({ .layout = { .childGap = 4, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                    ui_section_title(city->capital ? "CAPITAL CITY" : "TOWN");
+                    CLAY_TEXT(ui_str(city->name), ui_text(FONT_BOLD, 32, NORD6));
+                }
+                CLAY({ .layout = { .padding = { 12, 12, 6, 6 }, .childGap = 8, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
+                       .backgroundColor = cca(realm->color, 40), .cornerRadius = CLAY_CORNER_RADIUS(8) }) {
+                    CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10) } },
+                           .backgroundColor = cc(realm->color), .cornerRadius = CLAY_CORNER_RADIUS(5) }) {}
+                    CLAY_TEXT(ui_str(realm->name), ui_text(FONT_MEDIUM, 15, realm->color));
+                }
+                ui_spacer();
+                CLAY_TEXT(here ? CLAY_STRING("Your caravan is here.") : CLAY_STRING("You're looking from afar."),
+                          ui_text(FONT_REGULAR, 16, here ? NORD13 : dim(NORD4, 160)));
+                ui_control("TownMarket", 0, CTRL_BUTTON, here ? "Enter market" : "Market (travel here first)", &enter, 220, 40, !here);
+                ui_control("TownClose", 0, CTRL_TOGGLE, "Close", &app->townOpen, 120, 40, false);
+            }
+            ui_divider();
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .childGap = 18 } }) {
+                CLAY({ .id = CLAY_ID("TownAbout"),
+                       .layout = { .sizing = { CLAY_SIZING_FIXED(430), CLAY_SIZING_GROW(0) }, .padding = CLAY_PADDING_ALL(20), .childGap = 14,
+                                   .layoutDirection = CLAY_TOP_TO_BOTTOM },
+                       .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() },
+                       .backgroundColor = cc(NORD1), .cornerRadius = CLAY_CORNER_RADIUS(12) }) {
+                    ui_section_title("ABOUT THE TOWN");
+                    town_rows(app, ci);
+                }
+                CLAY({ .id = CLAY_ID("TownTraders"),
+                       .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .padding = CLAY_PADDING_ALL(20), .childGap = 10,
+                                   .layoutDirection = CLAY_TOP_TO_BOTTOM },
+                       .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() },
+                       .backgroundColor = cca(NORD1, 140), .cornerRadius = CLAY_CORNER_RADIUS(12) }) {
+                    ui_section_title("TRADERS");
+                    for (int i = 0; i < city->npcCount; i++) town_trader(app, city->firstNpc + i, ci);
+                    for (int ni = 0; ni < w->npcCount; ni++)
+                        if (w->npcs[ni].traveller && npc_trading_in(w, &w->npcs[ni], ci, app->player.day)) town_trader(app, ni, ci);
+                }
+                CLAY({ .id = CLAY_ID("TownTrade"),
+                       .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) }, .padding = CLAY_PADDING_ALL(20), .childGap = 10,
+                                   .layoutDirection = CLAY_TOP_TO_BOTTOM },
+                       .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() },
+                       .backgroundColor = cca(NORD1, 140), .cornerRadius = CLAY_CORNER_RADIUS(12) }) {
+                    town_goods(app, ci, true);
+                    CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(10) } } }) {}
+                    town_goods(app, ci, false);
+                }
+            }
+        }
+    }
+}
+
 static void collection_layout(App *app)
 {
     const World *w = &app->world;
@@ -1640,7 +1805,7 @@ bool ui_begin_frame(App *app)
     Clay_SetPointerState((Clay_Vector2){ m.x / s, m.y / s }, IsMouseButtonDown(MOUSE_BUTTON_LEFT));
     Clay_UpdateScrollContainers(false, (Clay_Vector2){ 0, GetMouseWheelMove() * 48.0f }, GetFrameTime());
 
-    if (app->market.open || app->realmsOpen || app->collectionOpen || app->sceneOpen) return true;
+    if (app->market.open || app->realmsOpen || app->collectionOpen || app->townOpen || app->sceneOpen) return true;
     static const char *panels[] = { "TopBar", "SidePanel", "TownPanel", "MapCard", "LogPanel" };
     for (int i = 0; i < 5; i++)
         if (Clay_PointerOver(Clay_GetElementId(ui_str(panels[i])))) return true;
@@ -1716,12 +1881,16 @@ void ui_draw(App *app)
         g_layer = 1;
         collection_layout(app);
         g_layer = 0;
+    } else if (app->townOpen) {
+        g_layer = 1;
+        town_layout(app);
+        g_layer = 0;
     }
     Clay_RenderCommandArray cmds = Clay_EndLayout();
 
     g_zMax = UI_Z_OVER_CONTROLS - 1;
     ui_render_commands(cmds, s);
-    draw_controls(s, app->market.open || app->cargoShip >= 0 || app->realmsOpen || app->collectionOpen ? 1 : 0);
+    draw_controls(s, app->market.open || app->cargoShip >= 0 || app->realmsOpen || app->collectionOpen || app->townOpen ? 1 : 0);
     g_zMin = UI_Z_OVER_CONTROLS; g_zMax = 32767;
     ui_render_commands(cmds, s);
     g_zMin = -32768;
