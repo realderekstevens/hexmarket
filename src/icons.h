@@ -26,5 +26,8 @@ int icon_tile_cells(int good);
  * badge. */
 enum { TILE_NORMAL, TILE_HOVER, TILE_SELECTED, TILE_REFUSED };
 void ui_good_tile(Clay_ElementId id, int good, int count, float cell, float gap, int state);
+/* Same, framed in the tier's colour (TIER_COMMON: plain). */
+void ui_good_tile_tier(Clay_ElementId id, int good, int tier, int count, float cell, float gap, int state);
+Color tier_color(int tier);
 
 #endif

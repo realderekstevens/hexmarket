@@ -477,6 +477,21 @@ void npc_plan_legs(const struct World *w, Npc *n)
     }
 }
 
+/* A unit's tier when a trader stocks it: mostly Common; finer goods turn
+ * up now and then, more often with traders who deal in fine things. */
+static int npc_roll_tier(const Npc *n, Rng *r, int g)
+{
+    if (!good_has_tiers(g)) return TIER_COMMON;
+    static const float CHANCE[TIER_COUNT] = { 0, 0.09f, 0.025f, 0.006f, 0.001f };
+    float k = 1.0f + n->turnover / 200.0f + (good_has_tag(g, TAG_LUXURY) ? 0.5f : 0.0f);
+    float x = rng_float(r);
+    for (int t = TIER_COUNT - 1; t >= 1; t--) {
+        if (x < CHANCE[t] * k) return t;
+        x -= CHANCE[t] * k;
+    }
+    return TIER_COMMON;
+}
+
 void npc_restock(const struct World *w, Npc *n, int day)
 {
     bool marketDay = !n->traveller && city_days_to_market(w, n->city, day) == 0;
@@ -487,6 +502,7 @@ void npc_restock(const struct World *w, Npc *n, int day)
 
     const Profession *p = &PROFESSIONS[n->profession];
     Rng r = { mix(n->seed, (uint32_t)day) };
+    Rng tr = { mix(n->seed ^ 0x71E25u, (uint32_t)day) };   /* tiers: own stream, so stock is as before */
     int budget = (int)(p->wealth * (0.7f + 0.6f * rng_float(&r)) * (marketDay ? 1.4f : 1.0f));
 
     /* Goods first, then coin with what the budget leaves. */
@@ -516,7 +532,7 @@ void npc_restock(const struct World *w, Npc *n, int day)
                 int g = coinGood >= 0 ? coinGood : rule->good >= 0 ? rule->good : pick_good_with_tag(w, &r, rule->tag, n->realm);
                 if (g < 0 || GOODS[g].value > budget) continue;
                 if (!n->traveller && law_is_contraband(w, n->realm, g)) continue;  /* not on open display */
-                n->stock.count[g]++;
+                inv_add_tier(&n->stock, g, npc_roll_tier(n, &tr, g), 1);
                 budget -= GOODS[g].value;
             }
         }

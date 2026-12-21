@@ -47,6 +47,9 @@ static void dump_city(World *w, int c)
     }
 }
 
+/* Baskets built from plain totals mean Common goods: drop the trader's finer units. */
+static void untier(Inventory *inv) { memset(inv->fine, 0, sizeof inv->fine); }
+
 int main(int argc, char **argv)
 {
     /* Use the shipped 0.125 degree data when it's there. */
@@ -124,6 +127,7 @@ int main(int argc, char **argv)
     {
         Npc *m = vm;
         npc_restock(&w, m, 1);
+        untier(&m->stock);   /* baskets below are built from totals: all Common */
         Inventory player = { 0 };
         inv_set_purse(&player, 2000);
         player.count[GOOD_RAW_WOOL] = 2;
@@ -175,6 +179,7 @@ int main(int argc, char **argv)
     {
         Npc m = *vm;
         npc_restock(&w, &m, 1);
+        untier(&m.stock);
         memset(m.stock.count, 0, sizeof(int) * COIN_COUNT);
         m.stock.count[GOOD_PENNY] = 40;
         m.stock.count[GOOD_GROAT] = 30;
@@ -255,25 +260,47 @@ int main(int argc, char **argv)
         me.count[GOOD_SALT] = 6;
         me.count[GOOD_GROAT] = 3;
         Basket b = { 0 };
-        int hidden[GOOD_COUNT] = { 0 };
+        Inventory hidden = { 0 };
 
-        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_SILK, SPOT_THEIR_GOODS, SPOT_THEIR_OFFER, 1) == 1 && b.buy[GOOD_SILK] == 1, "click adds one");
+        CHECK(trade_move(&b, &hidden, &stock, &me, GOOD_SILK, 0, SPOT_THEIR_GOODS, SPOT_THEIR_OFFER, 1) == 1 && b.buy[GOOD_SILK] == 1, "click adds one");
         Basket viaDrag = { 0 };
-        int h2[GOOD_COUNT] = { 0 };
-        trade_move(&viaDrag, h2, &stock, &me, GOOD_SILK, SPOT_THEIR_GOODS, SPOT_THEIR_OFFER, 1);
+        Inventory h2 = { 0 };
+        trade_move(&viaDrag, &h2, &stock, &me, GOOD_SILK, 0, SPOT_THEIR_GOODS, SPOT_THEIR_OFFER, 1);
         CHECK(!memcmp(&b, &viaDrag, sizeof b), "a drag changes the basket exactly like a click");
-        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_SILK, SPOT_THEIR_GOODS, SPOT_THEIR_OFFER, 99) == 3 && b.buy[GOOD_SILK] == 4,
+        CHECK(trade_move(&b, &hidden, &stock, &me, GOOD_SILK, 0, SPOT_THEIR_GOODS, SPOT_THEIR_OFFER, 99) == 3 && b.buy[GOOD_SILK] == 4,
               "a whole-stack move is capped by what's left");
-        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_SILK, SPOT_THEIR_OFFER, SPOT_THEIR_GOODS, 5) == 4 && b.buy[GOOD_SILK] == 0, "taking back");
+        CHECK(trade_move(&b, &hidden, &stock, &me, GOOD_SILK, 0, SPOT_THEIR_OFFER, SPOT_THEIR_GOODS, 5) == 4 && b.buy[GOOD_SILK] == 0, "taking back");
 
-        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_SALT, SPOT_YOUR_GOODS, SPOT_CONCEALED, 4) == 4 && hidden[GOOD_SALT] == 4, "conceal");
-        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_SALT, SPOT_YOUR_GOODS, SPOT_YOUR_OFFER, 5) == 2 && b.sell[GOOD_SALT] == 2,
+        CHECK(trade_move(&b, &hidden, &stock, &me, GOOD_SALT, 0, SPOT_YOUR_GOODS, SPOT_CONCEALED, 4) == 4 && hidden.count[GOOD_SALT] == 4, "conceal");
+        CHECK(trade_move(&b, &hidden, &stock, &me, GOOD_SALT, 0, SPOT_YOUR_GOODS, SPOT_YOUR_OFFER, 5) == 2 && b.sell[GOOD_SALT] == 2,
               "concealed goods can't be offered");
-        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_SALT, SPOT_CONCEALED, SPOT_YOUR_OFFER, 1) == 0, "concealed goes back to your goods only");
-        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_SILK, SPOT_THEIR_GOODS, SPOT_YOUR_OFFER, 1) == 0, "their goods can't go in your offer");
-        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_GROAT, SPOT_YOUR_GOODS, SPOT_CONCEALED, 1) == 0, "coins aren't concealed");
-        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_SALT, SPOT_CONCEALED, SPOT_YOUR_GOODS, 9) == 4 && hidden[GOOD_SALT] == 0, "unconceal");
-        CHECK(trade_move(&b, hidden, &stock, &me, GOOD_GROAT, SPOT_YOUR_GOODS, SPOT_YOUR_OFFER, 2) == 2 && b.sell[GOOD_GROAT] == 2, "coins move too");
+        CHECK(trade_move(&b, &hidden, &stock, &me, GOOD_SALT, 0, SPOT_CONCEALED, SPOT_YOUR_OFFER, 1) == 0, "concealed goes back to your goods only");
+        CHECK(trade_move(&b, &hidden, &stock, &me, GOOD_SILK, 0, SPOT_THEIR_GOODS, SPOT_YOUR_OFFER, 1) == 0, "their goods can't go in your offer");
+        CHECK(trade_move(&b, &hidden, &stock, &me, GOOD_GROAT, 0, SPOT_YOUR_GOODS, SPOT_CONCEALED, 1) == 0, "coins aren't concealed");
+        CHECK(trade_move(&b, &hidden, &stock, &me, GOOD_SALT, 0, SPOT_CONCEALED, SPOT_YOUR_GOODS, 9) == 4 && hidden.count[GOOD_SALT] == 0, "unconceal");
+        CHECK(trade_move(&b, &hidden, &stock, &me, GOOD_GROAT, 0, SPOT_YOUR_GOODS, SPOT_YOUR_OFFER, 2) == 2 && b.sell[GOOD_GROAT] == 2, "coins move too");
+    }
+
+    /* Item tiers: finer units sit apart, cost their tier's price, and move as themselves. */
+    {
+        Inventory inv = { 0 };
+        inv_add_tier(&inv, GOOD_SILK, TIER_COMMON, 5);
+        inv_add_tier(&inv, GOOD_SILK, TIER_EPIC, 2);
+        CHECK(inv.count[GOOD_SILK] == 7 && inv_tier(&inv, GOOD_SILK, TIER_EPIC) == 2 && inv_tier(&inv, GOOD_SILK, TIER_COMMON) == 5, "tiers add up");
+        inv.count[GOOD_SILK] -= 6;   /* old code taking totals: Common goes first, then Epic */
+        CHECK(inv_tier(&inv, GOOD_SILK, TIER_EPIC) == 1 && inv_tier(&inv, GOOD_SILK, TIER_COMMON) == 0, "shrinking totals keep the finest");
+        CHECK(inv_tier(&inv, GOOD_GROAT, TIER_RARE) == 0 && !good_has_tiers(GOOD_GROAT) && !good_has_tiers(GOOD_PACKHORSE), "coins and animals have no tiers");
+        CHECK(tier_price(100, TIER_MYTHIC) == 1000 && tier_price(100, TIER_COMMON) == 100, "tier prices");
+
+        Inventory stock = { 0 }, me = { 0 }, hid = { 0 };
+        inv_add_tier(&stock, GOOD_SILK, TIER_COMMON, 3);
+        inv_add_tier(&stock, GOOD_SILK, TIER_LEGENDARY, 1);
+        Basket b = { 0 };
+        CHECK(trade_move(&b, &hid, &stock, &me, GOOD_SILK, TIER_LEGENDARY, SPOT_THEIR_GOODS, SPOT_THEIR_OFFER, 5) == 1 &&
+              basket_tier(b.buy, b.buyFine, GOOD_SILK, TIER_LEGENDARY) == 1 && basket_tier(b.buy, b.buyFine, GOOD_SILK, TIER_COMMON) == 0,
+              "a Legendary unit moves on its own");
+        CHECK(trade_spot_count(&b, &hid, &stock, &me, GOOD_SILK, TIER_LEGENDARY, SPOT_THEIR_GOODS) == 0 &&
+              trade_spot_count(&b, &hid, &stock, &me, GOOD_SILK, TIER_COMMON, SPOT_THEIR_GOODS) == 3, "spots count by tier");
     }
 
     /* Making an offer: the coins on the table against their price, through
@@ -1980,6 +2007,7 @@ int main(int argc, char **argv)
             /* Trading from the hold: its goods, your purse, its capacity. */
             Npc *seller = &hw.npcs[hw.cities[city[LUB]].firstNpc];
             npc_restock(&hw, seller, 1);
+            untier(&seller->stock);
             int heavy = -1;
             for (int g = COIN_COUNT; g < GOOD_COUNT; g++)
                 if (seller->stock.count[g] && GOODS[g].weight > 0 && !GOODS[g].carry &&

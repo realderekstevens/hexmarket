@@ -64,17 +64,38 @@ bool good_is_coin(int good);
 /* Base capacity of a merchant on foot, before pack animals. */
 #define BASE_CARRY 20
 
+/* Item tiers: any unit of a good (not coins or animals) may be finer than
+ * usual and worth more. Inventories keep the total in count[] and the finer
+ * units in fine[good][tier] (tier >= 1; [0] unused); the rest are Common.
+ * Code that only adds and removes totals keeps working: when a total drops
+ * below its fine units, the lowest fine tiers go first (see inv_tier). */
+typedef enum Tier { TIER_COMMON, TIER_RARE, TIER_EPIC, TIER_LEGENDARY, TIER_MYTHIC, TIER_COUNT } Tier;
+
 typedef struct Inventory {
     int count[GOOD_COUNT];
     int fixedCapacity;      /* > 0: a ship's hold, whose capacity is this whatever
                              * animals it holds (0 for a caravan) */
+    int fine[GOOD_COUNT][TIER_COUNT];
 } Inventory;
+
+const char *tier_name(int tier);
+float tier_mult(int tier);                      /* value multiplier: 1 .. 10 */
+int   tier_price(int price, int tier);          /* a unit price at this tier */
+bool  good_has_tiers(int good);                 /* not coins, not pack animals */
+/* Units of a tier held, as the total allows (Common = what's left). */
+int   inv_tier(const Inventory *inv, int good, int tier);
+void  inv_add_tier(Inventory *inv, int good, int tier, int n);
+int   inv_take_tier(Inventory *inv, int good, int tier, int n);   /* returns how many */
+/* Takes n units, Common first then the finer tiers upward; moved[] (may be
+ * NULL) gets how many of each tier left. Returns how many. */
+int   inv_take_any(Inventory *inv, int good, int n, int *moved);
+void  inv_tiers_normalise(Inventory *inv);      /* stores what inv_tier reports */
 
 int   inv_purse(const Inventory *inv);          /* total coin value, pennies */
 void  inv_set_purse(Inventory *inv, int value); /* re-mint as ducats/groats/pennies */
 float inv_weight(const Inventory *inv);
 int   inv_capacity(const Inventory *inv);
-int   inv_goods_value(const Inventory *inv);    /* base value of non-coin goods */
+int   inv_goods_value(const Inventory *inv);    /* base value of non-coin goods, tiers counted */
 
 /* Paying with coins. worth[g] is what each coin counts for (0 = not a coin).
  * coins_settle picks the payer's coins for `amount`: exactly if the payee

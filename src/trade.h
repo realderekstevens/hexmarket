@@ -20,7 +20,14 @@ struct World;
 typedef struct Basket {
     int buy[GOOD_COUNT];    /* from the NPC */
     int sell[GOOD_COUNT];   /* to the NPC */
+    /* Of those, the finer units by tier (>= 1; [0] unused), as in Inventory;
+     * the rest are Common. Coins and animals have none. */
+    int buyFine[GOOD_COUNT][TIER_COUNT];
+    int sellFine[GOOD_COUNT][TIER_COUNT];
 } Basket;
+
+/* Units of a tier on one side of a basket. */
+int basket_tier(const int *total, const int (*fine)[TIER_COUNT], int good, int tier);
 
 typedef struct DealQuote {
     int buyTotal;           /* what the NPC asks for the goods you take */
@@ -75,15 +82,15 @@ OfferResult trade_offer(const struct World *w, Npc *n, Inventory *player, Basket
 /* The places a good can sit on the trading screen. */
 typedef enum TradeSpot { SPOT_THEIR_GOODS, SPOT_THEIR_OFFER, SPOT_YOUR_GOODS, SPOT_YOUR_OFFER, SPOT_CONCEALED, SPOT_COUNT } TradeSpot;
 
-/* How many of a good sit in a spot right now. concealed[] holds goods kept
+/* How many of a good at a tier sit in a spot right now. concealed holds goods kept
  * out of the trader's sight; they stay in your pack but can't be offered. */
-int trade_spot_count(const Basket *b, const int *concealed, const Inventory *npcStock, const Inventory *player, int good, TradeSpot spot);
+int trade_spot_count(const Basket *b, const Inventory *concealed, const Inventory *npcStock, const Inventory *player, int good, int tier, TradeSpot spot);
 /* Whether goods may move from one spot to another: each inventory with its
  * own offer, and your goods with Concealed (not coins). */
 bool trade_move_allowed(int good, TradeSpot from, TradeSpot to);
 /* Moves up to count of a good; returns how many moved. Clicks and drags both
  * come through here. Prices, weight and the law are checked by trade_quote. */
-int trade_move(Basket *b, int *concealed, const Inventory *npcStock, const Inventory *player, int good, TradeSpot from, TradeSpot to, int count);
+int trade_move(Basket *b, Inventory *concealed, const Inventory *npcStock, const Inventory *player, int good, int tier, TradeSpot from, TradeSpot to, int count);
 
 /* Fingerprint of a basket, to notice when it changes. */
 uint32_t trade_basket_sig(const Basket *b);

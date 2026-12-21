@@ -336,8 +336,9 @@ int cargo_move(Player *p, int ship, int good, int n, bool toHold)
     if (n > can) n = can;
     if (n <= 0) return 0;
     Inventory *from = toHold ? &p->inv : &p->ships[ship].hold, *to = toHold ? &p->ships[ship].hold : &p->inv;
-    from->count[good] -= n;
-    to->count[good] += n;
+    int moved[TIER_COUNT];   /* Common first, finer tiers after; each keeps its tier */
+    n = inv_take_any(from, good, n, moved);
+    for (int t = 0; t < TIER_COUNT; t++) inv_add_tier(to, good, t, moved[t]);
     return n;
 }
 
@@ -355,7 +356,7 @@ void cargo_trade_commit(Player *p, int ship, Inventory *store)
     for (int g = 0; g < GOOD_COUNT; g++) {
         if (good_is_coin(g)) p->inv.count[g] = store->count[g];
         else if (GOODS[g].carry > 0) p->inv.count[g] += store->count[g];   /* animals bought go to the caravan */
-        else s->hold.count[g] = store->count[g];
+        else { s->hold.count[g] = store->count[g]; memcpy(s->hold.fine[g], store->fine[g], sizeof s->hold.fine[g]); }
     }
     s->hold.fixedCapacity = 0;
     *store = cargo_trade_store(p, ship);

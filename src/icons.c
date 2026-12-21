@@ -175,17 +175,38 @@ int icon_tile_cells(int good)
     return (good_has_tag(good, TAG_ANIMAL) || good_has_tag(good, TAG_TIMBER)) ? 2 : 1;
 }
 
+/* MMO-style tier colours: the same in every palette, so they read at a glance. */
+Color tier_color(int tier)
+{
+    static const Color C[TIER_COUNT] = { { 200, 204, 212, 255 }, { 76, 155, 255, 255 }, { 176, 103, 245, 255 },
+                                         { 255, 154, 46, 255 }, { 255, 77, 109, 255 } };
+    return tier >= 0 && tier < TIER_COUNT ? C[tier] : C[0];
+}
+
 void ui_good_tile(Clay_ElementId id, int good, int count, float cell, float gap, int state)
+{
+    ui_good_tile_tier(id, good, TIER_COMMON, count, cell, gap, state);
+}
+
+void ui_good_tile_tier(Clay_ElementId id, int good, int tier, int count, float cell, float gap, int state)
 {
     int n = icon_tile_cells(good);
     float size = cell * n + gap * (n - 1);
-    static const Color FRAME[] = { { 76, 86, 106, 255 }, { 136, 192, 208, 255 }, { 136, 192, 208, 255 }, { 191, 97, 106, 255 } };
+    Color FRAME[] = { NORD3, NORD8, NORD8, { 191, 97, 106, 255 } };
     Color bg = state == TILE_SELECTED ? dim(NORD10, 90) : (state == TILE_HOVER ? NORD2 : NORD1);
     if (state == TILE_REFUSED) bg = dim((Color){ 191, 97, 106, 255 }, 60);
+    Color frame = FRAME[state];
+    int width = state == TILE_NORMAL ? 1 : 2;
+    if (tier > 0 && state != TILE_REFUSED) {   /* the tier's colour on the frame and a wash behind the icon */
+        Color tc = tier_color(tier);
+        frame = state == TILE_NORMAL ? tc : ColorBrightness(tc, 0.35f);
+        width = tier >= TIER_LEGENDARY ? 3 : 2;
+        bg = ColorLerp(bg, tc, state == TILE_HOVER ? 0.30f : 0.18f);
+    }
     CLAY({ .id = id,
            .layout = { .sizing = { CLAY_SIZING_FIXED(size), CLAY_SIZING_FIXED(size) }, .padding = CLAY_PADDING_ALL(3) },
            .backgroundColor = cc(bg), .cornerRadius = CLAY_CORNER_RADIUS(8),
-           .border = { .color = cc(FRAME[state]), .width = CLAY_BORDER_OUTSIDE(state == TILE_NORMAL ? 1 : 2) } }) {
+           .border = { .color = cc(frame), .width = CLAY_BORDER_OUTSIDE(width) } }) {
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) },
                            .childAlignment = { .x = CLAY_ALIGN_X_RIGHT, .y = CLAY_ALIGN_Y_BOTTOM } },
                .image = { .imageData = (void *)icon_image(good) } }) {

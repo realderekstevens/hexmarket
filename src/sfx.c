@@ -127,6 +127,13 @@ static Sound make(SfxKind k)
         partials(buf, n, 0, f, a, tau, 2);
         for (int g = 0; g < 6; g++) noise(buf, n, 0.02f + 0.015f * g, 0.08f, 0.8f, 0.001f, 0.004f);
     } break;
+    case SFX_CHIME: {  /* a rising three-note bell */
+        const float base[] = { 1046.5f, 1318.5f, 1568.0f };
+        for (int k = 0; k < 3; k++) {
+            const float f[] = { base[k], base[k] * 2.01f, base[k] * 3.03f }, a[] = { 0.4f, 0.15f, 0.06f }, tau[] = { 0.35f, 0.2f, 0.1f };
+            partials(buf, n, 0.07f * k, f, a, tau, 3);
+        }
+    } break;
     case SFX_REFUSE:
         thump(buf, n, 0, 150, 85, 0.6f, 0.07f);
         thump(buf, n, 0.09f, 120, 70, 0.45f, 0.07f);

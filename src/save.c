@@ -193,6 +193,24 @@ bool save_write_version(const char *path, const World *w, const Player *p, int v
         ok = fwrite(&n, sizeof n, 1, f) == 1;
         for (int r = 0; ok && r < n; r++) { int32_t d = w->realms[r].mendDays; ok = fwrite(&d, sizeof d, 1, f) == 1; }
     }
+    if (ok && version >= 11) {  /* item tiers: count, then (owner, good, tier, units); owner 0 you, 1+ship, 100+trader */
+        int32_t n = 0;
+        for (int pass = 0; pass < 2 && ok; pass++) {
+            if (pass == 1) ok = fwrite(&n, sizeof n, 1, f) == 1;
+            for (int o = 0; ok && o < 100 + w->npcCount; o++) {
+                const Inventory *inv = o == 0 ? &p->inv : o <= p->shipCount ? &p->ships[o - 1].hold : o >= 100 ? &w->npcs[o - 100].stock : NULL;
+                if (!inv) continue;
+                for (int g = 0; ok && g < GOOD_COUNT; g++)
+                    for (int t = 1; ok && t < TIER_COUNT; t++) {
+                        int k = inv_tier(inv, g, t);
+                        if (k <= 0) continue;
+                        if (pass == 0) { n++; continue; }
+                        int32_t rec[4] = { o, g, t, k };
+                        ok = fwrite(rec, sizeof rec, 1, f) == 1;
+                    }
+            }
+        }
+    }
     ok = (fclose(f) == 0) && ok;
     if (!ok) { remove(tmp); return false; }
 #ifdef _WIN32
@@ -300,6 +318,7 @@ bool save_read(const char *path, World *w, Player *p)
     SavedNpc *sn = calloc(w->npcCount ? w->npcCount : 1, sizeof(SavedNpc));
     bool ok = read_player(f, goods, &sp) && valid_player(w, &sp);
     Ship ships[MAX_SHIPS];
+    memset(ships, 0, sizeof ships);
     int32_t shipCount = 0;
     if (ok && version >= 5) {
         ok = fread(&shipCount, sizeof shipCount, 1, f) == 1 && shipCount >= 0 && shipCount <= MAX_SHIPS;
@@ -355,6 +374,14 @@ bool save_read(const char *path, World *w, Player *p)
         ok = fread(&n, sizeof n, 1, f) == 1 && n == w->realmCount && n <= WORLD_MAX_REALMS;
         for (int r = 0; ok && r < n; r++) ok = fread(&mend[r], sizeof mend[r], 1, f) == 1 && mend[r] >= 0 && mend[r] <= 10000;
     }
+    int32_t tierN = 0, (*tiers)[4] = NULL;
+    if (ok && version >= 11) {
+        ok = fread(&tierN, sizeof tierN, 1, f) == 1 && tierN >= 0 && tierN < 1000000;
+        tiers = calloc((size_t)(tierN ? tierN : 1), sizeof *tiers);
+        for (int i = 0; ok && i < tierN; i++)
+            ok = fread(tiers[i], sizeof tiers[i], 1, f) == 1 && tiers[i][1] >= 0 && tiers[i][1] < GOOD_COUNT &&
+                 tiers[i][2] >= 1 && tiers[i][2] < TIER_COUNT && tiers[i][3] > 0;
+    }
     fclose(f);
     if (ok) {
         for (int r = 0; r < w->realmCount; r++) w->realms[r].minted = minted[r];
@@ -375,7 +402,18 @@ bool save_read(const char *path, World *w, Player *p)
         }
         for (int c = 0; c < w->cityCount; c++) memcpy(w->cities[c].surplus, surplus[c], sizeof w->cities[c].surplus);
         w->supplyDay = supplyHdr[0];
+        /* Tiers: totals are loaded, so only the fine counts are set. */
+        memset(p->inv.fine, 0, sizeof p->inv.fine);
+        for (int i = 0; i < p->shipCount; i++) memset(p->ships[i].hold.fine, 0, sizeof p->ships[i].hold.fine);
+        for (int i = 0; i < w->npcCount; i++) memset(w->npcs[i].stock.fine, 0, sizeof w->npcs[i].stock.fine);
+        for (int i = 0; i < tierN; i++) {
+            int o = tiers[i][0];
+            Inventory *inv = o == 0 ? &p->inv : (o >= 1 && o <= p->shipCount) ? &p->ships[o - 1].hold
+                           : (o >= 100 && o - 100 < w->npcCount) ? &w->npcs[o - 100].stock : NULL;
+            if (inv) inv->fine[tiers[i][1]][tiers[i][2]] = tiers[i][3];
+        }
     }
+    free(tiers);
     free(surplus);
     free(cond);
     free(sn);

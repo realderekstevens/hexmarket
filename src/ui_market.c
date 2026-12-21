@@ -255,12 +255,18 @@ static struct { int spot; double t0; bool bad; } g_flash = { -1, 0, false };
 
 static bool g_escUsed;      /* Esc cancelled a drag this frame, so don't leave */
 
+/* A tile holds one good at one tier: its item key. */
+#define ITEM(g, t) ((g) + (t) * GOOD_COUNT)
+#define IG(it) ((it) % GOOD_COUNT)
+#define IT(it) ((it) / GOOD_COUNT)
+#define ITEM_COUNT (GOOD_COUNT * TIER_COUNT)
+
 static Clay_ElementId tile_id(TradeSpot spot, int g) { return Clay_GetElementIdWithIndex(ui_str(TILE_IDS[spot]), (uint32_t)g); }
 static Clay_ElementId zone_id(TradeSpot spot) { return Clay_GetElementId(ui_str(ZONE_IDS[spot])); }
 
 static int spot_count(App *app, const Npc *n, int g, TradeSpot spot)
 {
-    return trade_spot_count(&app->market.basket, app->market.concealed, &n->stock, app_market_inventory(app), g, spot);
+    return trade_spot_count(&app->market.basket, &app->market.concealed, &n->stock, app_market_inventory(app), IG(g), IT(g), spot);
 }
 
 /* How many a drag or click moves: Ctrl the whole stack, Shift five, else one. */
@@ -271,8 +277,9 @@ static int move_amount(App *app, const Npc *n, int g, TradeSpot from)
 }
 
 /* Why `to` won't take this good, in the trader's words; NULL if it will. */
-static const char *move_refusal(App *app, Npc *n, int g, TradeSpot from, TradeSpot to, int count)
+static const char *move_refusal(App *app, Npc *n, int item, TradeSpot from, TradeSpot to, int count)
 {
+    int g = IG(item);
     static char line[160];
     World *w = &app->world;
     if (to == SPOT_YOUR_OFFER && !good_is_coin(g) && !npc_will_buy(w, n, g)) {
@@ -282,19 +289,19 @@ static const char *move_refusal(App *app, Npc *n, int g, TradeSpot from, TradeSp
     }
     if (to == SPOT_THEIR_OFFER && !good_is_coin(g) && GOODS[g].weight > 0) {
         Basket b = app->market.basket;
-        int hidden[GOOD_COUNT];
-        memcpy(hidden, app->market.concealed, sizeof hidden);
-        trade_move(&b, hidden, &n->stock, app_market_inventory(app), g, from, to, count);
+        Inventory hidden = app->market.concealed;
+        trade_move(&b, &hidden, &n->stock, app_market_inventory(app), g, IT(item), from, to, count);
         if (!trade_quote(w, n, app_market_inventory(app), &b).fits)
             return app->market.from >= 0 ? "\"Your hold won't take all that.\"" : "\"You'll never carry all that. Get yourself a packhorse.\"";
     }
     return NULL;
 }
 
-static void do_move(App *app, Npc *n, int g, TradeSpot from, TradeSpot to, int count)
+static void do_move(App *app, Npc *n, int item, TradeSpot from, TradeSpot to, int count)
 {
     Market *m = &app->market;
-    const char *no = move_refusal(app, n, g, from, to, count);
+    int g = IG(item), tier = IT(item);
+    const char *no = move_refusal(app, n, item, from, to, count);
     if (no) {
         snprintf(m->npcLine, sizeof m->npcLine, "%s", no);
         react(n, m->npc, EXPR_STERN, MOOD_REFUSED);
@@ -302,16 +309,17 @@ static void do_move(App *app, Npc *n, int g, TradeSpot from, TradeSpot to, int c
         g_flash.spot = to; g_flash.t0 = GetTime(); g_flash.bad = true;
         return;
     }
-    if (!trade_move(&m->basket, m->concealed, &n->stock, app_market_inventory(app), g, from, to, count)) return;
+    if (!trade_move(&m->basket, &m->concealed, &n->stock, app_market_inventory(app), g, tier, from, to, count)) return;
     /* Bigger moves land heavier: louder and a touch lower. */
     float heft = fminf(1.0f, 0.55f + 0.12f * log2f((float)count + 1));
     sfx_play_good(g, heft, 1.05f - 0.08f * heft);
+    if (tier >= TIER_EPIC) sfx_play(SFX_CHIME, 0.35f + 0.15f * (tier - TIER_EPIC), 1.0f + 0.12f * (tier - TIER_EPIC));
     g_flash.spot = to; g_flash.t0 = GetTime(); g_flash.bad = false;
     if (g_land.t0 != GetTime()) {   /* not set by a drop this frame */
         /* A click (no drag): fly from the tile it left. */
-        Clay_ElementData d = Clay_GetElementData(tile_id(from, g));
+        Clay_ElementData d = Clay_GetElementData(tile_id(from, item));
         float sc = app->uiScale;
-        g_land = (LandFx){ .active = true, .good = g, .to = to, .t0 = GetTime(),
+        g_land = (LandFx){ .active = true, .good = item, .to = to, .t0 = GetTime(),
                                    .from = { d.boundingBox.x * sc, d.boundingBox.y * sc }, .size = d.boundingBox.width * sc };
     }
     /* Offering something they like or dislike shows on their face. */
@@ -344,7 +352,7 @@ static void drag_update(App *app, Npc *n)
     if (!g_drag.active && Vector2Distance(mp, g_drag.pressPos) > 6 * s) {
         g_drag.active = true;
         g_drag.pos = (Vector2){ g_drag.origin.x, g_drag.origin.y };
-        sfx_play_good(g_drag.good, 0.3f, 1.3f);   /* a light lift */
+        sfx_play_good(IG(g_drag.good), 0.3f, 1.3f);   /* a light lift */
     }
 
     int amount = g_drag.active ? move_amount(app, n, g_drag.good, g_drag.from) : 0;
@@ -352,7 +360,7 @@ static void drag_update(App *app, Npc *n)
     g_drag.refusal = NULL;
     if (g_drag.active) {
         for (int sp = 0; sp < SPOT_COUNT; sp++)
-            if (trade_move_allowed(g_drag.good, g_drag.from, (TradeSpot)sp) && Clay_PointerOver(zone_id((TradeSpot)sp))) g_drag.target = sp;
+            if (trade_move_allowed(IG(g_drag.good), g_drag.from, (TradeSpot)sp) && Clay_PointerOver(zone_id((TradeSpot)sp))) g_drag.target = sp;
         if (g_drag.target >= 0) g_drag.refusal = move_refusal(app, n, g_drag.good, g_drag.from, (TradeSpot)g_drag.target, amount);
     }
     if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
@@ -364,7 +372,7 @@ static void drag_update(App *app, Npc *n)
         } else {
             /* Refused, or dropped on nothing: it glides home. */
             if (g_drag.target >= 0) do_move(app, n, g_drag.good, g_drag.from, (TradeSpot)g_drag.target, amount);
-            else sfx_play_good(g_drag.good, 0.25f, 0.9f);
+            else sfx_play_good(IG(g_drag.good), 0.25f, 0.9f);
             g_land = (LandFx){ .active = true, .refused = true, .good = g_drag.good, .to = g_drag.from, .t0 = GetTime(),
                                        .from = g_drag.pos, .size = g_drag.origin.width, .back = g_drag.origin };
         }
@@ -378,7 +386,7 @@ static void tile(App *app, Npc *n, TradeSpot spot, int g, int count, bool refuse
     bool hover = ui_hovered(id) && !g_drag.active;
     if (hover) { g_hover.active = true; g_hover.good = g; g_hover.spot = spot; }
     bool lifted = g_drag.active && g_drag.from == spot && g_drag.good == g;
-    ui_good_tile(id, g, count, TILE_CELL, TILE_GAP, refused ? TILE_REFUSED : (hover || lifted ? TILE_HOVER : TILE_NORMAL));
+    ui_good_tile_tier(id, IG(g), IT(g), count, TILE_CELL, TILE_GAP, refused ? TILE_REFUSED : (hover || lifted ? TILE_HOVER : TILE_NORMAL));
     if (hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && !g_drag.pressed) {
         float s = app->uiScale;
         Clay_ElementData d = Clay_GetElementData(id);
@@ -402,22 +410,25 @@ static void tile(App *app, Npc *n, TradeSpot spot, int g, int count, bool refuse
  * rows of GRID_COLS (coins first). Shows every good the spot holds. */
 static void tile_grid(App *app, Npc *n, TradeSpot spot, const bool *refused)
 {
-    int big[GOOD_COUNT], small[GOOD_COUNT], count[GOOD_COUNT], nb = 0, ns = 0;
-    for (int g = 0; g < GOOD_COUNT; g++) {
-        count[g] = spot_count(app, n, g, spot);
-        if (count[g] <= 0) continue;
-        if (icon_tile_cells(g) > 1) big[nb++] = g; else small[ns++] = g;
-    }
+    static int big[ITEM_COUNT], small[ITEM_COUNT], count[ITEM_COUNT];
+    int nb = 0, ns = 0;
+    for (int g = 0; g < GOOD_COUNT; g++)
+        for (int t = TIER_COUNT - 1; t >= 0; t--) {   /* the finest of a good first */
+            int it = ITEM(g, t);
+            count[it] = spot_count(app, n, it, spot);
+            if (count[it] <= 0) continue;
+            if (icon_tile_cells(g) > 1) big[nb++] = it; else small[ns++] = it;
+        }
     const int bigPerRow = GRID_COLS / 2;
     CLAY({ .layout = { .childGap = TILE_GAP, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
         for (int i = 0; i < nb; i += bigPerRow) {
             CLAY({ .layout = { .childGap = TILE_GAP } }) {
-                for (int j = i; j < nb && j < i + bigPerRow; j++) tile(app, n, spot, big[j], count[big[j]], refused && refused[big[j]]);
+                for (int j = i; j < nb && j < i + bigPerRow; j++) tile(app, n, spot, big[j], count[big[j]], refused && refused[IG(big[j])]);
             }
         }
         for (int i = 0; i < ns; i += GRID_COLS) {
             CLAY({ .layout = { .childGap = TILE_GAP } }) {
-                for (int j = i; j < ns && j < i + GRID_COLS; j++) tile(app, n, spot, small[j], count[small[j]], refused && refused[small[j]]);
+                for (int j = i; j < ns && j < i + GRID_COLS; j++) tile(app, n, spot, small[j], count[small[j]], refused && refused[IG(small[j])]);
             }
         }
     }
@@ -425,7 +436,7 @@ static void tile_grid(App *app, Npc *n, TradeSpot spot, const bool *refused)
 
 static bool spot_empty(App *app, const Npc *n, TradeSpot spot)
 {
-    for (int g = 0; g < GOOD_COUNT; g++) if (spot_count(app, n, g, spot) > 0) return false;
+    for (int it = 0; it < ITEM_COUNT; it++) if (spot_count(app, n, it, spot) > 0) return false;
     return true;
 }
 
@@ -455,7 +466,7 @@ static ZoneLook zone_look(TradeSpot spot, Color bg, Color edge, unsigned char bg
         Color c = g_flash.bad ? BAD_BADGE : NORD8;
         return (ZoneLook){ cca(c, (unsigned char)(70 * k)), cca(c, (unsigned char)(255 * k)), 2 };
     }
-    if (!g_drag.active || !trade_move_allowed(g_drag.good, g_drag.from, spot)) return z;
+    if (!g_drag.active || !trade_move_allowed(IG(g_drag.good), g_drag.from, spot)) return z;
     if (g_drag.target != (int)spot) {   /* a gentle pulse on every zone that would take it */
         float p = 0.5f + 0.5f * sinf((float)GetTime() * 6.0f);
         return (ZoneLook){ cca(bg, bgAlpha), cca(NORD8, (unsigned char)(90 + 90 * p)), 2 };
@@ -513,8 +524,10 @@ void ui_market_fake_react(App *app, int expression)
 
 /* A tile drawn by hand over everything: the icon on its plate, scaled about
  * its centre, turned, with an optional count badge. */
-static void draw_float_tile(int good, Rectangle r, float scale, float rot, Color edge, float shadow, int count, float s)
+static void draw_float_tile(int item, Rectangle r, float scale, float rot, Color edge, float shadow, int count, float s)
 {
+    int good = IG(item), tier = IT(item);
+    if (tier > 0 && edge.r == NORD8.r && edge.g == NORD8.g && edge.b == NORD8.b) edge = Fade(tier_color(tier), edge.a / 255.0f);
     Vector2 c = { r.x + r.width / 2, r.y + r.height / 2 };
     float w = r.width * scale, h = r.height * scale;
     if (shadow > 0) {   /* falls further away the higher it's held */
@@ -587,10 +600,13 @@ static void draw_landing(App *app)
     float ring = dest.width * (0.55f + 0.6f * ease_out(u));
     DrawRing(c, ring - 2 * s, ring, 0, 360, 48, Fade(NORD8, 0.5f * (1 - u)));
     /* Motes: coins sparkle gold, everything else puffs dust. */
-    bool coin = good_is_coin(g_land.good);
-    Color mote = coin ? NORD13 : NORD4;
-    for (int i = 0; i < 8; i++) {
-        float a = (i / 8.0f) * 2 * PI + g_land.good * 0.7f;
+    bool coin = good_is_coin(IG(g_land.good));
+    int tier = IT(g_land.good);
+    Color mote = tier > 0 ? tier_color(tier) : coin ? NORD13 : NORD4;
+    int motes = 8 + 6 * tier;   /* finer goods land with more of a flourish */
+    if (tier > 0) DrawRing(c, ring * 1.25f - 3 * s, ring * 1.25f, 0, 360, 48, Fade(tier_color(tier), 0.45f * (1 - u)));
+    for (int i = 0; i < motes; i++) {
+        float a = (i / (float)motes) * 2 * PI + g_land.good * 0.7f;
         float dist = dest.width * (0.45f + 0.5f * ease_out(u));
         Vector2 p = { c.x + cosf(a) * dist, c.y + sinf(a) * dist * 0.8f - (coin ? 10 * s * u : 0) };
         DrawCircleV(p, (coin ? 2.6f : 3.2f) * s * (1 - u), Fade(mote, 0.8f * (1 - u)));
@@ -622,7 +638,7 @@ void ui_market_overlay(App *app)
     Npc *n = &app->world.npcs[app->market.npc];
     float s = app->uiScale, dt = fminf(GetFrameTime(), 0.05f);
     Vector2 mp = GetMousePosition();
-    int cells = icon_tile_cells(g_drag.good);
+    int cells = icon_tile_cells(IG(g_drag.good));
     float size = (TILE_CELL * cells + TILE_GAP * (cells - 1)) * s;
     if (g_drag.origin.width <= 0) g_drag.origin = (Rectangle){ mp.x - size / 2, mp.y - size / 2, size, size };
     Vector2 grab = g_drag.grab.x < 0 ? (Vector2){ size / 2, size / 2 } : g_drag.grab;
@@ -996,7 +1012,7 @@ static void tooltip(App *app)
     if (!g_hover.active || app->market.npc < 0) return;
     World *w = &app->world;
     Npc *n = &w->npcs[app->market.npc];
-    int g = g_hover.good;
+    int g = IG(g_hover.good), tier = IT(g_hover.good);
     bool theirs = g_hover.spot == SPOT_THEIR_OFFER || g_hover.spot == SPOT_THEIR_GOODS;
     float s = app->uiScale;
     Vector2 mp = GetMousePosition();
@@ -1013,12 +1029,18 @@ static void tooltip(App *app)
                        .layoutDirection = CLAY_TOP_TO_BOTTOM },
            .backgroundColor = cc(NORD0), .cornerRadius = CLAY_CORNER_RADIUS(8),
            .border = { .color = cc(NORD3), .width = CLAY_BORDER_OUTSIDE(1) } }) {
-        CLAY_TEXT(ui_str(GOODS[g].name), ui_text(FONT_BOLD, 17, NORD6));
+        CLAY_TEXT(ui_str(GOODS[g].name), ui_text(FONT_BOLD, 17, tier > 0 ? tier_color(tier) : NORD6));
+        if (good_has_tiers(g)) {
+            char tl[64];
+            if (tier > 0) snprintf(tl, sizeof tl, "%s · worth %gx", tier_name(tier), tier_mult(tier));
+            else snprintf(tl, sizeof tl, "%s", tier_name(tier));
+            CLAY_TEXT(ui_fmt("%s", tl), ui_text(FONT_MEDIUM, 14, tier > 0 ? tier_color(tier) : dim(NORD4, 170)));
+        }
         CLAY({ .layout = { .childGap = 8, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
             if (good_is_coin(g)) CLAY_TEXT(ui_fmt("Worth %d d each here", coin_worth(w, trade_city(n), g)), ui_text(FONT_MEDIUM, 15, NORD13));
             else if (!buys) CLAY_TEXT(CLAY_STRING("They won't buy this"), ui_text(FONT_MEDIUM, 15, BAD_BADGE));
             else CLAY_TEXT(ui_fmt("%s %s each", theirs ? "They sell at" : "They pay",
-                                  ui_thousands(theirs ? npc_sell_price(w, n, g) : npc_buy_price(w, n, g), " d").chars),
+                                  ui_thousands(tier_price(theirs ? npc_sell_price(w, n, g) : npc_buy_price(w, n, g), tier), " d").chars),
                            ui_text(FONT_MEDIUM, 15, NORD13));
             if (!good_is_coin(g)) bias_badge(npc_bias(w, n, g), theirs);
         }

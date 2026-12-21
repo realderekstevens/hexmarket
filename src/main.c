@@ -84,7 +84,7 @@ void app_market_set_source(App *app, int ship)
     Market *m = &app->market;
     app_market_commit(app);
     memset(&m->basket, 0, sizeof m->basket);
-    memset(m->concealed, 0, sizeof m->concealed);
+    memset(&m->concealed, 0, sizeof m->concealed);
     memset(&m->haggle, 0, sizeof m->haggle);
     m->status[0] = 0;
     const Player *p = &app->player;

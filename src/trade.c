@@ -4,14 +4,23 @@
 
 #include <string.h>
 
-int trade_spot_count(const Basket *b, const int *concealed, const Inventory *npcStock, const Inventory *player, int good, TradeSpot spot)
+int basket_tier(const int *total, const int (*fine)[TIER_COUNT], int g, int t)
 {
+    if (!good_has_tiers(g)) return t == 0 ? total[g] : 0;
+    int sum = 0;
+    for (int k = 1; k < TIER_COUNT; k++) sum += fine[g][k];
+    return t == 0 ? total[g] - sum : fine[g][t];
+}
+
+int trade_spot_count(const Basket *b, const Inventory *concealed, const Inventory *npcStock, const Inventory *player, int good, int tier, TradeSpot spot)
+{
+    int buy = basket_tier(b->buy, b->buyFine, good, tier), sell = basket_tier(b->sell, b->sellFine, good, tier);
     switch (spot) {
-    case SPOT_THEIR_GOODS: return npcStock->count[good] - b->buy[good];
-    case SPOT_THEIR_OFFER: return b->buy[good];
-    case SPOT_YOUR_GOODS:  return player->count[good] - b->sell[good] - concealed[good];
-    case SPOT_YOUR_OFFER:  return b->sell[good];
-    case SPOT_CONCEALED:   return concealed[good];
+    case SPOT_THEIR_GOODS: return inv_tier(npcStock, good, tier) - buy;
+    case SPOT_THEIR_OFFER: return buy;
+    case SPOT_YOUR_GOODS:  return inv_tier(player, good, tier) - sell - inv_tier(concealed, good, tier);
+    case SPOT_YOUR_OFFER:  return sell;
+    case SPOT_CONCEALED:   return inv_tier(concealed, good, tier);
     default: return 0;
     }
 }
@@ -28,17 +37,22 @@ bool trade_move_allowed(int good, TradeSpot from, TradeSpot to)
     }
 }
 
-int trade_move(Basket *b, int *concealed, const Inventory *npcStock, const Inventory *player, int good, TradeSpot from, TradeSpot to, int count)
+int trade_move(Basket *b, Inventory *concealed, const Inventory *npcStock, const Inventory *player, int good, int tier, TradeSpot from, TradeSpot to, int count)
 {
+    if (!good_has_tiers(good)) tier = 0;
     if (count <= 0 || !trade_move_allowed(good, from, to)) return 0;
-    int have = trade_spot_count(b, concealed, npcStock, player, good, from);
+    int have = trade_spot_count(b, concealed, npcStock, player, good, tier, from);
     int n = count < have ? count : have;
     if (n <= 0) return 0;
     /* Each spot except the two inventories is a counter; the inventories are
      * whatever the counters leave. */
-    int *slot[SPOT_COUNT] = { NULL, &b->buy[good], NULL, &b->sell[good], &concealed[good] };
-    if (slot[from]) *slot[from] -= n;
-    if (slot[to]) *slot[to] += n;
+    for (int side = 0; side < 2; side++) {
+        TradeSpot sp = side == 0 ? from : to;
+        int d = side == 0 ? -n : n;
+        if (sp == SPOT_THEIR_OFFER) { b->buy[good] += d; if (tier > 0) b->buyFine[good][tier] += d; }
+        else if (sp == SPOT_YOUR_OFFER) { b->sell[good] += d; if (tier > 0) b->sellFine[good][tier] += d; }
+        else if (sp == SPOT_CONCEALED) { if (d > 0) inv_add_tier(concealed, good, tier, d); else inv_take_tier(concealed, good, tier, -d); }
+    }
     return n;
 }
 
@@ -73,8 +87,13 @@ DealQuote trade_quote(const struct World *w, const Npc *n, const Inventory *play
     }
     for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g)) {
         if (b->buy[g] || b->sell[g]) q.empty = false;
-        q.buyTotal += b->buy[g] * npc_sell_price(w, n, g);
-        q.sellTotal += b->sell[g] * npc_buy_price(w, n, g);
+        int ask = npc_sell_price(w, n, g), bid = npc_buy_price(w, n, g);
+        for (int t = 0; t < TIER_COUNT; t++) {   /* finer units at their tier's price */
+            int bt = basket_tier(b->buy, b->buyFine, g, t), st = basket_tier(b->sell, b->sellFine, g, t);
+            q.buyTotal += bt * tier_price(ask, t);
+            q.sellTotal += st * tier_price(bid, t);
+            if (bt < 0 || st < 0 || bt > inv_tier(&n->stock, g, t) || st > inv_tier(player, g, t)) q.available = false;
+        }
         if (b->sell[g] && !npc_will_buy(w, n, g)) q.refused = true;
         if (b->buy[g] < 0 || b->sell[g] < 0 || b->buy[g] > n->stock.count[g] || b->sell[g] > player->count[g]) q.available = false;
         after.count[g] += b->buy[g] - b->sell[g];
@@ -97,6 +116,26 @@ DealQuote trade_quote(const struct World *w, const Npc *n, const Inventory *play
     return q;
 }
 
+/* Moves the basket's goods (not coins unless withCoins) between the two
+ * inventories, tier by tier. */
+static void move_goods(Npc *n, Inventory *player, const Basket *b, bool withCoins)
+{
+    for (int g = 0; g < GOOD_COUNT; g++) {
+        if (good_is_coin(g)) {
+            if (!withCoins) continue;
+            int d = b->buy[g] - b->sell[g];
+            player->count[g] += d;
+            n->stock.count[g] -= d;
+            continue;
+        }
+        for (int t = 0; t < TIER_COUNT; t++) {
+            int bt = basket_tier(b->buy, b->buyFine, g, t), st = basket_tier(b->sell, b->sellFine, g, t);
+            inv_add_tier(player, g, t, inv_take_tier(&n->stock, g, t, bt));
+            inv_add_tier(&n->stock, g, t, inv_take_tier(player, g, t, st));
+        }
+    }
+}
+
 /* Coins as placed; the deal goes through if it is short by at most
  * allowedGap (0 at their price, more after a haggle). */
 static bool execute_coins(const struct World *w, Npc *n, Inventory *player, Basket *b, int allowedGap, DealQuote *out)
@@ -106,11 +145,7 @@ static bool execute_coins(const struct World *w, Npc *n, Inventory *player, Bask
     q.ok = !q.empty && q.available && !q.refused && q.playerCanPay && q.fits;
     if (out) *out = q;
     if (!q.ok) return false;
-    for (int g = 0; g < GOOD_COUNT; g++) {   /* goods and coins exactly as placed */
-        int d = b->buy[g] - b->sell[g];
-        player->count[g] += d;
-        n->stock.count[g] -= d;
-    }
+    move_goods(n, player, b, true);   /* goods and coins exactly as placed */
     if (q.buyTotal + q.sellTotal >= TRADE_REP_MIN_VALUE) n->reputation++;
     memset(b, 0, sizeof(*b));
     return true;
@@ -185,11 +220,7 @@ bool trade_execute_at(const struct World *w, Npc *n, Inventory *player, Basket *
     if (out) *out = q;
     if (!q.ok) return false;
 
-    for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g)) {
-        int d = b->buy[g] - b->sell[g];
-        player->count[g] += d;
-        n->stock.count[g] -= d;
-    }
+    move_goods(n, player, b, false);
     /* Settle in coin: the payer's coins, change from the other side (and new
      * pennies if they're short of change). */
     if (q.net != 0) {

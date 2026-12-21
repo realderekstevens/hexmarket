@@ -1,5 +1,6 @@
 /* goods.c - goods catalogue (c. 1300 trade goods) and inventory helpers. */
 #include "goods.h"
+#include <math.h>
 #include <ctype.h>
 #include <stdio.h>
 
@@ -131,8 +132,84 @@ int inv_upkeep_per_day(const Inventory *inv)
 int inv_goods_value(const Inventory *inv)
 {
     int v = 0;
-    for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g)) v += inv->count[g] * GOODS[g].value;
+    for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g))
+        for (int t = 0; t < TIER_COUNT; t++) v += inv_tier(inv, g, t) * tier_price(GOODS[g].value, t);
     return v;
+}
+
+/* ------------------------------------------------------------ item tiers */
+
+static const char *TIER_NAMES[TIER_COUNT] = { "Common", "Rare", "Epic", "Legendary", "Mythic" };
+static const float TIER_MULT[TIER_COUNT] = { 1.0f, 1.75f, 3.0f, 5.0f, 10.0f };
+
+const char *tier_name(int t) { return t >= 0 && t < TIER_COUNT ? TIER_NAMES[t] : TIER_NAMES[0]; }
+float tier_mult(int t) { return t >= 0 && t < TIER_COUNT ? TIER_MULT[t] : 1.0f; }
+int tier_price(int price, int t) { return t <= 0 ? price : (int)lroundf(price * tier_mult(t)); }
+bool good_has_tiers(int g) { return g >= 0 && g < GOOD_COUNT && !good_is_coin(g) && GOODS[g].carry <= 0; }
+
+int inv_tier(const Inventory *inv, int g, int t)
+{
+    if (!good_has_tiers(g)) return t == 0 ? inv->count[g] : 0;
+    int left = inv->count[g] > 0 ? inv->count[g] : 0;
+    /* Finest first: a shrinking total loses Common, then Rare, and so on. */
+    for (int k = TIER_COUNT - 1; k >= 1; k--) {
+        int f = inv->fine[g][k] > 0 ? inv->fine[g][k] : 0;
+        if (f > left) f = left;
+        if (k == t) return f;
+        left -= f;
+    }
+    return left;
+}
+
+void inv_tiers_normalise(Inventory *inv)
+{
+    for (int g = 0; g < GOOD_COUNT; g++) {
+        if (!good_has_tiers(g)) { memset(inv->fine[g], 0, sizeof inv->fine[g]); continue; }
+        int f[TIER_COUNT];
+        for (int t = 1; t < TIER_COUNT; t++) f[t] = inv_tier(inv, g, t);
+        for (int t = 1; t < TIER_COUNT; t++) inv->fine[g][t] = f[t];
+        inv->fine[g][0] = 0;
+    }
+}
+
+void inv_add_tier(Inventory *inv, int g, int t, int n)
+{
+    if (n <= 0) return;
+    if (!good_has_tiers(g)) t = 0;
+    if (t > 0) {   /* settle first, so stale fine counts can't swallow these */
+        int f[TIER_COUNT];
+        for (int k = 1; k < TIER_COUNT; k++) f[k] = inv_tier(inv, g, k);
+        for (int k = 1; k < TIER_COUNT; k++) inv->fine[g][k] = f[k];
+        inv->fine[g][t] += n;
+    }
+    inv->count[g] += n;
+}
+
+int inv_take_tier(Inventory *inv, int g, int t, int n)
+{
+    int have = inv_tier(inv, g, t);
+    if (n > have) n = have;
+    if (n <= 0) return 0;
+    if (t > 0) {
+        int f[TIER_COUNT];
+        for (int k = 1; k < TIER_COUNT; k++) f[k] = inv_tier(inv, g, k);
+        for (int k = 1; k < TIER_COUNT; k++) inv->fine[g][k] = f[k];
+        inv->fine[g][t] -= n;
+    }
+    inv->count[g] -= n;
+    return n;
+}
+
+int inv_take_any(Inventory *inv, int g, int n, int *moved)
+{
+    int done = 0;
+    if (moved) memset(moved, 0, sizeof(int) * TIER_COUNT);
+    for (int t = 0; t < TIER_COUNT && done < n; t++) {
+        int k = inv_take_tier(inv, g, t, n - done);
+        if (moved) moved[t] = k;
+        done += k;
+    }
+    return done;
 }
 
 /* ------------------------------------------------ paying with coins */

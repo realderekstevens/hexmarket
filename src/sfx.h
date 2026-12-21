@@ -10,6 +10,7 @@ typedef enum SfxKind {
     SFX_COIN, SFX_CLOTH, SFX_SACK, SFX_WOOD, SFX_METAL, SFX_GLASS, SFX_LIQUID,
     SFX_FISH, SFX_PAPER, SFX_HOOVES, SFX_SMALL, SFX_FUR,
     SFX_REFUSE,                 /* a dull knock: that won't go there */
+    SFX_CHIME,                  /* a bright bell over Epic and finer goods */
     SFX_COUNT
 } SfxKind;
 
