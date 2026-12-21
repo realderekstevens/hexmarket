@@ -328,7 +328,7 @@ static void info_row(const char *label, Clay_String value, Color swatch, bool ha
 /* Colours of the classes in the townsfolk bar (people.h's PopClass order). */
 static Color pop_class_color(int cls)
 {
-    static const Color C[POP_CLASS_COUNT] = { NORD15, NORD13, NORD8, NORD14, NORD12, NORD11 };
+    const Color C[POP_CLASS_COUNT] = { NORD15, NORD13, NORD8, NORD14, NORD12, NORD11 };
     return cls >= 0 && cls < POP_CLASS_COUNT ? C[cls] : NORD4;
 }
 
@@ -1421,13 +1421,15 @@ static void maps_layout(App *app)
 static void options_layout(App *app)
 {
     Settings *st = &app->settings;
-    static bool doBack, textSel[3], showFps, fullscreen, intro, traders3d;
+    static bool doBack, textSel[3], palSel[PALETTE_COUNT], showFps, fullscreen, intro, traders3d;
     static bool synced;
     if (!synced) { showFps = st->showFps; fullscreen = st->fullscreen; intro = st->intro; traders3d = st->traders3d; synced = true; }
     if (doBack) { doBack = false; synced = false; app_close_options(app); return; }
     /* Radio behaviour for the text size toggles. */
     for (int i = 0; i < 3; i++) if (textSel[i] && i != st->textSize) { st->textSize = i; ui_textScale = (float[]){ 1.0f, 1.18f, 1.3f }[i]; }
     for (int i = 0; i < 3; i++) textSel[i] = i == st->textSize;
+    for (int i = 0; i < PALETTE_COUNT; i++) if (palSel[i] && i != st->palette) { st->palette = i; theme_set(i); }
+    for (int i = 0; i < PALETTE_COUNT; i++) palSel[i] = i == st->palette;
     st->showFps = showFps;
     st->fullscreen = fullscreen;
     st->intro = intro;
@@ -1478,6 +1480,12 @@ static void options_layout(App *app)
                 ui_control("TextSize", 0, CTRL_TOGGLE, "Normal", &textSel[0], 120, 40, false);
                 ui_control("TextSize", 1, CTRL_TOGGLE, "Large", &textSel[1], 120, 40, false);
                 ui_control("TextSize", 2, CTRL_TOGGLE, "Larger", &textSel[2], 120, 40, false);
+            }
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                CLAY_TEXT(CLAY_STRING("Colours"), ui_text(FONT_MEDIUM, 16, NORD4));
+                ui_spacer();
+                for (int i = 0; i < PALETTE_COUNT; i++)
+                    ui_control("Palette", i, CTRL_TOGGLE, theme_name(i), &palSel[i], 100, 40, false);
             }
             ui_control("OptFps", 0, CTRL_CHECKBOX, "Show frames per second in the top bar", &showFps, 0, 34, false);
             ui_control("OptFull", 0, CTRL_CHECKBOX, "Borderless fullscreen (F11)", &fullscreen, 0, 34, false);

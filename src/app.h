@@ -69,6 +69,7 @@ typedef struct Settings {
     bool intro;             /* play the raylib / Clay / raygui intro at startup */
     bool traders3d;         /* 3D traders in the market, else the pixel portraits */
     int world;              /* map index of the last world played (default: the Hanse) */
+    int palette;            /* PaletteId: Nord (default), Blue, Green, Black */
 } Settings;
 
 /* Maps on the title screen. The first is the trading game; the others are

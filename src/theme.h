@@ -1,37 +1,49 @@
-/* theme.h - Nord palette (https://www.nordtheme.com) and derived UI colours. */
+/* theme.h - UI palettes. Nord (https://www.nordtheme.com) is the default; the
+ * others are the Blue / Green / Black colour modes of buckbreaker.com. The
+ * NORD0..NORD15 names stay as colour roles, read from the palette in use:
+ *   0 panel, 1 raised panel, 2 selected, 3 rule/edge,
+ *   4..6 text (body .. headings), 7..10 accents (8 = main accent, 10 = muted),
+ *   11 red/dear, 12 orange, 13 yellow/gold, 14 green/cheap, 15 purple. */
 #ifndef THEME_H
 #define THEME_H
 
 #include "raylib.h"
 
-/* Polar Night */
-#define NORD0  (Color){  46,  52,  64, 255 }
-#define NORD1  (Color){  59,  66,  82, 255 }
-#define NORD2  (Color){  67,  76,  94, 255 }
-#define NORD3  (Color){  76,  86, 106, 255 }
-/* Snow Storm */
-#define NORD4  (Color){ 216, 222, 233, 255 }
-#define NORD5  (Color){ 229, 233, 240, 255 }
-#define NORD6  (Color){ 236, 239, 244, 255 }
-/* Frost */
-#define NORD7  (Color){ 143, 188, 187, 255 }
-#define NORD8  (Color){ 136, 192, 208, 255 }
-#define NORD9  (Color){ 129, 161, 193, 255 }
-#define NORD10 (Color){  94, 129, 172, 255 }
-/* Aurora */
-#define NORD11 (Color){ 191,  97, 106, 255 } /* red    */
-#define NORD12 (Color){ 208, 135, 112, 255 } /* orange */
-#define NORD13 (Color){ 235, 203, 139, 255 } /* yellow */
-#define NORD14 (Color){ 163, 190, 140, 255 } /* green  */
-#define NORD15 (Color){ 180, 142, 173, 255 } /* purple */
+typedef enum { PALETTE_NORD, PALETTE_BLUE, PALETTE_GREEN, PALETTE_BLACK, PALETTE_COUNT } PaletteId;
 
-/* Space behind the globe: a touch darker than nord0. */
-#define THEME_SPACE (Color){ 29, 33, 41, 255 }
+typedef struct Theme {
+    Color c[16];
+    Color space;      /* behind the globe and the title screens */
+} Theme;
 
-/* Panel fill: nord0 at ~88% so the globe glows through faintly. */
-#define THEME_PANEL       (Color){ 46, 52, 64, 225 }
-#define THEME_PANEL_RAISED (Color){ 59, 66, 82, 235 }
-#define THEME_PANEL_EDGE  (Color){ 76, 86, 106, 255 }
+extern Theme theme;
+
+void theme_set(int palette);           /* out-of-range ids fall back to Nord */
+int theme_current(void);
+const char *theme_name(int palette);
+
+#define NORD0  (theme.c[0])
+#define NORD1  (theme.c[1])
+#define NORD2  (theme.c[2])
+#define NORD3  (theme.c[3])
+#define NORD4  (theme.c[4])
+#define NORD5  (theme.c[5])
+#define NORD6  (theme.c[6])
+#define NORD7  (theme.c[7])
+#define NORD8  (theme.c[8])
+#define NORD9  (theme.c[9])
+#define NORD10 (theme.c[10])
+#define NORD11 (theme.c[11])
+#define NORD12 (theme.c[12])
+#define NORD13 (theme.c[13])
+#define NORD14 (theme.c[14])
+#define NORD15 (theme.c[15])
+
+#define THEME_SPACE        (theme.space)
+/* Panel fill at ~88% so the globe glows through faintly. */
+#define THEME_PANEL        ((Color){ NORD0.r, NORD0.g, NORD0.b, 225 })
+#define THEME_PANEL_RAISED ((Color){ NORD1.r, NORD1.g, NORD1.b, 235 })
+#define THEME_PANEL_EDGE   NORD3
 
 /* Reference resolution the UI is designed at; it scales from here. */
 #define UI_REF_WIDTH  1920.0f

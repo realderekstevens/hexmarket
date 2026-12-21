@@ -475,6 +475,7 @@ static void settings_load(Settings *s)
         else if (sscanf(line, "intro=%d", &v) == 1) s->intro = v != 0;
         else if (sscanf(line, "traders_3d=%d", &v) == 1) s->traders3d = v != 0;
         else if (sscanf(line, "world=%d", &v) == 1 && app_map_playable(v)) s->world = v;
+        else if (sscanf(line, "palette=%d", &v) == 1 && v >= 0 && v < PALETTE_COUNT) s->palette = v;
     }
     fclose(f);
 }
@@ -484,8 +485,8 @@ static void settings_save(const Settings *s)
     save_make_dirs(settings_path());
     FILE *f = fopen(settings_path(), "w");
     if (!f) return;
-    fprintf(f, "earth_level=%d\ntext_size=%d\nshow_fps=%d\nfullscreen=%d\nintro=%d\ntraders_3d=%d\nworld=%d\n", s->earthLevel, s->textSize, s->showFps,
-            s->fullscreen, s->intro, s->traders3d, s->world);
+    fprintf(f, "earth_level=%d\ntext_size=%d\nshow_fps=%d\nfullscreen=%d\nintro=%d\ntraders_3d=%d\nworld=%d\npalette=%d\n", s->earthLevel, s->textSize, s->showFps,
+            s->fullscreen, s->intro, s->traders3d, s->world, s->palette);
     fclose(f);
 }
 
@@ -867,6 +868,8 @@ int main(void)
     TraceLog(LOG_INFO, "EARTH: tier 1 %s, HD tiles %s (%s)", earth_has_tier1() ? "loaded" : "missing (built-in 0.5 deg)",
              earth_has_hd() ? "found" : "not installed", earth_hd_dir());
     settings_load(&app.settings);
+    theme_set(app.settings.palette);
+    if (getenv("HEXMARKET_PALETTE")) theme_set(app.settings.palette = atoi(getenv("HEXMARKET_PALETTE")) % PALETTE_COUNT);   /* testing */
     if (getenv("HEXMARKET_PIXEL")) app.settings.traders3d = false;   /* testing: the pixel portraits */
     if (getenv("HEXMARKET_LEVEL")) app.settings.earthLevel = atoi(getenv("HEXMARKET_LEVEL"));   /* testing */
     update_map_blurbs(&app);
