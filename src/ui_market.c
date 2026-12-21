@@ -303,6 +303,15 @@ typedef struct {
 static LandFx g_land;
 static struct { int spot; double t0; bool bad; } g_flash = { -1, 0, false };
 
+/* The balance scale between the offers: their side on the left pan, yours
+ * on the right. It's a damped spring, so it tips toward the heavier side,
+ * overshoots and wobbles; goods landing kick it. */
+static struct {
+    float angle, vel;       /* radians, + lowers your (right) pan */
+    float their, yours;     /* the sides' worth, d */
+    float shownTheir, shownYours;
+} g_scale;
+
 static bool g_escUsed;      /* Esc cancelled a drag this frame, so don't leave */
 
 /* A tile holds one good at one tier: its item key. */
@@ -365,6 +374,11 @@ static void do_move(App *app, Npc *n, int item, TradeSpot from, TradeSpot to, in
     sfx_play_good(g, heft, 1.05f - 0.08f * heft);
     if (tier >= TIER_EPIC) sfx_play(SFX_CHIME, 0.35f + 0.15f * (tier - TIER_EPIC), 1.0f + 0.12f * (tier - TIER_EPIC));
     g_flash.spot = to; g_flash.t0 = GetTime(); g_flash.bad = false;
+    {   /* the scale takes the knock: onto a pan pushes it down, off lifts it */
+        float k = 0.9f + 1.4f * heft;
+        if (to == SPOT_YOUR_OFFER || from == SPOT_THEIR_OFFER) g_scale.vel += k;
+        if (to == SPOT_THEIR_OFFER || from == SPOT_YOUR_OFFER) g_scale.vel -= k;
+    }
     if (g_land.t0 != GetTime()) {   /* not set by a drop this frame */
         /* A click (no drag): fly from the tile it left. */
         Clay_ElementData d = Clay_GetElementData(tile_id(from, item));
@@ -537,7 +551,13 @@ static void offer_box(App *app, Npc *n, const char *title, TradeSpot spot, int v
                        .padding = CLAY_PADDING_ALL(BOX_PAD), .childGap = 10, .layoutDirection = CLAY_TOP_TO_BOTTOM },
            .backgroundColor = z.bg, .cornerRadius = CLAY_CORNER_RADIUS(10),
            .border = { .color = z.edge, .width = CLAY_BORDER_OUTSIDE(z.width) } }) {
-        box_header(title, ui_fmt("worth %s", ui_thousands(value, " d").chars), NORD13);
+        /* The total rolls to its new value, so you see it climb or slide. */
+        static float shown[SPOT_COUNT];
+        float k = 1 - expf(-fminf(GetFrameTime(), 0.05f) * 12);
+        shown[spot] += (value - shown[spot]) * k;
+        if (fabsf(value - shown[spot]) < 0.5f) shown[spot] = (float)value;
+        bool moving = shown[spot] != (float)value;
+        box_header(title, ui_fmt("worth %s", ui_thousands((int)roundf(shown[spot]), " d").chars), moving ? NORD6 : NORD13);
         if (!spot_empty(app, n, spot)) tile_grid(app, n, spot, NULL);
         else hint(empty);
     }
@@ -677,15 +697,152 @@ void ui_market_fake_drag(App *app, int spot, int good)
     (void)app;
 }
 
+/* If the held goods dropped where they hover: the two sides' worth, and the
+ * first and last unit's price of the lot (the price slides as units pile up). */
+typedef struct { bool on; float their, yours; int delta, first, last, amount; bool toYours; } Preview;
+static Preview drag_preview(App *app, Npc *n)
+{
+    Preview p = { 0 };
+    if (!g_drag.active || g_drag.target < 0 || g_drag.refusal || g_drag.target == (int)g_drag.from) return p;
+    TradeSpot to = (TradeSpot)g_drag.target, from = g_drag.from;
+    bool offers = to == SPOT_THEIR_OFFER || to == SPOT_YOUR_OFFER || from == SPOT_THEIR_OFFER || from == SPOT_YOUR_OFFER;
+    if (!offers) return p;
+    int g = IG(g_drag.good), tier = IT(g_drag.good);
+    int amount = move_amount(app, n, g_drag.good, from), have = spot_count(app, n, g_drag.good, from);
+    if (amount > have) amount = have;
+    if (amount <= 0) return p;
+    Basket b = app->market.basket;
+    Inventory hidden = app->market.concealed;
+    if (!trade_move(&b, &hidden, &n->stock, app_market_inventory(app), g, tier, from, to, amount)) return p;
+    DealQuote q = trade_quote(&app->world, n, app_market_inventory(app), &b);
+    p.on = true;
+    p.their = (float)(q.buyTotal + q.coinsOut);
+    p.yours = (float)(q.sellTotal + q.coinsIn);
+    p.toYours = to == SPOT_YOUR_OFFER || from == SPOT_YOUR_OFFER;
+    p.delta = p.toYours ? (int)(p.yours - g_scale.yours) : (int)(p.their - g_scale.their);
+    p.amount = amount;
+    if (!good_is_coin(g) && (to == SPOT_YOUR_OFFER || to == SPOT_THEIR_OFFER)) {
+        bool theySell = to == SPOT_THEIR_OFFER;
+        int start = theySell ? app->market.basket.buy[g] : app->market.basket.sell[g];
+        p.first = trade_unit_price(&app->world, n, g, tier, start, theySell);
+        p.last = trade_unit_price(&app->world, n, g, tier, start + amount - 1, theySell);
+    }
+    return p;
+}
+
+/* The top good on one side of the deal, to show on its pan. */
+static int pan_good(App *app, TradeSpot spot)
+{
+    int best = -1, bestV = 0;
+    for (int g = 0; g < GOOD_COUNT; g++) {
+        int c = spot == SPOT_THEIR_OFFER ? app->market.basket.buy[g] : app->market.basket.sell[g];
+        if (c <= 0) continue;
+        int v = c * (GOODS[g].value > 0 ? GOODS[g].value : 1);
+        if (v > bestV) { bestV = v; best = g; }
+    }
+    return best;
+}
+
+static void draw_scale(App *app, Npc *n, const Preview *pv)
+{
+    Clay_ElementData el = Clay_GetElementData(CLAY_ID("Scale"));
+    if (!el.found) return;
+    float s = app->uiScale, dt = fminf(GetFrameTime(), 0.05f);
+    Rectangle r = { el.boundingBox.x * s, el.boundingBox.y * s, el.boundingBox.width * s, el.boundingBox.height * s };
+    float their = pv->on ? pv->their : g_scale.their, yours = pv->on ? pv->yours : g_scale.yours;
+    float total = their + yours;
+    float target = total > 0 ? 0.30f * (yours - their) / total : 0;
+    /* A damped spring: tips, overshoots, settles. Held goods preview it. */
+    float acc = -55.0f * (g_scale.angle - target) - 6.5f * g_scale.vel;
+    g_scale.vel += acc * dt;
+    g_scale.angle += g_scale.vel * dt;
+    if (g_scale.angle > 0.45f) { g_scale.angle = 0.45f; g_scale.vel *= -0.3f; }
+    if (g_scale.angle < -0.45f) { g_scale.angle = -0.45f; g_scale.vel *= -0.3f; }
+    float k = 1 - expf(-dt * 10);
+    g_scale.shownTheir += (their - g_scale.shownTheir) * k;
+    g_scale.shownYours += (yours - g_scale.shownYours) * k;
+
+    Color brass = { 214, 178, 106, 255 }, dark = { 120, 98, 60, 255 };
+    Vector2 pivot = { r.x + r.width / 2, r.y + 14 * s };
+    float L = fminf(r.width * 0.30f, 140 * s);
+    float ca = cosf(g_scale.angle), sa = sinf(g_scale.angle);
+    Vector2 left = { pivot.x - L * ca, pivot.y - L * sa }, right = { pivot.x + L * ca, pivot.y + L * sa };
+    DrawRectangleRounded((Rectangle){ pivot.x - 3 * s, pivot.y, 6 * s, r.height - 40 * s }, 0.5f, 4, dark);   /* post */
+    DrawRectangleRounded((Rectangle){ pivot.x - 24 * s, pivot.y + r.height - 42 * s, 48 * s, 6 * s }, 0.6f, 4, dark);   /* foot */
+    DrawLineEx(left, right, 5 * s, brass);
+    DrawCircleV(pivot, 6 * s, brass);
+    DrawCircleV(pivot, 2.5f * s, dark);
+    TradeSpot spots[2] = { SPOT_THEIR_OFFER, SPOT_YOUR_OFFER };
+    Vector2 ends[2] = { left, right };
+    float values[2] = { g_scale.shownTheir, g_scale.shownYours };
+    for (int i = 0; i < 2; i++) {   /* pans hang straight down from each end */
+        Vector2 e = ends[i];
+        float hang = 30 * s, pw = 60 * s;
+        Vector2 pc = { e.x, e.y + hang };
+        DrawLineEx(e, (Vector2){ pc.x - pw / 2 + 4 * s, pc.y }, 1.5f * s, Fade(brass, 0.8f));
+        DrawLineEx(e, (Vector2){ pc.x + pw / 2 - 4 * s, pc.y }, 1.5f * s, Fade(brass, 0.8f));
+        int g = pan_good(app, spots[i]);
+        if (g >= 0) {   /* the side's top good sits in the pan */
+            const UiImage *img = icon_image(g);
+            float isz = 28 * s;
+            if (img && img->tex.id)
+                DrawTexturePro(img->tex, img->src, (Rectangle){ pc.x - isz / 2, pc.y - isz + 4 * s, isz, isz }, (Vector2){ 0 }, 0, WHITE);
+        }
+        DrawEllipse((int)pc.x, (int)(pc.y + 3 * s), pw / 2, 7 * s, brass);
+        DrawEllipse((int)pc.x, (int)(pc.y + 1 * s), pw / 2 - 3 * s, 4 * s, dark);
+        const char *txt = TextFormat("%d d", (int)roundf(values[i]));
+        float fs = 16 * s;
+        Vector2 ts = MeasureTextEx(ui_fonts[FONT_BOLD], txt, fs, 0);
+        float tx = i == 0 ? fmaxf(r.x, pc.x - pw / 2 - ts.x - 10 * s) : fminf(r.x + r.width - ts.x, pc.x + pw / 2 + 10 * s);
+        DrawTextEx(ui_fonts[FONT_BOLD], txt, (Vector2){ tx, pc.y - ts.y / 2 }, fs, 0, i == 0 ? NORD13 : GOOD_BADGE);
+        const char *who = i == 0 ? "theirs" : "yours";
+        Vector2 ws = MeasureTextEx(ui_fonts[FONT_REGULAR], who, 12 * s, 0);
+        DrawTextEx(ui_fonts[FONT_REGULAR], who, (Vector2){ i == 0 ? tx + ts.x - ws.x : tx, pc.y + ts.y / 2 }, 12 * s, 0, Fade(NORD4, 0.6f));
+    }
+    float gap = yours - their;   /* the verdict, under the foot */
+    const char *v; Color vc;
+    if (total <= 0) { v = "Empty scale"; vc = Fade(NORD4, 0.5f); }
+    else if (fabsf(gap) <= fmaxf(1.0f, total * 0.02f)) { v = "Balanced"; vc = GOOD_BADGE; }
+    else if (gap > 0) { v = TextFormat("%d d your way", (int)roundf(gap)); vc = NORD4; }
+    else { v = TextFormat("%d d their way", (int)roundf(-gap)); vc = NORD4; }
+    Vector2 vs = MeasureTextEx(ui_fonts[FONT_MEDIUM], v, 14 * s, 0);
+    DrawTextEx(ui_fonts[FONT_MEDIUM], v, (Vector2){ pivot.x - vs.x / 2, r.y + r.height - 18 * s }, 14 * s, 0, vc);
+}
+
+/* The price tag that rides with held goods over an offer: what they add,
+ * and how the price slides across the lot. */
+static void draw_price_tag(App *app, const Preview *pv, Rectangle tileR)
+{
+    if (!pv->on || pv->delta == 0) return;
+    float s = app->uiScale;
+    char a[32], b[48];
+    snprintf(a, sizeof a, "%+d d", pv->delta);
+    bool slide = pv->amount > 1 && pv->first != pv->last;
+    if (slide) snprintf(b, sizeof b, "%d to %d d each", pv->first, pv->last);
+    float fs = 17 * s, fs2 = 13 * s;
+    Vector2 as = MeasureTextEx(ui_fonts[FONT_BOLD], a, fs, 0);
+    Vector2 bs = slide ? MeasureTextEx(ui_fonts[FONT_REGULAR], b, fs2, 0) : (Vector2){ 0 };
+    float w = fmaxf(as.x, bs.x) + 18 * s, h = as.y + (slide ? bs.y + 2 * s : 0) + 10 * s;
+    Rectangle box = { tileR.x + tileR.width * 0.7f, tileR.y - h * 0.6f, w, h };
+    Color c = pv->toYours ? GOOD_BADGE : NORD13;
+    DrawRectangleRounded((Rectangle){ box.x + 2 * s, box.y + 3 * s, box.width, box.height }, 0.35f, 6, Fade(BLACK, 0.35f));
+    DrawRectangleRounded(box, 0.35f, 6, NORD1);
+    DrawRectangleRoundedLinesEx(box, 0.35f, 6, 1.5f * s, c);
+    DrawTextEx(ui_fonts[FONT_BOLD], a, (Vector2){ box.x + 9 * s, box.y + 5 * s }, fs, 0, c);
+    if (slide) DrawTextEx(ui_fonts[FONT_REGULAR], b, (Vector2){ box.x + 9 * s, box.y + 7 * s + as.y }, fs2, 0, Fade(NORD4, 0.8f));
+}
+
 /* The dragged tile follows the mouse with a little weight: it trails behind,
  * tilts with its swing, is held up with a shadow beneath. Drawn with raylib
  * after Clay so it floats over everything. */
 void ui_market_overlay(App *app)
 {
     if (!app->market.open || app->market.npc < 0) { g_land.active = false; return; }
+    Npc *n = &app->world.npcs[app->market.npc];
+    Preview pv = drag_preview(app, n);
+    draw_scale(app, n, &pv);
     draw_landing(app);
     if (!g_drag.active) return;
-    Npc *n = &app->world.npcs[app->market.npc];
     float s = app->uiScale, dt = fminf(GetFrameTime(), 0.05f);
     Vector2 mp = GetMousePosition();
     int cells = icon_tile_cells(IG(g_drag.good));
@@ -709,6 +866,7 @@ void ui_market_overlay(App *app)
     /* Over a zone that will take it, it dips toward the slot. */
     float scale = 1.0f + 0.14f * g_drag.lift - (g_drag.target >= 0 && !g_drag.refusal ? 0.05f : 0);
     draw_float_tile(g_drag.good, (Rectangle){ g_drag.pos.x, g_drag.pos.y, size, size }, scale, g_drag.tilt, edge, g_drag.lift, amount, s);
+    draw_price_tag(app, &pv, (Rectangle){ g_drag.pos.x, g_drag.pos.y, size, size });
 }
 
 /* ------------------------------------------------------------ deal state */
@@ -1015,9 +1173,12 @@ static void middle_column(App *app, Npc *n, Deal *d)
         }
 
         /* The balance and the deal buttons. */
+        g_scale.their = (float)(d->q.buyTotal + d->q.coinsOut);
+        g_scale.yours = (float)(d->q.sellTotal + d->q.coinsIn);
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 16, 16, 12, 12 }, .childGap = 10,
                            .layoutDirection = CLAY_TOP_TO_BOTTOM },
                .backgroundColor = cc(NORD1), .cornerRadius = CLAY_CORNER_RADIUS(10) }) {
+            CLAY({ .id = CLAY_ID("Scale"), .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(92) } } }) {}   /* drawn in the overlay */
             if (d->q.hasCoins && !d->q.empty) {
                 total_row("Their side", ui_thousands(d->q.buyTotal + d->q.coinsOut, " d"), NORD6, 16);
                 total_row("Your side", ui_thousands(d->q.sellTotal + d->q.coinsIn, " d"), NORD6, 16);

@@ -1,5 +1,7 @@
+#include <math.h>
 /* trade.c - deal quotes and settlement. */
 #include "trade.h"
+#include "supply.h"
 #include "coins.h"
 
 #include <string.h>
@@ -69,6 +71,15 @@ int trade_city(const Npc *n)
     return n->city;   /* residents' town; travellers value money as at home */
 }
 
+int trade_unit_price(const struct World *w, const Npc *n, int good, int tier, int index, bool theySell)
+{
+    int base = tier_price(theySell ? npc_sell_price(w, n, good) : npc_buy_price(w, n, good), tier);
+    if (index <= 0 || good_is_coin(good)) return base;
+    float k = expf((theySell ? 1.0f : -1.0f) * index / supply_depth(w, trade_city(n), good));
+    int p = theySell ? (int)ceilf(base * k) : (int)floorf(base * k);
+    return p < 1 && base >= 1 ? 1 : p;
+}
+
 DealQuote trade_quote(const struct World *w, const Npc *n, const Inventory *player, const Basket *b)
 {
     DealQuote q = { 0 };
@@ -87,11 +98,11 @@ DealQuote trade_quote(const struct World *w, const Npc *n, const Inventory *play
     }
     for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g)) {
         if (b->buy[g] || b->sell[g]) q.empty = false;
-        int ask = npc_sell_price(w, n, g), bid = npc_buy_price(w, n, g);
-        for (int t = 0; t < TIER_COUNT; t++) {   /* finer units at their tier's price */
+        int bi = 0, si = 0;   /* units so far: each slides the price on (finest first) */
+        for (int t = TIER_COUNT - 1; t >= 0; t--) {   /* finer units at their tier's price */
             int bt = basket_tier(b->buy, b->buyFine, g, t), st = basket_tier(b->sell, b->sellFine, g, t);
-            q.buyTotal += bt * tier_price(ask, t);
-            q.sellTotal += st * tier_price(bid, t);
+            for (int u = 0; u < bt; u++) q.buyTotal += trade_unit_price(w, n, g, t, bi++, true);
+            for (int u = 0; u < st; u++) q.sellTotal += trade_unit_price(w, n, g, t, si++, false);
             if (bt < 0 || st < 0 || bt > inv_tier(&n->stock, g, t) || st > inv_tier(player, g, t)) q.available = false;
         }
         if (b->sell[g] && !npc_will_buy(w, n, g)) q.refused = true;

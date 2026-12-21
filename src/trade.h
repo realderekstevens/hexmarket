@@ -46,6 +46,12 @@ typedef struct DealQuote {
 
 DealQuote trade_quote(const struct World *w, const Npc *n, const Inventory *player, const Basket *b);
 
+/* Prices slide within a deal: the i-th unit of a good (0 = first) you buy
+ * from them costs more, the i-th you sell them fetches less, by the town's
+ * market depth (supply_depth), so a lot moves the price as it lands. */
+int trade_unit_price(const struct World *w, const Npc *n, int good, int tier, int index, bool theySell);
+
+
 /* Deals worth at least this much (bought + sold) earn a reputation point. */
 #define TRADE_REP_MIN_VALUE 20
 

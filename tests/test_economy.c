@@ -311,6 +311,16 @@ int main(int argc, char **argv)
         memcpy(w.npcs, keep, sizeof(Npc) * (size_t)w.npcCount);
     }
 
+    /* Prices slide within a deal: the tenth pepper sells for less than the first, and costs more to buy. */
+    {
+        const Npc *t = &w.npcs[0];
+        int g = GOOD_PEPPER;
+        int s0 = trade_unit_price(&w, t, g, 0, 0, false), s9 = trade_unit_price(&w, t, g, 0, 9, false);
+        int b0 = trade_unit_price(&w, t, g, 0, 0, true), b9 = trade_unit_price(&w, t, g, 0, 9, true);
+        CHECK(s9 < s0 && b9 > b0, "price slide: sell %d -> %d, buy %d -> %d", s0, s9, b0, b9);
+        CHECK(s0 == npc_buy_price(&w, t, g) && b0 == npc_sell_price(&w, t, g), "the first unit at the quoted price");
+    }
+
     /* Standing: levels from reputation, more patience with friends. */
     {
         Npc t = w.npcs[0];
