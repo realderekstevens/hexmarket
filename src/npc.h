@@ -101,6 +101,14 @@ void npc_restock(const struct World *w, Npc *n, int day);
 /* Reputation narrows a trader's margins: each point is 1% better on both
  * buying and selling, up to NPC_MAX_REP_BONUS. */
 #define NPC_MAX_REP_BONUS 10
+
+/* Standing with a trader, from reputation: deals raise it, insults and
+ * walk-aways lower it. Each level brings better rates (above), more patience
+ * for haggling, finer stock, and a gift when you reach it. */
+typedef enum Regard { REGARD_STRANGER, REGARD_CUSTOMER, REGARD_REGULAR, REGARD_FRIEND, REGARD_CONFIDANT, REGARD_COUNT } Regard;
+int npc_regard(const Npc *n);
+const char *regard_name(int regard);
+int regard_threshold(int regard);   /* reputation where it begins */
 int  npc_rate_bonus(const Npc *n);                              /* percent */
 
 int  npc_bias(const struct World *w, const Npc *n, int good);  /* percent */

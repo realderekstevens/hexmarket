@@ -190,6 +190,18 @@ int npc_kontor_bonus(const struct World *w, const Npc *n)
     return w->def->kontorPct;
 }
 
+static const int REGARD_AT[REGARD_COUNT] = { 0, 3, 8, 15, 25 };
+static const char *REGARD_NAMES[REGARD_COUNT] = { "Stranger", "Customer", "Regular", "Friend", "Confidant" };
+
+int npc_regard(const Npc *n)
+{
+    int r = REGARD_STRANGER;
+    for (int k = 1; k < REGARD_COUNT; k++) if (n->reputation >= REGARD_AT[k]) r = k;
+    return r;
+}
+const char *regard_name(int r) { return r >= 0 && r < REGARD_COUNT ? REGARD_NAMES[r] : REGARD_NAMES[0]; }
+int regard_threshold(int r) { return r >= 0 && r < REGARD_COUNT ? REGARD_AT[r] : 0; }
+
 int npc_rate_bonus(const Npc *n)
 {
     return n->reputation < 0 ? 0 : (n->reputation > NPC_MAX_REP_BONUS ? NPC_MAX_REP_BONUS : n->reputation);
@@ -486,7 +498,8 @@ static int npc_roll_tier(const Npc *n, Rng *r, int g)
 {
     if (!good_has_tiers(g)) return TIER_COMMON;
     static const float CHANCE[TIER_COUNT] = { 0, 0.09f, 0.025f, 0.006f, 0.001f };
-    float k = 1.0f + n->turnover / 200.0f + (good_has_tag(g, TAG_LUXURY) ? 0.5f : 0.0f);
+    /* Friends keep their finer goods for you: the better you stand, the more turn up. */
+    float k = (1.0f + n->turnover / 200.0f + (good_has_tag(g, TAG_LUXURY) ? 0.5f : 0.0f)) * (1.0f + 0.4f * npc_regard(n));
     float x = rng_float(r);
     for (int t = TIER_COUNT - 1; t >= 1; t--) {
         if (x < CHANCE[t] * k) return t;

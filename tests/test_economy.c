@@ -311,6 +311,21 @@ int main(int argc, char **argv)
         memcpy(w.npcs, keep, sizeof(Npc) * (size_t)w.npcCount);
     }
 
+    /* Standing: levels from reputation, more patience with friends. */
+    {
+        Npc t = w.npcs[0];
+        t.haggle = 80;
+        t.reputation = 0;
+        CHECK(npc_regard(&t) == REGARD_STRANGER, "a stranger at first");
+        Haggle h0, h1;
+        haggle_begin(&h0, &t, 100, 100);
+        t.reputation = 15;
+        haggle_begin(&h1, &t, 100, 100);
+        CHECK(npc_regard(&t) == REGARD_FRIEND && h1.patience > h0.patience, "a friend at 15, with more patience (%d vs %d)", h1.patience, h0.patience);
+        t.reputation = -4;
+        CHECK(npc_regard(&t) == REGARD_STRANGER && npc_rate_bonus(&t) == 0, "insults sink you back to a stranger");
+    }
+
     /* Item tiers: finer units sit apart, cost their tier's price, and move as themselves. */
     {
         Inventory inv = { 0 };

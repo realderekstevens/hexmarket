@@ -153,6 +153,37 @@ static void deal_done(App *app, Npc *n, const Basket *before, int paid, bool hag
     app_save(app);
 }
 
+/* You've risen in a trader's regard: they say so, and give you something
+ * from their stall, their finest piece if they can spare it. */
+static void regard_up(App *app, Npc *n)
+{
+    int r = npc_regard(n), best = -1, bestTier = 0;
+    for (int g = 0; g < GOOD_COUNT; g++) {
+        if (good_is_coin(g) || !good_has_tiers(g)) continue;
+        for (int t = 0; t < TIER_COUNT; t++) {
+            if (inv_tier(&n->stock, g, t) <= 0) continue;
+            int v = tier_price(GOODS[g].value, t);
+            if (v > 60 * (r + 1)) continue;   /* a token, not a fortune: 120 d for a Customer .. 300 d for a Confidant */
+            if (best < 0 || t > bestTier || (t == bestTier && v > tier_price(GOODS[best].value, bestTier))) { best = g; bestTier = t; }
+        }
+    }
+    char name[48];
+    if (best >= 0 && inv_take_tier(&n->stock, best, bestTier, 1)) {
+        inv_add_tier(app_market_inventory(app), best, bestTier, 1);
+        good_in_text(best, name, sizeof name);
+        snprintf(app->market.npcLine, sizeof app->market.npcLine, "\"You're a %s of mine now. Here, take this %s%s%s, with my thanks.\"",
+                 r >= REGARD_FRIEND ? "friend" : "regular", bestTier > 0 ? tier_name(bestTier) : "", bestTier > 0 ? " " : "", name);
+        app_log(app, "%s now counts you a %s, and gave you %s%s%s.", n->name, regard_name(r), bestTier > 0 ? tier_name(bestTier) : "",
+                bestTier > 0 ? " " : "", name);
+    } else {
+        snprintf(app->market.npcLine, sizeof app->market.npcLine, "\"Good to see you again. You'll get my best rates.\"");
+        app_log(app, "%s now counts you a %s.", n->name, regard_name(r));
+    }
+    app->market.npcLineAt = GetTime();
+    react(n, app->market.npc, EXPR_SMILING, MOOD_DEAL);
+    sfx_play(SFX_CHIME, 0.6f, 1.2f);
+}
+
 /* Pressing Offer: trade_offer decides, the trader answers in the speech box. */
 void ui_market_offer(App *app)
 {
@@ -161,6 +192,7 @@ void ui_market_offer(App *app)
     Npc *n = &app->world.npcs[m->npc];
     Basket before = m->basket;
     bool wasHaggling = m->haggle.active;
+    int regard0 = npc_regard(n);
     g_namedCoins = world_has_good(&app->world, GOOD_GROAT);
     int purse = purse_worth(&app->world, trade_city(n), app_market_inventory(app));
     DealQuote q;
@@ -196,6 +228,7 @@ void ui_market_offer(App *app)
         break;
     case OFFER_INSULTED:
         react(n, m->npc, EXPR_ANGRY, MOOD_INSULTED);
+        n->reputation -= 1;   /* lowballs are remembered */
         snprintf(m->npcLine, sizeof m->npcLine, "\"You insult me! %s more, and that's generous.\"", coins);
         if (m->npcLine[1] >= 'a' && m->npcLine[1] <= 'z') m->npcLine[1] -= 32;
         break;
@@ -203,6 +236,7 @@ void ui_market_offer(App *app)
         react(n, m->npc, EXPR_TURNED_AWAY, MOOD_WALK_AWAY);
         snprintf(m->npcLine, sizeof m->npcLine, "\"Enough! My price stands. Come back tomorrow if you want to haggle.\"");
         app_log(app, "%s is tired of haggling with you today.", n->name);
+        n->reputation -= 2;
         break;
     case OFFER_FIXED:
         react(n, m->npc, EXPR_STERN, 0);
@@ -215,6 +249,7 @@ void ui_market_offer(App *app)
     default:
         break;
     }
+    if (npc_regard(n) > regard0) regard_up(app, n);
 }
 
 /* ------------------------------------------------------------ goods tiles */
@@ -888,9 +923,20 @@ static void middle_column(App *app, Npc *n, Deal *d)
             CLAY_TEXT(ui_str(n->name), ui_text(FONT_BOLD, 26, NORD6));
             CLAY_TEXT(ui_str(profession_name(n->profession)), ui_text(FONT_MEDIUM, 18, NORD8));
             ui_spacer();
-            int bonus = npc_rate_bonus(n);
-            if (bonus > 0) CLAY_TEXT(ui_fmt("Reputation %d · rates %d%% better", n->reputation, bonus), ui_text(FONT_MEDIUM, 15, GOOD_BADGE));
-            else CLAY_TEXT(CLAY_STRING("New customer"), ui_text(FONT_REGULAR, 15, dim(NORD4, 170)));
+            /* Standing: the level, and pips toward the next. */
+            int rg = npc_regard(n), bonus = npc_rate_bonus(n);
+            CLAY({ .layout = { .childGap = 4, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childAlignment = { .x = CLAY_ALIGN_X_RIGHT } } }) {
+                CLAY_TEXT(ui_fmt("%s%s", regard_name(rg), bonus > 0 ? ui_fmt(" · %d%% better", bonus).chars : ""),
+                          ui_text(FONT_MEDIUM, 15, rg >= REGARD_FRIEND ? NORD13 : rg > 0 ? GOOD_BADGE : dim(NORD4, 170)));
+                if (rg + 1 < REGARD_COUNT) {
+                    int lo = regard_threshold(rg), hi = regard_threshold(rg + 1), at = n->reputation - lo;
+                    CLAY({ .layout = { .childGap = 3 } }) {
+                        for (int i = 0; i < hi - lo && i < 12; i++)
+                            CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(8), CLAY_SIZING_FIXED(8) } },
+                                   .backgroundColor = i < at ? cc(GOOD_BADGE) : cca(NORD4, 30), .cornerRadius = CLAY_CORNER_RADIUS(4) }) {}
+                    }
+                }
+            }
         }
 
         portrait(app, n);

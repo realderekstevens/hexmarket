@@ -15,7 +15,7 @@ void haggle_begin(Haggle *h, const Npc *n, int quote, int value)
     /* A frugal trader concedes at most 5%; an easy-going one up to 25%. */
     float maxConcession = 0.05f + 0.20f * (100 - n->frugal) / 100.0f;
     h->floor = quote - (int)floorf(h->value * maxConcession);
-    h->patience = haggle_willing(n) ? 1 + n->haggle / 25 : 0;
+    h->patience = haggle_willing(n) ? 1 + n->haggle / 25 + npc_regard(n) / 2 : 0;   /* more for old friends */
     h->last = haggle_willing(n) ? HAGGLE_OPEN : HAGGLE_REFUSED;
 }
 

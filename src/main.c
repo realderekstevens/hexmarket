@@ -1059,6 +1059,7 @@ int main(void)
             ui_market_fake_drag(&app, spot, good);
         }
         /* HEXMARKET_BALANCE=1 balances the sample deal with coins; =short then asks a penny too many. */
+        if (getenv("HEXMARKET_REP")) n->reputation = atoi(getenv("HEXMARKET_REP"));   /* standing with the trader */
         if (getenv("HEXMARKET_BALANCE")) {
             trade_balance(&app.world, n, &app.player.inv, &app.market.basket);
             if (!strcmp(getenv("HEXMARKET_BALANCE"), "short")) app.market.basket.buy[GOOD_PENNY]++;   /* ask a penny too many */
