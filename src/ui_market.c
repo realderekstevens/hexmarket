@@ -5,6 +5,7 @@
 #include "works.h"
 #include "ui_internal.h"
 #include "sfx.h"
+#include "workshop.h"
 #include "rlgl.h"
 #include <math.h>
 #include "icons.h"
@@ -869,6 +870,9 @@ static void middle_column(App *app, Npc *n, Deal *d)
             if (m->npcLine[0]) {
                 CLAY_TEXT(ui_str(m->npcLine), ui_text_wrap(FONT_MEDIUM, 17, NORD13));
             } else {
+                char news[200];
+                workshop_news(&n->log, news, sizeof news);
+                if (news[0]) CLAY_TEXT(ui_fmt("\"%s\"", news), ui_text_wrap(FONT_MEDIUM, 17, NORD8));
                 char likes[96], dislikes[96];
                 npc_likes_text(w, n, likes, sizeof likes, dislikes, sizeof dislikes);
                 char spoken[128];

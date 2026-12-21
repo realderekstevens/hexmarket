@@ -4,6 +4,7 @@
 #include "goods.h"
 #include "npc.h"
 #include "trade.h"
+#include "workshop.h"
 #include "travel.h"
 #include "save.h"
 #include "haggle.h"
@@ -281,6 +282,35 @@ int main(int argc, char **argv)
         CHECK(trade_move(&b, &hidden, &stock, &me, GOOD_GROAT, 0, SPOT_YOUR_GOODS, SPOT_YOUR_OFFER, 2) == 2 && b.sell[GOOD_GROAT] == 2, "coins move too");
     }
 
+    /* Workshops: a weaver turns raw wool into cloth while you're away, a
+     * trader short of an input pays more for it. */
+    {
+        World ww = w;   /* a shallow copy: the NPC changes stay out of the shared world */
+        static Npc keep[4096];
+        memcpy(keep, w.npcs, sizeof(Npc) * (size_t)w.npcCount);
+        Npc *wv = NULL;
+        for (int i = 0; i < ww.npcCount && !wv; i++) if (ww.npcs[i].profession == PROF_WEAVER && !ww.npcs[i].traveller) wv = &ww.npcs[i];
+        CHECK(wv != NULL, "a weaver");
+        if (wv) {
+            wv->stockDay = -1;
+            npc_restock(&ww, wv, 10);
+            inv_add_tier(&wv->stock, GOOD_RAW_WOOL, TIER_COMMON, 30);
+            inv_set_purse(&wv->stock, 3000);
+            int cloth0 = wv->stock.count[GOOD_WOOL_CLOTH];
+            npc_restock(&ww, wv, 20);
+            CHECK(wv->log.made[GOOD_WOOL_CLOTH] >= 3 && wv->log.used[GOOD_RAW_WOOL] >= 9, "the looms ran: %d cloth from %d wool (had %d cloth)",
+                  wv->log.made[GOOD_WOOL_CLOTH], wv->log.used[GOOD_RAW_WOOL], cloth0);
+            char news[160];
+            workshop_news(&wv->log, news, sizeof news);
+            CHECK(strstr(news, "cloth") != NULL, "the weaver tells you: %s", news);
+            int full = npc_buy_price(&ww, wv, GOOD_RAW_WOOL);
+            wv->stock.count[GOOD_RAW_WOOL] = 0;
+            CHECK(npc_buy_price(&ww, wv, GOOD_RAW_WOOL) > full, "out of wool, they pay more for it (%d d vs %d d)",
+                  npc_buy_price(&ww, wv, GOOD_RAW_WOOL), full);
+        }
+        memcpy(w.npcs, keep, sizeof(Npc) * (size_t)w.npcCount);
+    }
+
     /* Item tiers: finer units sit apart, cost their tier's price, and move as themselves. */
     {
         Inventory inv = { 0 };
@@ -478,17 +508,19 @@ int main(int argc, char **argv)
                 CHECK(npc_present(&w, &w.npcs[city->firstNpc + i], d), "everyone is in %s on market day", city->name);
             CHECK(npc_present(&w, &w.npcs[city->firstNpc], d + 1), "%s merchant is there every day", city->name);
         }
-        /* Stock carries over between deliveries and refreshes after the interval. */
+        /* Stock carries over and lives day by day: the townsfolk buy from it. */
         Npc *n = &w.npcs[3];
         n->stockDay = -1;
         int start = 100;
         while (city_days_to_market(&w, n->city, start) == 0 || city_days_to_market(&w, n->city, start + 1) == 0) start++;
         npc_restock(&w, n, start);
-        n->stock.count[GOOD_SILK] += 7;              /* something you sold them */
+        n->stock.count[GOOD_SILK] += 20;             /* something you sold them */
         npc_restock(&w, n, start + 1);
-        CHECK(n->stock.count[GOOD_SILK] >= 7 && n->stockDay == start, "stock carries over to the next day");
-        npc_restock(&w, n, start + npc_restock_every(n));
-        CHECK(n->stockDay == start + npc_restock_every(n), "stock refreshes after %d days", npc_restock_every(n));
+        CHECK(n->stock.count[GOOD_SILK] >= 14 && n->stock.count[GOOD_SILK] <= 20 && n->stockDay == start + 1,
+              "stock carries over to the next day, a little sold (%d silk)", n->stock.count[GOOD_SILK]);
+        npc_restock(&w, n, start + 30);
+        CHECK(n->stockDay == start + 30 && n->stock.count[GOOD_SILK] < 20 && n->log.days == 30,
+              "a month later the townsfolk have bought silk (%d left)", n->stock.count[GOOD_SILK]);
     }
 
     /* Travelling traders: one per realm, valid loops, and the schedule adds up. */
@@ -1067,6 +1099,7 @@ int main(int argc, char **argv)
                     if (npc_will_buy(&hw, t, GOOD_GRAIN)) gt = t;
                 }
                 CHECK(gt != NULL, "a grain trader in Cologne");
+                gt->stockDay = -1;
                 npc_restock(&hw, gt, 1);
                 int coins0 = gt->stock.count[GOOD_RHENISH_GULDEN];
                 float grainInGulden0 = (float)npc_sell_price(&hw, gt, GOOD_GRAIN) / gulden0;

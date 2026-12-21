@@ -1,5 +1,6 @@
 /* npc.c - professions, NPC generation, stock rolls and pricing. */
 #include "npc.h"
+#include "workshop.h"
 #include "world.h"
 #include "travel.h"
 #include "law.h"
@@ -174,11 +175,13 @@ static int season_pct(const struct World *w, const Npc *n, int good)
     return world_season_pct(w, n->city, good, n->stockDay >= 0 ? n->stockDay : 1);
 }
 
-static float npc_value(const struct World *w, const Npc *n, int good)
+static float npc_value(const struct World *w, const Npc *n, int good, bool theySell)
 {
-    /* Residents price by their town's supply; travellers bring their own prices. */
+    /* Residents price by their town's supply; travellers bring their own prices.
+     * On top, their own stock: inputs they're short of, their make piling up. */
     float market = n->traveller ? 1.0f : supply_level(w, n->city, good);
-    return GOODS[good].value * (1.0f + npc_bias(w, n, good) / 100.0f) * (1.0f + season_pct(w, n, good) / 100.0f) * market;
+    return GOODS[good].value * (1.0f + npc_bias(w, n, good) / 100.0f) * (1.0f + season_pct(w, n, good) / 100.0f) * market
+           * workshop_price_k(w, n, good, theySell);
 }
 
 int npc_kontor_bonus(const struct World *w, const Npc *n)
@@ -195,14 +198,14 @@ int npc_rate_bonus(const Npc *n)
 int npc_sell_price(const struct World *w, const Npc *n, int good)
 {
     if (good_is_coin(good)) return coin_worth(w, n->city, good);
-    int p = (int)ceilf(npc_value(w, n, good) * (1.15f - (npc_rate_bonus(n) + npc_kontor_bonus(w, n)) / 100.0f));
+    int p = (int)ceilf(npc_value(w, n, good, true) * (1.15f - (npc_rate_bonus(n) + npc_kontor_bonus(w, n)) / 100.0f));
     return p < 1 ? 1 : p;
 }
 
 int npc_buy_price(const struct World *w, const Npc *n, int good)
 {
     if (good_is_coin(good)) return coin_worth(w, n->city, good);
-    int p = (int)floorf(npc_value(w, n, good) * (0.85f + (npc_rate_bonus(n) + npc_kontor_bonus(w, n)) / 100.0f));
+    int p = (int)floorf(npc_value(w, n, good, false) * (0.85f + (npc_rate_bonus(n) + npc_kontor_bonus(w, n)) / 100.0f));
     return p < 1 ? 1 : p;
 }
 
@@ -492,13 +495,65 @@ static int npc_roll_tier(const Npc *n, Rng *r, int g)
     return TIER_COMMON;
 }
 
+/* A delivery of their usual wares: each rule's goods topped up to a fresh
+ * roll, bought wholesale from the purse; in-season goods pour in. */
+static void npc_deliver(const struct World *w, Npc *n, int day, bool marketDay)
+{
+    const Profession *p = &PROFESSIONS[n->profession];
+    Rng r = { mix(n->seed ^ 0xDE11u, (uint32_t)day) };
+    Rng tr = { mix(n->seed ^ 0x71E25u, (uint32_t)day) };
+    for (int i = 0; i < 10 && (p->rules[i].good >= 0 || p->rules[i].tag >= 0); i++) {
+        const StockRule *rule = &p->rules[i];
+        if (rule->good >= 0 && (good_is_coin(rule->good) || !world_has_good(w, rule->good))) continue;
+        int bias = rule->good >= 0 ? npc_bias(w, n, rule->good) : tag_bias(w, n, rule->tag);
+        int maxQ = (int)roundf(rule->max * (1.0f + bias / 100.0f) * (marketDay ? 1.4f : 1.0f));
+        if (maxQ < rule->min) maxQ = rule->min;
+        int want = rng_range(&r, rule->min, maxQ);
+        int g = rule->good >= 0 ? rule->good : pick_good_with_tag(w, &r, rule->tag, n->realm);
+        if (g < 0 || (!n->traveller && law_is_contraband(w, n->realm, g))) continue;
+        int add = want - n->stock.count[g];
+        int price = (int)ceilf(GOODS[g].value * 0.8f);
+        while (add-- > 0 && inv_purse(&n->stock) >= price * 3 && inv_pay(&n->stock, price)) {
+            inv_add_tier(&n->stock, g, npc_roll_tier(n, &tr, g), 1);
+            n->log.bought += price;
+        }
+    }
+    if (!n->traveller && w->def && w->def->seasonCount) {
+        for (int i = 0; i < w->def->seasonCount; i++) {
+            const SeasonDef *s = &w->def->seasons[i];
+            if (strcmp(s->city, w->cities[n->city].name)) continue;
+            if (world_in_season(s, world_day_of_year(w, day))) {
+                int top = rng_range(&r, 6, 14);
+                if (n->stock.count[s->good] < top) inv_add_tier(&n->stock, s->good, TIER_COMMON, top - n->stock.count[s->good]);
+            } else if (n->stock.count[s->good] > 1) inv_take_any(&n->stock, s->good, n->stock.count[s->good] - 1, NULL);
+        }
+    }
+    if (inv_purse(&n->stock) < 10) n->stock.count[GOOD_PENNY] += 10; /* never flat broke */
+}
+
 void npc_restock(const struct World *w, Npc *n, int day)
 {
-    bool marketDay = !n->traveller && city_days_to_market(w, n->city, day) == 0;
     if (n->stockDay == day) return;
-    if (n->stockDay >= 0 && day - n->stockDay < npc_restock_every(n) && !marketDay) return;
+    if (n->stockDay >= 0) {
+        /* Their days since: the workshop, the townsfolk, deliveries. At most
+         * two months are lived through; before that it's all the same. */
+        if (day < n->stockDay) { n->stockDay = day; return; }
+        int from = n->stockDay + 1;
+        if (day - from > 60) from = day - 60;
+        int every = npc_restock_every(n);
+        for (int d = from; d <= day; d++) {
+            bool md = !n->traveller && city_days_to_market(w, n->city, d) == 0;
+            workshop_day(w, n, d, false, &n->log);
+            if (md || (d + (int)(n->seed % 97u)) % every == 0) npc_deliver(w, n, d, md);
+        }
+        inv_tiers_normalise(&n->stock);
+        n->stockDay = day;
+        return;
+    }
+    bool marketDay = !n->traveller && city_days_to_market(w, n->city, day) == 0;
     n->stockDay = day;
     memset(&n->stock, 0, sizeof(n->stock));
+    memset(&n->log, 0, sizeof(n->log));
 
     const Profession *p = &PROFESSIONS[n->profession];
     Rng r = { mix(n->seed, (uint32_t)day) };
@@ -546,5 +601,10 @@ void npc_restock(const struct World *w, Npc *n, int day)
             else if (n->stock.count[s->good] > 1) n->stock.count[s->good] = 1;
         }
     }
+    /* Something to work with: a few days of their workshop's inputs. */
+    for (int g = 0; g < GOOD_COUNT; g++)
+        if (workshop_uses(w, n->profession, g) && world_has_good(w, g) && !good_has_tag(g, TAG_GEM) && n->stock.count[g] < 3 &&
+            (n->traveller || !law_is_contraband(w, n->realm, g)))
+            inv_add_tier(&n->stock, g, TIER_COMMON, rng_range(&r, 2, 6));
     if (inv_purse(&n->stock) < 10) n->stock.count[GOOD_PENNY] += 10; /* never flat broke */
 }

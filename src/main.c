@@ -48,8 +48,10 @@ void app_open_market(App *app, int city)
     World *w = &app->world;
     const City *c = &w->cities[city];
     for (int i = 0; i < w->npcCount; i++)
-        if (npc_trading_in(w, &w->npcs[i], city, app->player.day) || w->npcs[i].city == city)
+        if (npc_trading_in(w, &w->npcs[i], city, app->player.day) || w->npcs[i].city == city) {
+            memset(&w->npcs[i].log, 0, sizeof w->npcs[i].log);   /* their days since your last visit */
             npc_restock(w, &w->npcs[i], app->player.day);
+        }
     memset(&app->market, 0, sizeof(app->market));
     app->market.open = true;
     app->market.city = city;
@@ -1029,6 +1031,12 @@ int main(void)
      * sample basket, for screenshots. */
     if (getenv("HEXMARKET_MARKET") && app_player_city(&app) >= 0) {
         app_open_market(&app, app_player_city(&app));
+        /* HEXMARKET_REVISIT=<days>: come back that many days later, to see what changed. */
+        if (getenv("HEXMARKET_REVISIT")) {
+            app.player.day += atoi(getenv("HEXMARKET_REVISIT"));
+            supply_settle(&app.world, app.player.day);
+            app_open_market(&app, app_player_city(&app));
+        }
         /* HEXMARKET_FROM=<ship> trades from that ship's hold. */
         if (getenv("HEXMARKET_FROM")) app_market_set_source(&app, atoi(getenv("HEXMARKET_FROM")));
         Npc *n = &app.world.npcs[app.market.npc];

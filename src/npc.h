@@ -23,6 +23,14 @@ typedef enum ProfessionId {
 
 #define NPC_MAX_ITIN 5
 
+/* What happened at a stall since you last looked (see workshop.h; not saved). */
+typedef struct WorkLog {
+    int days;
+    int made[GOOD_COUNT], used[GOOD_COUNT];
+    int sold, bought;       /* pennies taken from and paid to the townsfolk */
+    int finer;              /* units a jeweller polished up a tier */
+} WorkLog;
+
 typedef struct Npc {
     char name[24];
     int profession;
@@ -61,6 +69,7 @@ typedef struct Npc {
     uint32_t seed;
     int stockDay;           /* day the stock was last rolled; -1 = never */
     Inventory stock;
+    WorkLog log;            /* their days since you last looked */
 } Npc;
 
 const char *profession_name(int p);

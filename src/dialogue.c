@@ -1,6 +1,7 @@
 /* dialogue.c - trader lines for Who are you?, What do you need?, Any advice?
  * and Goodbye. */
 #include "dialogue.h"
+#include "workshop.h"
 #include "world.h"
 #include "law.h"
 #include "haggle.h"
@@ -99,9 +100,18 @@ static void needs(const struct World *w, const Npc *n, char *out, int len)
         if (shortOf[0] < 0 || npc_bias(w, n, g) > npc_bias(w, n, shortOf[0])) { shortOf[1] = shortOf[0]; shortOf[0] = g; }
         else if (shortOf[1] < 0 || npc_bias(w, n, g) > npc_bias(w, n, shortOf[1])) shortOf[1] = g;
     }
+    /* Their workshop comes first: inputs running low. */
+    for (int g = 0; g < GOOD_COUNT; g++)
+        if (workshop_uses(w, n->profession, g) && world_has_good(w, g) && n->stock.count[g] < 3 && npc_will_buy(w, n, g) && g != shortOf[0]) {
+            shortOf[1] = shortOf[0];
+            shortOf[0] = g;
+        }
     char a[40], b[40], part[3][160] = { "", "", "" }, list[128];
     dialogue_list(likes, list, sizeof list);
-    if (likes[0]) snprintf(part[0], sizeof part[0], "I'm always after %s.", list);
+    const char *trade = workshop_line(w, n->profession);
+    if (trade[0] && likes[0]) snprintf(part[0], sizeof part[0], "%s I'm always after %s.", trade, list);
+    else if (trade[0]) snprintf(part[0], sizeof part[0], "%s", trade);
+    else if (likes[0]) snprintf(part[0], sizeof part[0], "I'm always after %s.", list);
     else snprintf(part[0], sizeof part[0], "A bit of everything, really.");
     if (shortOf[1] >= 0) snprintf(part[1], sizeof part[1], " Today I'm short of %s and %s.", good_in_text(shortOf[0], a, sizeof a), good_in_text(shortOf[1], b, sizeof b));
     else if (shortOf[0] >= 0) snprintf(part[1], sizeof part[1], " Today I'm short of %s.", good_in_text(shortOf[0], a, sizeof a));
