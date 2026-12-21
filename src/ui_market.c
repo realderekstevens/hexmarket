@@ -256,7 +256,9 @@ void ui_market_offer(App *app)
 
 #define TILE_CELL 64
 #define TILE_GAP  8
-#define GRID_COLS 5
+/* Goods per row: 4 in narrow windows, so the trader in the middle gets room. */
+static int g_gridCols = 5;
+#define GRID_COLS g_gridCols
 #define GRID_W    (GRID_COLS * TILE_CELL + (GRID_COLS - 1) * TILE_GAP)
 #define BOX_PAD   14
 #define SIDE_W    (GRID_W + 2 * BOX_PAD)
@@ -855,7 +857,7 @@ static void portrait(App *app, Npc *n)
             const UiImage *img = &art[slotI];
             float k = fminf(w / img->src.width, h / img->src.height);
             CLAY({ .id = CLAY_ID("Portrait"),
-                   .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(240) },
+                   .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(240, fmaxf(240, w * 1.1f)) },
                                .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_BOTTOM } },
                    .backgroundColor = cca(realm->color, 45), .cornerRadius = CLAY_CORNER_RADIUS(12),
                    .border = { .color = cca(realm->color, 120), .width = CLAY_BORDER_OUTSIDE(1) },
@@ -872,7 +874,7 @@ static void portrait(App *app, Npc *n)
         img3d.tex = figure3d_portrait(&app->world, npcIndex, pw, ph, e, reacting ? (float)since : -1.0f, (float)GetTime());
         img3d.src = (Rectangle){ 0, 0, (float)img3d.tex.width, -(float)img3d.tex.height };   /* render textures are upside down */
         CLAY({ .id = CLAY_ID("Portrait"),
-               .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(240) } },
+               .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(240, fmaxf(240, w * 1.1f)) } },
                .backgroundColor = cca(realm->color, 45), .cornerRadius = CLAY_CORNER_RADIUS(12),
                .border = { .color = cca(realm->color, 120), .width = CLAY_BORDER_OUTSIDE(1) },
                .clip = { .horizontal = true, .vertical = true } }) {
@@ -888,7 +890,7 @@ static void portrait(App *app, Npc *n)
     float scale = (whole >= 1 && whole >= px * 0.85f ? whole : px) / app->uiScale;   /* else fill the slot */
     float ih = PORTRAIT_H * scale, iw = PORTRAIT_W * scale;
     CLAY({ .id = CLAY_ID("Portrait"),
-           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(240) },
+           .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(240, fmaxf(240, w * 1.1f)) },
                        .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_BOTTOM } },
            .backgroundColor = cca(realm->color, 45), .cornerRadius = CLAY_CORNER_RADIUS(12),
            .border = { .color = cca(realm->color, 120), .width = CLAY_BORDER_OUTSIDE(1) },
@@ -1265,6 +1267,7 @@ void ui_market_layout(App *app)
     g_hover.active = false;
     float s = app->uiScale;
     float sw = GetScreenWidth() / s, sh = GetScreenHeight() / s;
+    g_gridCols = sw < 1500 ? 4 : 5;
     static bool doClose;
     if (app->market.npc >= 0) drag_update(app, &w->npcs[app->market.npc]);
     else drag_reset();
