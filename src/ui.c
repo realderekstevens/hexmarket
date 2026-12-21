@@ -757,13 +757,15 @@ static void side_panel(App *app)
                         info_row("Toll", ui_fmt("%d d per 10 tiles (%s)", w->def->realms[r].toll, w->realms[r].name), BLANK, false);
                 }
             }
-            info_row("Latitude", fmt_lat(w->lat[t]), BLANK, false);
-            info_row("Longitude", fmt_lon(w->lon[t]), BLANK, false);
-            if (terrain_is_water(w->terrain[t]))
-                info_row("Depth", ui_thousands((int)roundf(-w->elevation[t]), " m"), BLANK, false);
-            else
-                info_row("Elevation", ui_thousands((int)roundf(w->elevation[t]), " m"), BLANK, false);
-            info_row("Rainfall", w->precip[t] >= 0 ? ui_thousands((int)roundf(w->precip[t]), " mm/yr") : CLAY_STRING("—"), BLANK, false);
+            if (app->viewOnly) {   /* survey data is for exploring; trading keeps the panel short */
+                info_row("Latitude", fmt_lat(w->lat[t]), BLANK, false);
+                info_row("Longitude", fmt_lon(w->lon[t]), BLANK, false);
+                if (terrain_is_water(w->terrain[t]))
+                    info_row("Depth", ui_thousands((int)roundf(-w->elevation[t]), " m"), BLANK, false);
+                else
+                    info_row("Elevation", ui_thousands((int)roundf(w->elevation[t]), " m"), BLANK, false);
+                info_row("Rainfall", w->precip[t] >= 0 ? ui_thousands((int)roundf(w->precip[t]), " mm/yr") : CLAY_STRING("—"), BLANK, false);
+            }
 
             const Journey *j = &app->journey;
             bool here = app->player.tile == t;

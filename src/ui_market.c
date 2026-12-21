@@ -1243,12 +1243,13 @@ void ui_market_layout(App *app)
            .floating = { .attachTo = CLAY_ATTACH_TO_ROOT, .zIndex = 20 },
            .layout = { .sizing = { CLAY_SIZING_FIXED(sw), CLAY_SIZING_FIXED(sh) },
                        .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } },
-           .backgroundColor = { 20, 23, 30, 150 } }) {
+           .backgroundColor = cc(THEME_SPACE) }) {
+        /* The market fills the window: you're in the town now, not over the map. */
+        float mw = fminf(1880, sw), mh = sh;
         CLAY({ .id = CLAY_ID("Market"),
-               .layout = { .sizing = { CLAY_SIZING_FIXED(fminf(1760, sw - 40)), CLAY_SIZING_FIXED(fminf(1000, sh - 40)) },
-                           .padding = CLAY_PADDING_ALL(24), .childGap = 16, .layoutDirection = CLAY_TOP_TO_BOTTOM },
-               .backgroundColor = cc(NORD0), .cornerRadius = CLAY_CORNER_RADIUS(14),
-               .border = { .color = cc(NORD3), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+               .layout = { .sizing = { CLAY_SIZING_FIXED(mw), CLAY_SIZING_FIXED(mh) },
+                           .padding = { 24, 24, 18, 18 }, .childGap = 16, .layoutDirection = CLAY_TOP_TO_BOTTOM },
+               .backgroundColor = cc(NORD0) }) {
             /* Header */
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 16, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
                 CLAY({ .layout = { .childGap = 4, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {

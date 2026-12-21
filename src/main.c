@@ -1185,8 +1185,10 @@ int main(void)
 
         BeginDrawing();
         ClearBackground(THEME_SPACE);
-        globe_draw_background(&app.globe, &app.world);
-        globe_draw(&app.globe, &app.world);
+        if (!app.market.open) {   /* the market covers the window: no need to draw the world under it */
+            globe_draw_background(&app.globe, &app.world);
+            globe_draw(&app.globe, &app.world);
+        }
         if (app.screen == SCREEN_GAME && !app.viewOnly) {
         if (app.journey.active)
             globe_draw_route(&app.globe, &app.world, app.journey.trip.tiles, app.journey.trip.count, app.journey.index,
