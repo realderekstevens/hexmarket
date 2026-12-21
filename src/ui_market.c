@@ -139,6 +139,24 @@ static void snitch_check(App *app, Npc *n, const Basket *sold)
 }
 
 /* After a deal went through: the log line, the snitch, the save. */
+/* The market heats up with each deal, more on a quick run of them. */
+static struct { double at; int streak; float gain; } g_bustleFx = { -100, 0, 0 };
+
+static void bustle_deal(App *app, const Basket *b)
+{
+    int v = 0;
+    for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g)) v += (b->buy[g] + b->sell[g]) * GOODS[g].value;
+    static double last = -100;
+    double now = GetTime();
+    g_bustleFx.streak = now - last < 25.0 ? g_bustleFx.streak + 1 : 1;   /* deals in quick succession */
+    last = now;
+    float gain = (0.10f + fminf(0.25f, v / 600.0f)) * (1.0f + 0.3f * (fminf(g_bustleFx.streak, 5) - 1));
+    supply_bustle_add(&app->world, app->market.city, gain);
+    g_bustleFx.at = now;
+    g_bustleFx.gain = gain;
+    if (g_bustleFx.streak >= 2) sfx_play(SFX_CHIME, 0.25f + 0.05f * g_bustleFx.streak, 0.9f + 0.08f * g_bustleFx.streak);
+}
+
 static void deal_done(App *app, Npc *n, const Basket *before, int paid, bool haggled)
 {
     int items = 0;
@@ -149,6 +167,7 @@ static void deal_done(App *app, Npc *n, const Basket *before, int paid, bool hag
     else snprintf(app->market.status, sizeof app->market.status, "Deal! An even swap with %s.", n->name);
     app_log(app, "%s", app->market.status);
     supply_record_deal(&app->world, app->market.city, before);   /* the town's market feels it */
+    bustle_deal(app, before);
     snitch_check(app, n, before);
     app_save(app);
 }
@@ -975,6 +994,18 @@ void ui_market_overlay(App *app)
     Npc *n = &app->world.npcs[app->market.npc];
     Preview pv = drag_preview(app, n);
     draw_scale(app, n, &pv);
+    {   /* a deal heats the market: a rising note by the meter */
+        float t = (float)(GetTime() - g_bustleFx.at), s = app->uiScale;
+        Clay_ElementData el = Clay_GetElementData(CLAY_ID("Bustle"));
+        if (t < 1.4f && el.found) {
+            const char *txt = g_bustleFx.streak >= 2 ? TextFormat("Streak x%d!  Market heating up", g_bustleFx.streak) : "Market heating up";
+            float a = t < 1.0f ? 1 : 1 - (t - 1.0f) / 0.4f, fs = 16 * s;
+            Vector2 ts = MeasureTextEx(ui_fonts[FONT_BOLD], txt, fs, 0);
+            Vector2 at = { el.boundingBox.x * s - ts.x - 14 * s, (el.boundingBox.y + el.boundingBox.height / 2) * s - ts.y / 2 + (6 - 10 * t) * s };   /* beside the meter, rising */
+            DrawTextEx(ui_fonts[FONT_BOLD], txt, (Vector2){ at.x + 1 * s, at.y + 2 * s }, fs, 0, Fade(BLACK, 0.5f * a));
+            DrawTextEx(ui_fonts[FONT_BOLD], txt, at, fs, 0, Fade(g_bustleFx.streak >= 2 ? NORD12 : NORD13, a));
+        }
+    }
     draw_landing(app);
     coins_draw(app->uiScale);
     if (!g_drag.active) return;
@@ -1205,6 +1236,12 @@ static void middle_column(App *app, Npc *n, Deal *d)
         if (t == TALK_GOODBYE) {   /* they go, and the next in line steps up */
             app_market_next(app);
             drag_reset();
+            if (m->npc >= 0 && supply_bustle(w, m->city) >= 0.4f) {   /* a busy day puts them in good spirits */
+                Npc *next = &w->npcs[m->npc];
+                react(next, m->npc, EXPR_PLEASED, MOOD_DEAL);
+                snprintf(m->npcLine, sizeof m->npcLine, "\"Busy day! I hear you've been trading all morning. What have you got?\"");
+                m->npcLineAt = GetTime();
+            }
             if (m->npc >= 0) snprintf(m->status, sizeof m->status, "%s: %.200s  Next up: %s.", n->name, line, w->npcs[m->npc].name);
             else snprintf(m->status, sizeof m->status, "%s: %.240s", n->name, line);
             return;
@@ -1649,6 +1686,21 @@ void ui_market_layout(App *app)
                     if (strcmp(sd->city, city->name) || !world_in_season(sd, doy)) continue;
                     CLAY({ .layout = { .padding = { 10, 10, 4, 4 } }, .backgroundColor = cca(NORD14, 40), .cornerRadius = CLAY_CORNER_RADIUS(6) }) {
                         CLAY_TEXT(ui_fmt("%s in season", GOODS[sd->good].name), ui_text(FONT_BOLD, 15, NORD14));
+                    }
+                }
+                {   /* the market's momentum today */
+                    float b = supply_bustle(w, app->market.city);
+                    Color bc = b >= 0.7f ? NORD12 : b >= 0.4f ? NORD13 : b >= 0.15f ? NORD14 : dim(NORD4, 150);
+                    CLAY({ .id = CLAY_ID("Bustle"), .layout = { .padding = { 12, 12, 6, 6 }, .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
+                           .backgroundColor = cca(NORD1, 255), .cornerRadius = CLAY_CORNER_RADIUS(8) }) {
+                        CLAY_TEXT(ui_str(supply_bustle_name(b)), ui_text(FONT_BOLD, 15, bc));
+                        CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(90), CLAY_SIZING_FIXED(8) } }, .backgroundColor = cca(NORD4, 30),
+                               .cornerRadius = CLAY_CORNER_RADIUS(4) }) {
+                            CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(90 * b), CLAY_SIZING_GROW(0) } }, .backgroundColor = cc(bc),
+                                   .cornerRadius = CLAY_CORNER_RADIUS(4) }) {}
+                        }
+                        if (b > 0.02f) CLAY_TEXT(ui_fmt("they pay +%d%%", (int)roundf(b * BUSTLE_BID_PCT)), ui_text(FONT_REGULAR, 14, dim(NORD4, 190)));
+                        else CLAY_TEXT(CLAY_STRING("deals warm it up"), ui_text(FONT_REGULAR, 14, dim(NORD4, 140)));
                     }
                 }
                 char date[24];

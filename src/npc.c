@@ -180,6 +180,9 @@ static float npc_value(const struct World *w, const Npc *n, int good, bool theyS
     /* Residents price by their town's supply; travellers bring their own prices.
      * On top, their own stock: inputs they're short of, their make piling up. */
     float market = n->traveller ? 1.0f : supply_level(w, n->city, good);
+    /* A busy market day: they pay more for what you bring, ask a little more too. */
+    float bustle = n->traveller ? 0.0f : supply_bustle(w, n->city);
+    market *= 1.0f + bustle * (theySell ? BUSTLE_ASK_PCT : BUSTLE_BID_PCT) / 100.0f;
     return GOODS[good].value * (1.0f + npc_bias(w, n, good) / 100.0f) * (1.0f + season_pct(w, n, good) / 100.0f) * market
            * workshop_price_k(w, n, good, theySell);
 }

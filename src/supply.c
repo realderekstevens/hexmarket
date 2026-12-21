@@ -58,11 +58,29 @@ void supply_record_deal(World *w, int city, const Basket *b)
         if (b->sell[g] != b->buy[g]) supply_record(w, city, g, b->sell[g] - b->buy[g]);
 }
 
+float supply_bustle(const World *w, int city)
+{
+    return city >= 0 && city < w->cityCount ? w->cities[city].bustle : 0;
+}
+
+void supply_bustle_add(World *w, int city, float amount)
+{
+    if (city < 0 || city >= w->cityCount) return;
+    float *b = &w->cities[city].bustle;
+    *b = fminf(1.0f, fmaxf(0.0f, *b + amount));
+}
+
+const char *supply_bustle_name(float b)
+{
+    return b < 0.15f ? "Quiet" : b < 0.4f ? "Lively" : b < 0.7f ? "Busy" : "Bustling";
+}
+
 void supply_settle(World *w, int day)
 {
     if (day <= w->supplyDay) return;
     float keep = powf(0.5f, 1.0f / SUPPLY_HALF_LIFE);
     /* Day by day: surpluses fade, then the mines add theirs. */
+    for (int c = 0; c < w->cityCount; c++) w->cities[c].bustle = 0;   /* a new day: the markets are quiet again */
     for (int d = w->supplyDay; d < day; d++) {
         for (int c = 0; c < w->cityCount; c++)
             for (int g = 0; g < GOOD_COUNT; g++) {

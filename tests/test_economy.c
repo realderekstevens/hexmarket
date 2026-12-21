@@ -321,6 +321,19 @@ int main(int argc, char **argv)
         CHECK(s0 == npc_buy_price(&w, t, g) && b0 == npc_sell_price(&w, t, g), "the first unit at the quoted price");
     }
 
+    /* Momentum: a bustling market pays more for what you bring. */
+    {
+        Npc *t = NULL;
+        for (int i = 0; i < w.npcCount && !t; i++) if (!w.npcs[i].traveller) t = &w.npcs[i];
+        int g = GOOD_PEPPER, quiet = npc_buy_price(&w, t, g), quietAsk = npc_sell_price(&w, t, g);
+        supply_bustle_add(&w, t->city, 1.0f);
+        int busy = npc_buy_price(&w, t, g), busyAsk = npc_sell_price(&w, t, g);
+        CHECK(busy > quiet && busyAsk >= quietAsk && busy - quiet > busyAsk - quietAsk,
+              "bustle: they pay %d -> %d, ask %d -> %d", quiet, busy, quietAsk, busyAsk);
+        CHECK(!strcmp(supply_bustle_name(supply_bustle(&w, t->city)), "Bustling"), "a full market is Bustling");
+        w.cities[t->city].bustle = 0;
+    }
+
     /* Standing: levels from reputation, more patience with friends. */
     {
         Npc t = w.npcs[0];

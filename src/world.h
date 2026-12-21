@@ -71,6 +71,7 @@ typedef struct City {
     int firstPerson, personCount;   /* range in World.people (people.h) */
     int marketDay;          /* weekday of the weekly market, 0 = Monday */
     float surplus[GOOD_COUNT];  /* units sold in lately (< 0: bought out), see supply.h */
+    float bustle;           /* today's trading momentum, 0..1 (supply.h); gone overnight */
 } City;
 
 typedef struct Segment { Vector3 a, b; } Segment;

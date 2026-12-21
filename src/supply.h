@@ -33,6 +33,15 @@ void  supply_record(struct World *w, int city, int good, int units);
 void  supply_add(struct World *w, int city, int good, float units);   /* fractional (mines) */
 /* Everything a deal moved: what you sold the town and what you bought. */
 void  supply_record_deal(struct World *w, int city, const struct Basket *b);
+/* Momentum: each deal makes a market busier for the rest of the day, and a
+ * busy market pays more for what you bring (up to BUSTLE_BID_PCT) and asks
+ * a little more for what it sells (BUSTLE_ASK_PCT). It's gone by morning. */
+#define BUSTLE_BID_PCT 8.0f
+#define BUSTLE_ASK_PCT 4.0f
+float supply_bustle(const struct World *w, int city);
+void  supply_bustle_add(struct World *w, int city, float amount);
+const char *supply_bustle_name(float bustle);   /* Quiet, Lively, Busy, Bustling */
+
 /* Let surpluses fade up to `day`. */
 void  supply_settle(struct World *w, int day);
 /* Level markets everywhere, as of `day`. */
