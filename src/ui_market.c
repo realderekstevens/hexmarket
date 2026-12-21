@@ -286,6 +286,7 @@ static struct {
     Vector2 pos;            /* drawn top-left, screen px: trails the mouse a little */
     float tilt, lift;       /* degrees; 0..1 picked-up scale and shadow */
     Rectangle origin;       /* the tile it came from, screen px */
+    Vector2 vel, lastMouse; /* the hand's speed, screen px/s, for throws */
 } g_drag;
 
 /* Feel: what plays after a drop. A tile that lands flies to its new slot and
@@ -299,7 +300,18 @@ typedef struct {
     float size;
     Rectangle back;         /* refused: where it glides home to */
     double t0;
+    /* Flight: a spring pulls it to its slot; the mass (from the good's
+     * weight) sets how slow, how far it overshoots and how hard it lands. */
+    Vector2 p, v;           /* top-left and velocity, screen px */
+    bool flying;
+    float mass;
+    double settleAt;        /* when it arrived */
 } LandFx;
+
+/* Coins that spill into a box: little discs under gravity that bounce off
+ * the box's floor and walls, spin, clink and settle, then fade into the tile. */
+typedef struct { Vector2 p, v; float spin, spinV, r; Color c; Rectangle box; double t0; bool live; float lastBounce; } Coin;
+static Coin g_coins[64];
 static LandFx g_land;
 static struct { int spot; double t0; bool bad; } g_flash = { -1, 0, false };
 
@@ -313,6 +325,77 @@ static struct {
 } g_scale;
 
 static bool g_escUsed;      /* Esc cancelled a drag this frame, so don't leave */
+
+static float good_mass(int g)
+{
+    float w = GOODS[g].weight;
+    if (good_is_coin(g)) return 0.5f;
+    return 0.6f + fminf(w, 20.0f) / 12.0f;   /* a feather of saffron to a cask */
+}
+
+static void land_start(int item, TradeSpot to, Vector2 from, Vector2 vel, float size)
+{
+    g_land = (LandFx){ .active = true, .good = item, .to = to, .t0 = GetTime(), .from = from, .size = size,
+                       .p = from, .v = vel, .flying = true, .mass = good_mass(item % GOOD_COUNT) };
+}
+
+static Color coin_color(int g)
+{
+    int v = GOODS[g].value;
+    if (v <= 2) return (Color){ 196, 120, 62, 255 };     /* copper */
+    if (v <= 60) return (Color){ 208, 212, 222, 255 };   /* silver */
+    return (Color){ 236, 196, 92, 255 };                 /* gold */
+}
+
+/* A handful of coins pour into `box` from `at`: one disc per coin, up to 14. */
+static void coins_spill(int g, int count, Vector2 at, Vector2 vel, Rectangle box, float s)
+{
+    int n = count < 14 ? count : 14;
+    for (int i = 0, k = 0; i < 64 && k < n; i++) {
+        if (g_coins[i].live) continue;
+        Coin *c = &g_coins[i];
+        float a = GetRandomValue(-100, 100) / 100.0f;
+        *c = (Coin){ .live = true, .p = { at.x + a * 18 * s, at.y + GetRandomValue(-10, 10) * s },
+                     .v = { vel.x * 0.25f + a * 220 * s, fmaxf(0, vel.y * 0.25f) + GetRandomValue(-40, 160) * s },
+                     .spin = GetRandomValue(0, 314) / 100.0f, .spinV = GetRandomValue(8, 22) * (a < 0 ? -1.0f : 1.0f),
+                     .r = (GOODS[g].value > 60 ? 6.0f : 7.0f) * s, .c = coin_color(g), .box = box, .t0 = GetTime() };
+        k++;
+    }
+}
+
+static void coins_draw(float s)
+{
+    float dt = fminf(GetFrameTime(), 0.033f);
+    double now = GetTime();
+    int clinks = 0;
+    for (int i = 0; i < 64; i++) {
+        Coin *c = &g_coins[i];
+        if (!c->live) continue;
+        float age = (float)(now - c->t0);
+        if (age > 1.6f) { c->live = false; continue; }
+        c->v.y += 1900 * s * dt;   /* gravity */
+        c->p.x += c->v.x * dt;
+        c->p.y += c->v.y * dt;
+        c->spin += c->spinV * dt;
+        float floorY = c->box.y + c->box.height - c->r - 6 * s, roofY = c->box.y + c->r + 30 * s;
+        if (c->p.y < roofY) { c->p.y = roofY; c->v.y = fabsf(c->v.y) * 0.4f; }
+        if (c->p.y > floorY) {
+            c->p.y = floorY;
+            if (c->v.y > 160 * s && age - c->lastBounce > 0.08f) { clinks++; c->lastBounce = age; }
+            c->v.y *= -0.42f;   /* a tinny bounce */
+            c->v.x *= 0.72f;
+            c->spinV *= 0.6f;
+        }
+        if (c->p.x < c->box.x + c->r + 4 * s) { c->p.x = c->box.x + c->r + 4 * s; c->v.x = fabsf(c->v.x) * 0.5f; }
+        if (c->p.x > c->box.x + c->box.width - c->r - 4 * s) { c->p.x = c->box.x + c->box.width - c->r - 4 * s; c->v.x = -fabsf(c->v.x) * 0.5f; }
+        float fade = age > 1.1f ? 1 - (age - 1.1f) / 0.5f : 1;
+        float wob = fabsf(cosf(c->spin));   /* edge-on as it flips */
+        Color edge = { (unsigned char)(c->c.r * 0.6f), (unsigned char)(c->c.g * 0.6f), (unsigned char)(c->c.b * 0.6f), 255 };
+        DrawEllipse((int)c->p.x, (int)(c->p.y + 1.5f * s), c->r * (0.25f + 0.75f * wob), c->r, Fade(edge, fade));
+        DrawEllipse((int)c->p.x, (int)c->p.y, c->r * (0.2f + 0.7f * wob), c->r * 0.9f, Fade(c->c, fade));
+    }
+    if (clinks) sfx_play(SFX_COIN, fminf(0.45f, 0.12f + 0.06f * clinks), 1.2f + GetRandomValue(0, 20) / 100.0f);
+}
 
 /* A tile holds one good at one tier: its item key. */
 #define ITEM(g, t) ((g) + (t) * GOOD_COUNT)
@@ -374,6 +457,14 @@ static void do_move(App *app, Npc *n, int item, TradeSpot from, TradeSpot to, in
     sfx_play_good(g, heft, 1.05f - 0.08f * heft);
     if (tier >= TIER_EPIC) sfx_play(SFX_CHIME, 0.35f + 0.15f * (tier - TIER_EPIC), 1.0f + 0.12f * (tier - TIER_EPIC));
     g_flash.spot = to; g_flash.t0 = GetTime(); g_flash.bad = false;
+    if (good_is_coin(g) && (to == SPOT_YOUR_OFFER || to == SPOT_THEIR_OFFER)) {   /* coins pour in */
+        Clay_ElementData z = Clay_GetElementData(zone_id(to));
+        float sc = app->uiScale;
+        Rectangle box = { z.boundingBox.x * sc, z.boundingBox.y * sc, z.boundingBox.width * sc, z.boundingBox.height * sc };
+        Vector2 at = g_drag.active ? (Vector2){ g_drag.pos.x + g_drag.origin.width / 2, g_drag.pos.y + g_drag.origin.height / 2 }
+                                   : (Vector2){ box.x + box.width / 2, box.y + 40 * sc };
+        coins_spill(g, count, at, g_drag.active ? g_drag.vel : (Vector2){ 0 }, box, sc);
+    }
     {   /* the scale takes the knock: onto a pan pushes it down, off lifts it */
         float k = 0.9f + 1.4f * heft;
         if (to == SPOT_YOUR_OFFER || from == SPOT_THEIR_OFFER) g_scale.vel += k;
@@ -383,8 +474,7 @@ static void do_move(App *app, Npc *n, int item, TradeSpot from, TradeSpot to, in
         /* A click (no drag): fly from the tile it left. */
         Clay_ElementData d = Clay_GetElementData(tile_id(from, item));
         float sc = app->uiScale;
-        g_land = (LandFx){ .active = true, .good = item, .to = to, .t0 = GetTime(),
-                                   .from = { d.boundingBox.x * sc, d.boundingBox.y * sc }, .size = d.boundingBox.width * sc };
+        land_start(item, to, (Vector2){ d.boundingBox.x * sc, d.boundingBox.y * sc }, (Vector2){ 0, -520 * sc }, d.boundingBox.width * sc);   /* a little hop */
     }
     /* Offering something they like or dislike shows on their face. */
     if (to == SPOT_YOUR_OFFER && !good_is_coin(g)) {
@@ -427,11 +517,32 @@ static void drag_update(App *app, Npc *n)
             if (trade_move_allowed(IG(g_drag.good), g_drag.from, (TradeSpot)sp) && Clay_PointerOver(zone_id((TradeSpot)sp))) g_drag.target = sp;
         if (g_drag.target >= 0) g_drag.refusal = move_refusal(app, n, g_drag.good, g_drag.from, (TradeSpot)g_drag.target, amount);
     }
+    /* The hand's speed, smoothed, for throwing. */
+    {
+        float dt = fmaxf(GetFrameTime(), 1e-3f), k = 1 - expf(-dt * 25);
+        if (g_drag.lastMouse.x == 0 && g_drag.lastMouse.y == 0) g_drag.lastMouse = mp;
+        Vector2 v = { (mp.x - g_drag.lastMouse.x) / dt, (mp.y - g_drag.lastMouse.y) / dt };
+        g_drag.vel.x += (v.x - g_drag.vel.x) * k;
+        g_drag.vel.y += (v.y - g_drag.vel.y) * k;
+        g_drag.lastMouse = mp;
+    }
+    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT) && g_drag.active && g_drag.target < 0 && Vector2Length(g_drag.vel) > 1100 * s) {
+        /* A flick: follow its line for a third of a second; a box it crosses catches it. */
+        for (float t = 0.02f; t <= 0.34f && g_drag.target < 0; t += 0.02f) {
+            Vector2 q = { mp.x + g_drag.vel.x * t, mp.y + g_drag.vel.y * t };
+            for (int sp = 0; sp < SPOT_COUNT; sp++) {
+                if (!trade_move_allowed(IG(g_drag.good), g_drag.from, (TradeSpot)sp)) continue;
+                Clay_ElementData z = Clay_GetElementData(zone_id((TradeSpot)sp));
+                Rectangle zr = { z.boundingBox.x * s, z.boundingBox.y * s, z.boundingBox.width * s, z.boundingBox.height * s };
+                if (z.found && CheckCollisionPointRec(q, zr)) { g_drag.target = sp; break; }
+            }
+        }
+        if (g_drag.target >= 0) g_drag.refusal = move_refusal(app, n, g_drag.good, g_drag.from, (TradeSpot)g_drag.target, amount);
+    }
     if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
         if (!g_drag.active) do_move(app, n, g_drag.good, g_drag.from, CLICK_TO[g_drag.from], move_amount(app, n, g_drag.good, g_drag.from));
         else if (g_drag.target >= 0 && !g_drag.refusal) {
-            g_land = (LandFx){ .active = true, .good = g_drag.good, .to = (TradeSpot)g_drag.target, .t0 = GetTime(),
-                                       .from = g_drag.pos, .size = g_drag.origin.width };
+            land_start(g_drag.good, (TradeSpot)g_drag.target, g_drag.pos, g_drag.vel, g_drag.origin.width);
             do_move(app, n, g_drag.good, g_drag.from, (TradeSpot)g_drag.target, amount);
         } else {
             /* Refused, or dropped on nothing: it glides home. */
@@ -653,18 +764,34 @@ static void draw_landing(App *app)
         draw_float_tile(g_land.good, r, 1.12f - 0.12f * k, 0, BAD_BADGE, 1 - k, 0, s);
         return;
     }
-    if (t > FLY + SETTLE) { g_land.active = false; return; }
+    (void)FLY;
     Vector2 c = { dest.x + dest.width / 2, dest.y + dest.height / 2 };
-    if (t < FLY) {
-        float k = ease_out(t / FLY);
-        Rectangle r = { g_land.from.x + (dest.x - g_land.from.x) * k, g_land.from.y + (dest.y - g_land.from.y) * k, dest.width, dest.height };
-        draw_float_tile(g_land.good, r, 1.12f - 0.12f * k, 0, NORD8, 1 - k, 0, s);
-        return;
+    if (g_land.flying) {
+        /* A spring to the slot: light goods zip and overshoot, heavy ones lumber in. */
+        float m = g_land.mass, K = 320.0f / m, C = 2 * (0.42f + 0.22f * m) * sqrtf(K);
+        float dt = fminf(GetFrameTime(), 0.033f) / 4;
+        for (int i = 0; i < 4; i++) {
+            Vector2 a = { K * (dest.x - g_land.p.x) - C * g_land.v.x, K * (dest.y - g_land.p.y) - C * g_land.v.y };
+            g_land.v.x += a.x * dt; g_land.v.y += a.y * dt;
+            g_land.p.x += g_land.v.x * dt; g_land.p.y += g_land.v.y * dt;
+        }
+        float dist = Vector2Distance(g_land.p, (Vector2){ dest.x, dest.y }), speed = Vector2Length(g_land.v);
+        if ((dist < 2 * s && speed < 120 * s) || t > 1.2f) {
+            g_land.flying = false;
+            g_land.settleAt = GetTime();
+            if (g_land.mass > 1.3f) g_scale.vel += (g_land.to == SPOT_YOUR_OFFER ? 1 : g_land.to == SPOT_THEIR_OFFER ? -1 : 0) * g_land.mass;   /* a thud */
+        } else {
+            float k = fminf(1.0f, dist / (dest.width * 2 + 1));
+            draw_float_tile(g_land.good, (Rectangle){ g_land.p.x, g_land.p.y, dest.width, dest.height }, 1.0f + 0.12f * k,
+                            fmaxf(-18, fminf(18, g_land.v.x * 0.012f / s)), NORD8, k, 0, s);
+            return;
+        }
     }
-    float u = (t - FLY) / SETTLE;
-    /* Damped bounce: squashes on impact, springs back. */
+    float u = (float)(GetTime() - g_land.settleAt) / SETTLE;
+    if (u > 1) { g_land.active = false; return; }
+    /* Damped bounce: squashes on impact, springs back; heavier goods squash harder. */
     float bounce = expf(-6 * u) * cosf(u * 2 * PI * 1.6f);
-    float scale = 1.0f - 0.10f * bounce;
+    float scale = 1.0f - (0.06f + 0.06f * fminf(g_land.mass, 2.0f)) * bounce;
     draw_float_tile(g_land.good, dest, scale, 0, Fade(NORD8, 1 - u), 0, 0, s);
     /* Ring spreading from the slot. */
     float ring = dest.width * (0.55f + 0.6f * ease_out(u));
@@ -681,6 +808,12 @@ static void draw_landing(App *app)
         Vector2 p = { c.x + cosf(a) * dist, c.y + sinf(a) * dist * 0.8f - (coin ? 10 * s * u : 0) };
         DrawCircleV(p, (coin ? 2.6f : 3.2f) * s * (1 - u), Fade(mote, 0.8f * (1 - u)));
     }
+}
+
+void ui_market_fake_move(App *app, int from, int good, int to, int count)
+{
+    if (app->market.npc < 0) return;
+    do_move(app, &app->world.npcs[app->market.npc], good, (TradeSpot)from, (TradeSpot)to, count);
 }
 
 /* For screenshots: hold a tile as if picked up (HEXMARKET_DRAG). */
@@ -751,24 +884,25 @@ static void draw_scale(App *app, Npc *n, const Preview *pv)
     Rectangle r = { el.boundingBox.x * s, el.boundingBox.y * s, el.boundingBox.width * s, el.boundingBox.height * s };
     float their = pv->on ? pv->their : g_scale.their, yours = pv->on ? pv->yours : g_scale.yours;
     float total = their + yours;
-    float target = total > 0 ? 0.30f * (yours - their) / total : 0;
+    float target = total > 0 ? 0.22f * (yours - their) / total : 0;
     /* A damped spring: tips, overshoots, settles. Held goods preview it. */
     float acc = -55.0f * (g_scale.angle - target) - 6.5f * g_scale.vel;
     g_scale.vel += acc * dt;
     g_scale.angle += g_scale.vel * dt;
-    if (g_scale.angle > 0.45f) { g_scale.angle = 0.45f; g_scale.vel *= -0.3f; }
-    if (g_scale.angle < -0.45f) { g_scale.angle = -0.45f; g_scale.vel *= -0.3f; }
+    if (g_scale.angle > 0.3f) { g_scale.angle = 0.3f; g_scale.vel *= -0.3f; }   /* the beam hits its stops */
+    if (g_scale.angle < -0.3f) { g_scale.angle = -0.3f; g_scale.vel *= -0.3f; }
     float k = 1 - expf(-dt * 10);
     g_scale.shownTheir += (their - g_scale.shownTheir) * k;
     g_scale.shownYours += (yours - g_scale.shownYours) * k;
 
     Color brass = { 214, 178, 106, 255 }, dark = { 120, 98, 60, 255 };
-    Vector2 pivot = { r.x + r.width / 2, r.y + 14 * s };
+    Vector2 pivot = { r.x + r.width / 2, r.y + 40 * s };
     float L = fminf(r.width * 0.30f, 140 * s);
     float ca = cosf(g_scale.angle), sa = sinf(g_scale.angle);
     Vector2 left = { pivot.x - L * ca, pivot.y - L * sa }, right = { pivot.x + L * ca, pivot.y + L * sa };
-    DrawRectangleRounded((Rectangle){ pivot.x - 3 * s, pivot.y, 6 * s, r.height - 40 * s }, 0.5f, 4, dark);   /* post */
-    DrawRectangleRounded((Rectangle){ pivot.x - 24 * s, pivot.y + r.height - 42 * s, 48 * s, 6 * s }, 0.6f, 4, dark);   /* foot */
+    float footY = r.y + r.height - 26 * s;
+    DrawRectangleRounded((Rectangle){ pivot.x - 3 * s, pivot.y, 6 * s, footY - pivot.y }, 0.5f, 4, dark);   /* post */
+    DrawRectangleRounded((Rectangle){ pivot.x - 24 * s, footY, 48 * s, 6 * s }, 0.6f, 4, dark);   /* foot */
     DrawLineEx(left, right, 5 * s, brass);
     DrawCircleV(pivot, 6 * s, brass);
     DrawCircleV(pivot, 2.5f * s, dark);
@@ -777,7 +911,7 @@ static void draw_scale(App *app, Npc *n, const Preview *pv)
     float values[2] = { g_scale.shownTheir, g_scale.shownYours };
     for (int i = 0; i < 2; i++) {   /* pans hang straight down from each end */
         Vector2 e = ends[i];
-        float hang = 30 * s, pw = 60 * s;
+        float hang = 26 * s, pw = 60 * s;
         Vector2 pc = { e.x, e.y + hang };
         DrawLineEx(e, (Vector2){ pc.x - pw / 2 + 4 * s, pc.y }, 1.5f * s, Fade(brass, 0.8f));
         DrawLineEx(e, (Vector2){ pc.x + pw / 2 - 4 * s, pc.y }, 1.5f * s, Fade(brass, 0.8f));
@@ -842,6 +976,7 @@ void ui_market_overlay(App *app)
     Preview pv = drag_preview(app, n);
     draw_scale(app, n, &pv);
     draw_landing(app);
+    coins_draw(app->uiScale);
     if (!g_drag.active) return;
     float s = app->uiScale, dt = fminf(GetFrameTime(), 0.05f);
     Vector2 mp = GetMousePosition();
@@ -1178,7 +1313,7 @@ static void middle_column(App *app, Npc *n, Deal *d)
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 16, 16, 12, 12 }, .childGap = 10,
                            .layoutDirection = CLAY_TOP_TO_BOTTOM },
                .backgroundColor = cc(NORD1), .cornerRadius = CLAY_CORNER_RADIUS(10) }) {
-            CLAY({ .id = CLAY_ID("Scale"), .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(92) } } }) {}   /* drawn in the overlay */
+            CLAY({ .id = CLAY_ID("Scale"), .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(118) } } }) {}   /* drawn in the overlay */
             if (d->q.hasCoins && !d->q.empty) {
                 total_row("Their side", ui_thousands(d->q.buyTotal + d->q.coinsOut, " d"), NORD6, 16);
                 total_row("Your side", ui_thousands(d->q.sellTotal + d->q.coinsIn, " d"), NORD6, 16);

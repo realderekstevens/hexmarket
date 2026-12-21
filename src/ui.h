@@ -28,6 +28,8 @@ void ui_draw(App *app);
 bool cutscene_play(App *app, const char *name);
 /* Screenshot helper: hold a market tile as if dragged (spot is a TradeSpot). */
 void ui_market_fake_drag(App *app, int spot, int good);
+/* For screenshots: move goods as a click would (HEXMARKET_MOVE). */
+void ui_market_fake_move(App *app, int from, int good, int to, int count);
 /* Presses Offer in the open market (the button, and screenshots). */
 void ui_market_offer(App *app);
 /* Screenshot helper: hold an expression (looks.h Expression) on the current trader. */

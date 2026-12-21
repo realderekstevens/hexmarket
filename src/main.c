@@ -1224,6 +1224,12 @@ int main(void)
             }
         }
 
+        {   /* HEXMARKET_MOVE=from,good,to,count,frame: a move in the market on that frame */
+            static int frame;
+            int f, sp, g, to, c;
+            if (getenv("HEXMARKET_MOVE") && sscanf(getenv("HEXMARKET_MOVE"), "%d,%d,%d,%d,%d", &sp, &g, &to, &c, &f) == 5 && ++frame == f)
+                ui_market_fake_move(&app, sp, g, to, c);
+        }
         BeginDrawing();
         ClearBackground(THEME_SPACE);
         if (!app.market.open && !app.townOpen) {   /* the market and town cover the window: no need to draw the world under it */
