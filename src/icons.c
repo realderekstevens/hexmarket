@@ -16,7 +16,7 @@
 #include <string.h>
 
 static Texture2D g_atlas;
-static UiImage g_icons[GOOD_COUNT];
+static UiImage g_icons[GOOD_COUNT + 1];     /* the last is loose rounds, the wasteland's small change */
 
 /* Placeholder colour for a good: the first matching category wins, so a
  * luxury spice reads as a spice. Muted so the badges and text stay legible. */
@@ -33,6 +33,9 @@ static Color category_color(int g)
         { TAG_CLOTH,     { 129, 161, 193, 255 } },  /* nord9 */
         { TAG_WEAPON,    { 175,  90,  98, 255 } },
         { TAG_ARMOR,     { 175,  90,  98, 255 } },
+        { TAG_CAR_PART,  { 150, 105,  75, 255 } },
+        { TAG_ELECTRONICS, { 90, 150, 120, 255 } },
+        { TAG_FUEL,      { 180,  80,  70, 255 } },
         { TAG_METAL,     { 120, 130, 145, 255 } },
         { TAG_DRINK,     { 160, 120, 155, 255 } },  /* nord15-ish */
         { TAG_FOOD,      { 140, 165, 120, 255 } },  /* nord14-ish */
@@ -139,7 +142,7 @@ static bool draw_art_file(const char *file, Rectangle cell)
 void icons_init(void)
 {
     {
-        int rows = (GOOD_COUNT + ICON_COLUMNS - 1) / ICON_COLUMNS;
+        int rows = (GOOD_COUNT + 1 + ICON_COLUMNS - 1) / ICON_COLUMNS;
         RenderTexture2D rt = LoadRenderTexture(ICON_COLUMNS * ICON_CELL, rows * ICON_CELL);
         BeginTextureMode(rt);
         ClearBackground(BLANK);
@@ -147,6 +150,8 @@ void icons_init(void)
             Rectangle cell = { (float)(g % ICON_COLUMNS * ICON_CELL), (float)(g / ICON_COLUMNS * ICON_CELL), ICON_CELL, ICON_CELL };
             if (!draw_art(g, cell)) draw_placeholder(g, cell);
         }
+        Rectangle rounds = { (float)(GOOD_COUNT % ICON_COLUMNS * ICON_CELL), (float)(GOOD_COUNT / ICON_COLUMNS * ICON_CELL), ICON_CELL, ICON_CELL };
+        if (!draw_art_file("goods/loose_rounds.png", rounds)) draw_placeholder(GOOD_PENNY, rounds);
         EndTextureMode();
         /* Render textures come out upside down; copy into a normal texture
          * (with mipmaps, since tiles are drawn at about half size). */
@@ -158,7 +163,7 @@ void icons_init(void)
         GenTextureMipmaps(&g_atlas);
         SetTextureFilter(g_atlas, TEXTURE_FILTER_TRILINEAR);
     }
-    for (int g = 0; g < GOOD_COUNT; g++)
+    for (int g = 0; g <= GOOD_COUNT; g++)
         g_icons[g] = (UiImage){ g_atlas, { (float)(g % ICON_COLUMNS * ICON_CELL), (float)(g / ICON_COLUMNS * ICON_CELL), ICON_CELL, ICON_CELL } };
 }
 
@@ -168,11 +173,11 @@ void icons_shutdown(void)
     g_atlas = (Texture2D){ 0 };
 }
 
-const UiImage *icon_image(int good) { return &g_icons[good]; }
+const UiImage *icon_image(int good) { return &g_icons[good == GOOD_PENNY && GOODS[good].name[0] == 'L' ? GOOD_COUNT : good]; }
 
 int icon_tile_cells(int good)
 {
-    return (good_has_tag(good, TAG_ANIMAL) || good_has_tag(good, TAG_TIMBER)) ? 2 : 1;
+    return (good_has_tag(good, TAG_ANIMAL) || good_has_tag(good, TAG_VEHICLE) || good_has_tag(good, TAG_TIMBER)) ? 2 : 1;
 }
 
 /* MMO-style tier colours: the same in every palette, so they read at a glance. */

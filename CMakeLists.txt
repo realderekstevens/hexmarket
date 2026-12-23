@@ -31,6 +31,8 @@ add_library(hexcore STATIC
   src/world.c
   src/world_earth.c
   src/world_hanse.c
+  src/world_wasteland.c
+  src/wasteland.c
   src/earth.c
   src/hexsphere.c
   src/goods.c
@@ -78,7 +80,6 @@ add_executable(hexmarket
   src/theme.c
   src/sfx.c
   src/regions.c
-    src/wasteland.c
   src/vendor_impl.c)
 
 target_include_directories(hexmarket PRIVATE src vendor/clay vendor/raygui)
@@ -100,6 +101,9 @@ enable_testing()
 add_executable(test_economy tests/test_economy.c)
 target_link_libraries(test_economy PRIVATE hexcore)
 add_test(NAME economy COMMAND test_economy)
+add_executable(test_wasteland tests/test_wasteland.c)
+target_link_libraries(test_wasteland PRIVATE hexcore)
+add_test(NAME wasteland COMMAND test_wasteland)
 add_executable(test_geogrid tests/test_geogrid.c)
 target_link_libraries(test_geogrid PRIVATE hexcore)
 add_test(NAME geogrid COMMAND test_geogrid)

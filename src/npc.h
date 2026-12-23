@@ -21,6 +21,11 @@ typedef enum ProfessionId {
     PROF_HORSE_TRADER, PROF_COUNT
 } ProfessionId;
 
+/* Which set of professions a world's traders follow. Both use the same
+ * eleven places (a blacksmith's place is the wasteland's mechanic), so
+ * portraits, figures and saves work the same way. */
+typedef enum TradeBook { TRADES_MEDIEVAL, TRADES_WASTELAND } TradeBook;
+
 #define NPC_MAX_ITIN 5
 
 /* What happened at a stall since you last looked (see workshop.h; not saved). */
@@ -34,6 +39,7 @@ typedef struct WorkLog {
 typedef struct Npc {
     char name[24];
     int profession;
+    uint8_t book;           /* TradeBook, from the world */
     int city;               /* index into World.cities */
     int realm;
     int8_t personal[TAG_COUNT];
@@ -72,7 +78,8 @@ typedef struct Npc {
     WorkLog log;            /* their days since you last looked */
 } Npc;
 
-const char *profession_name(int p);
+const char *profession_name(int p);             /* the medieval name (art files go by it) */
+const char *npc_trade_name(const Npc *n);       /* what they call themselves: "Blacksmith", "Mechanic" */
 
 /* Fill World.npcs and each city's NPC range. */
 void npcs_generate(struct World *w, uint32_t seed);

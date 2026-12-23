@@ -10,7 +10,7 @@
 
 #define T(x) TAGBIT(TAG_##x)
 
-const Good GOODS[GOOD_COUNT] = {
+Good GOODS[GOOD_COUNT] = {
     /*                     name               value  weight  tags                          carry upkeep */
     [GOOD_PENNY]      = { "Copper pennies",      1,  0.0f, T(COIN),     0 },
     [GOOD_GROAT]      = { "Silver groats",      10,  0.0f, T(COIN),     0 },
@@ -78,6 +78,38 @@ const Good GOODS[GOOD_COUNT] = {
     [GOOD_ENGLISH_GROAT]      = { "English groats",      16, 0.0f, T(COIN), 0 },
     [GOOD_FLEMISH_GROAT]      = { "Flemish groats",      10, 0.0f, T(COIN), 0 },
 
+    /* The wasteland. Values are in dollars (d) of account. */
+    [GOOD_BATTERY]        = { "Batteries",          12,  0.0f, T(COIN), 0 },
+    [GOOD_SILVER_DOLLAR]  = { "Silver dollars",     60,  0.0f, T(COIN), 0 },
+    [GOOD_SCRAP]          = { "Scrap metal",         6, 10.0f, T(METAL), 0 },
+    [GOOD_COPPER_WIRE]    = { "Copper wire",        24,  4.0f, T(METAL) | T(ELECTRONICS), 0 },
+    [GOOD_CIRCUITS]       = { "Circuit boards",     45,  1.0f, T(ELECTRONICS), 0 },
+    [GOOD_SOLAR]          = { "Solar panels",      160, 12.0f, T(ELECTRONICS), 0 },
+    [GOOD_ALTERNATOR]     = { "Alternators",        85,  8.0f, T(CAR_PART), 0 },
+    [GOOD_RADIATOR]       = { "Radiators",          70, 10.0f, T(CAR_PART), 0 },
+    [GOOD_SPARK_PLUGS]    = { "Spark plugs",        18,  1.0f, T(CAR_PART), 0 },
+    [GOOD_CARBURETOR]     = { "Carburetors",        60,  4.0f, T(CAR_PART), 0 },
+    [GOOD_TIRES]          = { "Tires",              40, 10.0f, T(CAR_PART), 0 },
+    [GOOD_STEERING_WHEEL] = { "Steering wheels",    22,  4.0f, T(CAR_PART), 0 },
+    [GOOD_HAND_TOOLS]     = { "Hand tools",         35,  5.0f, T(TOOL), 0 },
+    [GOOD_DUCT_TAPE]      = { "Duct tape",          14,  1.0f, T(TOOL) | T(HOUSEHOLD), 0 },
+    [GOOD_GASOLINE]       = { "Gasoline",           10,  6.0f, T(FUEL), 0 },
+    [GOOD_CANNED_FOOD]    = { "Canned food",         9,  2.0f, T(FOOD), 0 },
+    [GOOD_CORN]           = { "Corn",                5,  4.0f, T(FOOD), 0 },
+    [GOOD_WATER]          = { "Clean water",         6,  5.0f, T(DRINK) | T(HOUSEHOLD), 0 },
+    [GOOD_WHISKEY]        = { "Whiskey",            35,  4.0f, T(DRINK), 0 },
+    [GOOD_COFFEE]         = { "Coffee",             60,  1.0f, T(DRINK) | T(LUXURY), 0 },
+    [GOOD_ANTIBIOTICS]    = { "Antibiotics",       120,  0.5f, T(MEDICINE), 0 },
+    [GOOD_IODINE]         = { "Iodine pills",       55,  0.5f, T(MEDICINE), 0 },
+    [GOOD_SEEDS]          = { "Seed packets",       40,  1.0f, T(FOOD), 0 },
+    [GOOD_JEANS]          = { "Blue jeans",         30,  2.0f, T(CLOTH), 0 },
+    [GOOD_LEATHER_JACKET] = { "Leather jackets",    75,  4.0f, T(CLOTH) | T(ARMOR), 0 },
+    [GOOD_RIFLE]          = { "Hunting rifles",    180,  6.0f, T(WEAPON), 0 },
+    [GOOD_PAPERBACKS]     = { "Paperbacks",          8,  1.0f, T(BOOK), 0 },
+    [GOOD_MANUALS]        = { "Repair manuals",     65,  2.0f, T(BOOK) | T(TOOL), 0 },
+    [GOOD_GUITAR]         = { "Guitars",           140,  5.0f, T(LUXURY), 0 },
+    [GOOD_DIRT_BIKE]      = { "Dirt bike",         450,  0.0f, T(VEHICLE), 60, 1 },
+
     [GOOD_PACKHORSE]  = { "Packhorse",         300,  0.0f, T(ANIMAL),    60, 2 },
     [GOOD_CAMEL]      = { "Camel",             450,  0.0f, T(ANIMAL),    90, 1 },
 };
@@ -85,8 +117,13 @@ const Good GOODS[GOOD_COUNT] = {
 static const char *TAG_NAMES[TAG_COUNT] = {
     "food", "drink", "spices", "cloth", "luxury", "metal", "tools", "weapons", "armour",
     "books", "medicine", "dyes", "religious", "timber", "animals", "coins", "gems", "furs",
-    "ceramics", "household",
+    "ceramics", "household", "electronics", "car parts", "fuel", "vehicles",
 };
+
+void goods_use_world(const World *w)
+{
+    GOODS[GOOD_PENNY].name = world_is_wasteland(w) ? "Loose rounds" : "Copper pennies";
+}
 
 const char *tag_name(Tag t) { return TAG_NAMES[t]; }
 bool good_has_tag(int good, Tag t) { return (GOODS[good].tags & TAGBIT(t)) != 0; }

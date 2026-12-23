@@ -50,6 +50,7 @@ static const struct { const char *name; Color color; bool water; } TERRAIN_INFO[
 const char *terrain_name(Terrain t) { return TERRAIN_INFO[t].name; }
 Color terrain_color(Terrain t) { return TERRAIN_INFO[t].color; }
 bool terrain_is_water(Terrain t) { return TERRAIN_INFO[t].water; }
+bool world_is_wasteland(const World *w) { return w && w->def && w->def->id == WORLD_ID_WASTELAND; }
 const char *world_terrain_name(const World *w, Terrain t) { return w->skin && w->skin->type[t].name ? w->skin->type[t].name : terrain_name(t); }
 Color world_terrain_color(const World *w, Terrain t) { return w->skin && w->skin->type[t].name ? w->skin->type[t].color : terrain_color(t); }
 
@@ -238,7 +239,9 @@ static void world_populate(World *w, const WorldDef *def, uint32_t seed)
         if (d->capital) w->realms[d->realm].capital = c;
 
         Vector3 pos = earth_latlon_to_unit(d->lat, d->lon);
-        int tile = world_tile_nearest(w, pos);
+        int tile = -1;
+        if (w->island) tile = world_tile_of_cell(w, geogrid_locate(w->grid, pos));   /* ragged edges: no walking to it */
+        if (tile < 0) tile = world_tile_nearest(w, pos);
         if (terrain_is_water(w->terrain[tile])) {
             /* Coastal city landed on a sea tile: move to the closest land neighbour. */
             int best = -1;
@@ -803,7 +806,10 @@ bool world_build_regional(World *w, const WorldDef *def, float radius, uint32_t 
     if (!def->level) return false;
     world_build_implicit(w, def->level, radius, seed);
     w->name = def->name;
-    if (!world_add_region_tiles(w, def->box[0], def->box[1], def->box[2], def->box[3])) return false;
+    if (def->keep) {
+        if (!world_add_island_tiles(w, def->box, def->keep, def->seaRing, false)) return false;
+        if (def->dress) def->dress(w);
+    } else if (!world_add_region_tiles(w, def->box[0], def->box[1], def->box[2], def->box[3])) return false;
     world_populate(w, def, seed);
     mark_rivers(w);
     travel_build_roads(w);

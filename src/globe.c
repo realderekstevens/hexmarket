@@ -991,7 +991,7 @@ void globe_draw_labels(Globe *g, const World *w, Font font, Font fontBold, float
 
     for (int c = 0; c < w->cityCount; c++) {
         const City *city = &w->cities[c];
-        Vector3 p = w->tiles[city->tile].center;
+        Vector3 p = Vector3Scale(w->tiles[city->tile].center, globe_tile_lift(w, city->tile));
         float facing = Vector3DotProduct(Vector3Normalize(p), camDir);
         float alpha = Clamp((facing - 0.30f) / 0.25f, 0.0f, 1.0f);
         if (!city->capital) alpha *= Clamp((0.62f - zoomT) / 0.18f, 0.0f, 1.0f);
@@ -1057,10 +1057,11 @@ void globe_draw_route(Globe *g, const World *w, const int *tiles, int count, int
     if (!tiles || count < 2 || startIndex >= count - 1) return;
     Vector3 prev = from;
     for (int i = startIndex + 1; i < count; i++) {
-        Vector3 next = w->tiles[tiles[i]].center;
+        Vector3 next = Vector3Scale(w->tiles[tiles[i]].center, globe_tile_lift(w, tiles[i]));
         for (int k = 0; k < 4; k++) {
             float t = (k + 0.5f) / 4.0f;
-            Vector3 p = Vector3Scale(Vector3Normalize(Vector3Lerp(prev, next, t)), w->radius * 1.002f);
+            Vector3 mid = Vector3Lerp(prev, next, t);
+            Vector3 p = w->island ? mid : Vector3Scale(Vector3Normalize(mid), w->radius * 1.002f);
             Vector2 sp; float a;
             if (!project_facing(g, p, &sp, &a)) continue;
             DrawCircleV(sp, 4.6f * s, (Color){ 46, 52, 64, (unsigned char)(220 * a) });

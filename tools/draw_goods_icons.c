@@ -427,11 +427,217 @@ static void tin(void)
     }
 }
 
+/* ------------------------------------------------------------ the wasteland */
+
+#define E(x, y, rx, ry, c, b) do { m_clear(); m_ellipse(x, y, rx, ry); paint(c, b, 1); } while (0)
+#define B(x, y, w, h, r, c, b) do { m_clear(); m_rrect(x, y, w, h, r); paint(c, b, 1); } while (0)
+#define FLAT(x, y, w, h, c) do { m_clear(); m_rrect(x, y, w, h, 0.5f); paint(c, 0, 0); } while (0)
+#define L(x0, y0, x1, y1, r, c) do { m_clear(); m_line(x0, y0, x1, y1, r); paint(c, 1, 1); } while (0)
+#define STEEL rgb(150, 156, 166)
+#define DARK rgb(58, 58, 64)
+#define RUST rgb(172, 96, 58)
+#define COPPER rgb(208, 122, 66)
+#define BRASS rgb(222, 178, 84)
+
+static void loose_rounds(void)
+{
+    for (int i = 0; i < 3; i++) {
+        float x = 8 + i * 9, y = 8 + (i == 1 ? -3 : 0);
+        E(x, y + 3, 2.6f, 5, COPPER, 1);
+        B(x - 3, y + 5, 6, 15, 1, BRASS, 1);
+        B(x - 3.5f, y + 19, 7, 2.5f, 0.5f, BRASS, 0);
+    }
+}
+static void batteries(void)
+{
+    for (int i = 0; i < 2; i++) {
+        float x = 7 + i * 12, y = 7 + i * 2;
+        B(x + 2, y - 3, 4, 4, 1, STEEL, 0);
+        B(x, y, 8, 22, 1.5f, DARK, 1);
+        FLAT(x, y + 2, 8, 6, COPPER);
+    }
+}
+static void silver_dollars(void)
+{
+    E(21, 21, 9.5f, 9.5f, STEEL, 2);
+    E(13, 13, 10, 10, rgb(196, 202, 212), 2);
+    m_clear(); m_tri(13, 7, 10, 18, 16, 18); m_tri(6, 11, 20, 11, 13, 16); paint(rgb(128, 134, 146), 0, 0);   /* a lone star */
+}
+static void scrap_metal(void)
+{
+    B(4, 19, 26, 10, 1, RUST, 2);
+    m_clear(); m_tri(6, 20, 14, 5, 20, 20); paint(STEEL, 2, 1);
+    L(17, 21, 28, 7, 2, rgb(124, 84, 62));
+    E(23, 21, 5, 5, STEEL, 1); E(23, 21, 1.6f, 1.6f, DARK, 0);
+}
+static void copper_wire(void)
+{
+    E(17, 17, 13, 13, COPPER, 2); E(17, 17, 10, 10, rgb(178, 98, 50), 1); E(17, 17, 7, 7, COPPER, 1);
+    m_clear(); m_ellipse(17, 17, 4, 4); paint(BLACK, 0, 0);
+    for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) if (M[y][x]) px[y][x] = BLANK;
+    L(26, 26, 31, 30, 1.2f, COPPER);
+}
+static void circuit_boards(void)
+{
+    B(4, 6, 26, 22, 1, rgb(54, 128, 84), 1);
+    B(12, 12, 9, 9, 0.5f, DARK, 1);
+    for (int i = 0; i < 4; i++) { FLAT(6, 9 + i * 4.5f, 4, 1.2f, BRASS); FLAT(24, 9 + i * 4.5f, 4, 1.2f, BRASS); FLAT(7 + i * 6, 25, 2, 2, BRASS); }
+}
+static void solar_panels(void)
+{
+    L(17, 22, 17, 31, 1.4f, STEEL);
+    B(2, 6, 30, 18, 1, STEEL, 0);
+    for (int i = 0; i < 4; i++) for (int j = 0; j < 2; j++) FLAT(3.5f + i * 7, 7.5f + j * 8, 6, 7, rgb(46, 84, 150));
+    for (int i = 0; i < 4; i++) dot(5 + i * 7, 9, rgb(150, 190, 236));
+}
+static void alternators(void)
+{
+    E(17, 18, 13, 12, STEEL, 2);
+    for (int i = 0; i < 4; i++) FLAT(8 + i * 5, 12, 2, 12, DARK);
+    E(17, 18, 5, 5, rgb(110, 114, 124), 1); E(17, 18, 1.8f, 1.8f, DARK, 0);
+    B(3, 3, 7, 6, 1, STEEL, 1); B(24, 3, 7, 6, 1, STEEL, 1);
+}
+static void radiators(void)
+{
+    B(3, 6, 28, 23, 1, STEEL, 1); FLAT(6, 10, 22, 15, DARK);
+    for (int i = 0; i < 6; i++) FLAT(7 + i * 3.6f, 10, 1.6f, 15, rgb(120, 126, 136));
+    B(14, 2, 7, 4, 1, RUST, 1);
+}
+static void spark_plugs(void)
+{
+    for (int i = 0; i < 2; i++) {
+        float x = 11 + i * 12;
+        B(x - 1.5f, 2, 3, 4, 1, STEEL, 0); B(x - 3, 6, 6, 10, 1.5f, rgb(236, 232, 222), 1);
+        B(x - 5, 16, 10, 5, 0.5f, STEEL, 1); B(x - 3, 21, 6, 7, 0.5f, rgb(120, 126, 136), 1); L(x - 1, 30, x + 2, 30, 0.8f, STEEL);
+    }
+}
+static void carburetors(void)
+{
+    B(8, 14, 18, 14, 2, rgb(168, 160, 142), 2); E(17, 9, 10, 5.5f, STEEL, 1); E(17, 9, 6, 2.8f, DARK, 0);
+    B(2, 18, 6, 5, 1, BRASS, 1); L(26, 17, 31, 24, 1.3f, STEEL); E(17, 21, 3, 3, BRASS, 1);
+}
+static void tires(void)
+{
+    E(17, 17, 14, 14, DARK, 2);
+    for (int i = 0; i < 16; i++) dot((int)(17 + 12.4f * cosf(i * 0.3927f)), (int)(17 + 12.4f * sinf(i * 0.3927f)), rgb(104, 104, 112));
+    E(17, 17, 7.5f, 7.5f, STEEL, 1); E(17, 17, 2.4f, 2.4f, DARK, 0);
+}
+static void steering_wheels(void)
+{
+    Color c = rgb(92, 62, 48);
+    m_clear(); m_ellipse(17, 17, 14, 14); paint(c, 2, 1);
+    m_clear(); m_ellipse(17, 17, 9.5f, 9.5f); paint(BLACK, 0, 0);
+    for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) if (M[y][x]) { float dx = x + 0.5f - 17, dy = y + 0.5f - 17; if (dx * dx + dy * dy < 72) px[y][x] = BLANK; }
+    L(8, 16, 26, 16, 1.6f, STEEL); L(17, 17, 17, 26, 1.6f, STEEL); E(17, 17, 4, 4, c, 1);
+}
+static void hand_tools(void)
+{
+    L(8, 27, 24, 9, 2.2f, STEEL); E(25, 8, 5, 5, STEEL, 1); FLAT(25, 3, 4, 5, BLACK);
+    L(10, 9, 17, 16, 1.2f, STEEL); L(19, 19, 27, 28, 2.8f, rgb(190, 62, 50));
+}
+static void duct_tape(void)
+{
+    E(17, 17, 14, 13, rgb(166, 170, 178), 2); E(17, 17, 7.5f, 7, rgb(182, 146, 100), 1);
+    m_clear(); m_ellipse(17, 17, 5.2f, 4.8f); for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) if (M[y][x]) px[y][x] = BLANK;
+    B(24, 24, 8, 5, 0.5f, rgb(166, 170, 178), 1);
+}
+static void gasoline(void)
+{
+    L(9, 5, 19, 5, 1.6f, rgb(150, 44, 38)); L(24, 8, 30, 3, 1.8f, BRASS);
+    B(5, 8, 22, 23, 2, rgb(200, 60, 48), 2);
+    m_clear(); m_line(10, 14, 22, 26, 1); m_line(22, 14, 10, 26, 1); paint(rgb(150, 44, 38), 0, 0);
+}
+static void canned_food(void)
+{
+    B(7, 6, 20, 24, 3, STEEL, 2); FLAT(7, 11, 20, 13, rgb(196, 74, 58)); FLAT(7, 16, 20, 3, rgb(238, 226, 196)); E(17, 6, 10, 3, rgb(196, 200, 208), 1);
+}
+static void corn(void)
+{
+    E(17, 14, 5.5f, 12, rgb(240, 200, 76), 1);
+    for (int y = 5; y < 24; y += 3) for (int x = 14; x < 22; x += 3) dot(x, y, rgb(196, 150, 44));
+    m_clear(); m_tri(17, 32, 6, 14, 14, 24); m_tri(17, 32, 28, 14, 20, 24); m_ellipse(17, 27, 6, 5); paint(rgb(112, 150, 72), 1, 1);
+}
+static void clean_water(void)
+{
+    B(13, 2, 8, 5, 1, rgb(70, 120, 190), 1); B(8, 8, 18, 23, 4, rgb(150, 204, 232), 2); FLAT(8, 16, 18, 7, rgb(240, 246, 250));
+    m_clear(); m_ellipse(17, 20.5f, 2, 2); m_tri(17, 16, 15, 20, 19, 20); paint(rgb(70, 120, 190), 0, 0);
+}
+static void whiskey(void)
+{
+    B(14, 2, 6, 5, 1, rgb(122, 82, 50), 1); B(14, 7, 6, 6, 0.5f, rgb(196, 124, 52), 0); B(8, 12, 18, 19, 3, rgb(204, 128, 50), 2);
+    FLAT(10, 18, 14, 8, rgb(238, 226, 196)); FLAT(12, 20, 10, 1, DARK); FLAT(13, 23, 8, 1, DARK);
+}
+static void coffee(void)
+{
+    B(6, 9, 22, 22, 2, rgb(120, 52, 44), 2); E(17, 9, 11, 3.4f, STEEL, 1); E(17, 20, 6, 7, rgb(238, 226, 196), 0);
+    m_clear(); m_ellipse(17, 20, 3.2f, 4.6f); paint(rgb(84, 54, 38), 0, 0); m_clear(); m_line(16, 16, 18, 24, 0.6f); paint(rgb(180, 130, 96), 0, 0);
+}
+static void antibiotics(void)
+{
+    B(9, 3, 16, 6, 1, rgb(240, 240, 240), 1); B(8, 9, 18, 22, 2.5f, rgb(226, 130, 48), 2); FLAT(8, 14, 18, 11, rgb(244, 240, 232));
+    FLAT(15.5f, 15.5f, 3, 8, rgb(204, 56, 56)); FLAT(13, 18, 8, 3, rgb(204, 56, 56));
+}
+static void iodine_pills(void)
+{
+    B(3, 8, 28, 19, 2, rgb(198, 204, 212), 1);
+    for (int i = 0; i < 3; i++) for (int j = 0; j < 2; j++) E(9 + i * 8, 13.5f + j * 8, 2.8f, 2.8f, rgb(232, 210, 74), 1);
+}
+static void seed_packets(void)
+{
+    B(12, 3, 17, 24, 1, rgb(120, 156, 84), 1); B(5, 6, 18, 25, 1, rgb(236, 222, 184), 1); FLAT(5, 8, 18, 4, rgb(112, 150, 72));
+    L(14, 28, 14, 19, 0.8f, rgb(84, 122, 56)); E(11, 19, 3, 2, rgb(112, 150, 72), 0); E(17, 17, 3, 2, rgb(112, 150, 72), 0);
+}
+static void blue_jeans(void)
+{
+    Color d = rgb(66, 96, 150);
+    m_clear(); m_rrect(8, 3, 18, 10, 1); m_tri(8, 10, 5, 31, 16, 12); m_tri(5, 31, 14, 31, 16, 11); m_tri(26, 10, 29, 31, 18, 12); m_tri(29, 31, 20, 31, 18, 11); paint(d, 1, 1);
+    FLAT(8, 3, 18, 2.5f, rgb(48, 72, 118)); dot(17, 4, BRASS); dot(11, 8, BRASS); dot(23, 8, BRASS);
+}
+static void leather_jackets(void)
+{
+    Color c = rgb(92, 62, 46);
+    L(8, 10, 4, 25, 3, c); L(26, 10, 30, 25, 3, c); B(8, 5, 18, 25, 3, c, 2);
+    m_clear(); m_tri(12, 5, 22, 5, 17, 13); paint(rgb(226, 214, 190), 0, 1); L(17, 14, 17, 28, 0.6f, STEEL);
+}
+static void hunting_rifles(void)
+{
+    L(12, 20, 31, 4, 1.1f, DARK); L(4, 29, 17, 17, 2.8f, rgb(140, 88, 50)); L(13, 12, 22, 5, 1.4f, STEEL); L(15, 21, 17, 24, 0.8f, DARK);
+}
+static void paperbacks(void)
+{
+    B(4, 23, 25, 7, 1, rgb(70, 110, 150), 1); B(6, 15, 24, 7, 1, rgb(190, 84, 62), 1); B(3, 7, 24, 7, 1, rgb(212, 172, 84), 1);
+    for (int i = 0; i < 3; i++) FLAT(24 - (i == 0) + (i == 1) * 2, 8.5f + i * 8, 3, 4, rgb(238, 226, 196));
+}
+static void repair_manuals(void)
+{
+    B(6, 3, 22, 28, 1, rgb(58, 92, 132), 2); FLAT(6, 3, 4, 28, rgb(40, 66, 98)); FLAT(12, 7, 14, 5, rgb(238, 226, 196));
+    E(19, 21, 5.5f, 5.5f, STEEL, 1); E(19, 21, 2, 2, rgb(58, 92, 132), 0);
+}
+static void guitars(void)
+{
+    L(19, 15, 28, 5, 1.4f, rgb(110, 70, 42)); B(26, 1, 6, 6, 1, rgb(80, 52, 34), 1);
+    m_clear(); m_ellipse(11, 23, 8.5f, 8); m_ellipse(17, 17, 6, 6); paint(rgb(206, 134, 66), 2, 1); E(14, 20, 2.8f, 2.8f, DARK, 0); L(8, 24, 11, 27, 0.7f, DARK);
+}
+static void dirt_bike(void)
+{
+    for (int i = 0; i < 2; i++) { E(7 + i * 20, 24, 6.2f, 6.2f, DARK, 1); E(7 + i * 20, 24, 3, 3, STEEL, 0); }
+    L(7, 24, 15, 16, 1.2f, STEEL); L(27, 24, 22, 9, 1.2f, STEEL); B(12, 18, 9, 7, 1.5f, rgb(120, 126, 136), 1);
+    m_clear(); m_rrect(13, 11, 10, 6, 2); paint(rgb(214, 88, 44), 1, 1); L(4, 13, 13, 13, 1.4f, DARK); L(20, 7, 25, 8, 1, DARK);
+}
+
 static const struct { const char *file; void (*draw)(void); } ICONS[] = {
     { "grain", grain }, { "cane_sugar", cane_sugar }, { "cinnamon", cinnamon }, { "saffron", saffron },
     { "frankincense", frankincense }, { "raw_wool", raw_wool }, { "cotton", cotton }, { "timber", timber },
     { "porcelain", porcelain }, { "beeswax_candles", candles }, { "packhorse", packhorse }, { "camel", camel },
     { "stockfish", stockfish }, { "wax", wax }, { "pitch_and_tar", pitch }, { "beer", beer }, { "flax", flax }, { "tin", tin },
+    { "loose_rounds", loose_rounds }, { "batteries", batteries }, { "silver_dollars", silver_dollars }, { "scrap_metal", scrap_metal },
+    { "copper_wire", copper_wire }, { "circuit_boards", circuit_boards }, { "solar_panels", solar_panels }, { "alternators", alternators },
+    { "radiators", radiators }, { "spark_plugs", spark_plugs }, { "carburetors", carburetors }, { "tires", tires },
+    { "steering_wheels", steering_wheels }, { "hand_tools", hand_tools }, { "duct_tape", duct_tape }, { "gasoline", gasoline },
+    { "canned_food", canned_food }, { "corn", corn }, { "clean_water", clean_water }, { "whiskey", whiskey },
+    { "coffee", coffee }, { "antibiotics", antibiotics }, { "iodine_pills", iodine_pills }, { "seed_packets", seed_packets },
+    { "blue_jeans", blue_jeans }, { "leather_jackets", leather_jackets }, { "hunting_rifles", hunting_rifles }, { "paperbacks", paperbacks },
+    { "repair_manuals", repair_manuals }, { "guitars", guitars }, { "dirt_bike", dirt_bike },
 };
 
 int main(int argc, char **argv)

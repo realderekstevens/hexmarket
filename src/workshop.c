@@ -52,6 +52,33 @@ static const Trade TRADES[PROF_COUNT] = {
                             { R1(GRAIN, 6, PACKHORSE, 1, 0.05f), NO_R }, { U(GRAIN, 1.0f), NO_U }, 0, false },
 };
 
+static const Trade WASTELAND[PROF_COUNT] = {
+    [PROF_MERCHANT]     = { "", { NO_R, NO_R }, { NO_U, NO_U }, 0, false },
+    [PROF_BLACKSMITH]   = { "I turn scrap back into parts that run.",
+                            { R2(SCRAP, 3, COPPER_WIRE, 1, ALTERNATOR, 1, 0.2f), R1(SCRAP, 4, RADIATOR, 1, 0.2f) }, { U(DUCT_TAPE, 0.2f), NO_U }, 0, false },
+    [PROF_WEAVER]       = { "I stitch old clothes into better ones.",
+                            { R0(JEANS, 1, 0.3f), NO_R }, { U(DUCT_TAPE, 0.2f), NO_U }, 0, false },
+    [PROF_FARMER]       = { "Corn, mostly. It grows where nothing else will.",
+                            { R0(CORN, 3, 1.0f), R0(SEEDS, 1, 0.1f) }, { U(GASOLINE, 0.3f), U(HAND_TOOLS, 0.03f) }, 0, false },
+    [PROF_INNKEEPER]    = { "I run a still out back, and folks come in hungry.",
+                            { R1(CORN, 5, WHISKEY, 1, 0.4f), NO_R }, { U(CANNED_FOOD, 1.0f), U(WATER, 0.8f) }, 16, false },
+    [PROF_APOTHECARY]   = { "I patch people up, when there's anything to do it with.",
+                            { NO_R, NO_R }, { U(ANTIBIOTICS, 0.15f), U(IODINE, 0.25f) }, 32, false },
+    [PROF_PRIEST]       = { "I keep a library and a soup kitchen, in that order.",
+                            { NO_R, NO_R }, { U(CANNED_FOOD, 0.6f), U(WATER, 0.6f) }, 10, false },
+    [PROF_SCRIBE]       = { "I solder old boards into panels, and listen for anybody out there.",
+                            { R2(CIRCUITS, 2, COPPER_WIRE, 1, SOLAR, 1, 0.12f), NO_R }, { NO_U, NO_U }, 4, false },
+    [PROF_SOLDIER]      = { "", { NO_R, NO_R }, { U(WHISKEY, 0.2f), U(CANNED_FOOD, 0.6f) }, 12, false },
+    [PROF_JEWELLER]     = { "I buy the old world, one piece at a time.", { NO_R, NO_R }, { NO_U, NO_U }, 0, false },
+    [PROF_HORSE_TRADER] = { "I build bikes out of what other folks give up on.",
+                            { R2(SCRAP, 6, TIRES, 2, DIRT_BIKE, 1, 0.04f), NO_R }, { U(GASOLINE, 0.5f), NO_U }, 30, false },
+};
+
+static const Trade *trade_in(const World *w, int prof)
+{
+    return w->def && w->def->tradeBook == TRADES_WASTELAND ? &WASTELAND[prof] : &TRADES[prof];
+}
+
 static uint32_t hash3(uint32_t a, uint32_t b, uint32_t c)
 {
     uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u ^ (c + 0x165667B1u) * 0xC2B2AE3Du;
@@ -71,7 +98,7 @@ static bool recipe_ok(const World *w, const Recipe *r)
 bool workshop_uses(const World *w, int prof, int g)
 {
     if (prof < 0 || prof >= PROF_COUNT) return false;
-    const Trade *t = &TRADES[prof];
+    const Trade *t = trade_in(w, prof);
     for (int k = 0; k < 2; k++) {
         if (recipe_ok(w, &t->r[k])) for (int i = 0; i < 2; i++) if (t->r[k].in[i] == g) return true;
         if (t->use[k].good == g && world_has_good(w, g)) return true;
@@ -82,20 +109,19 @@ bool workshop_uses(const World *w, int prof, int g)
 bool workshop_makes(const World *w, int prof, int g)
 {
     if (prof < 0 || prof >= PROF_COUNT) return false;
-    for (int k = 0; k < 2; k++) if (recipe_ok(w, &TRADES[prof].r[k]) && TRADES[prof].r[k].out == g) return true;
+    for (int k = 0; k < 2; k++) if (recipe_ok(w, &trade_in(w, prof)->r[k]) && trade_in(w, prof)->r[k].out == g) return true;
     return false;
 }
 
 const char *workshop_line(const World *w, int prof)
 {
-    (void)w;
-    return prof >= 0 && prof < PROF_COUNT ? TRADES[prof].line : "";
+    return prof >= 0 && prof < PROF_COUNT ? trade_in(w, prof)->line : "";
 }
 
 /* How many of an input they like to keep: a week of work. */
 static int input_target(const World *w, const Npc *n, int g)
 {
-    const Trade *t = &TRADES[n->profession];
+    const Trade *t = trade_in(w, n->profession);
     float need = 0;
     for (int k = 0; k < 2; k++) {
         const Recipe *r = &t->r[k];
@@ -109,7 +135,7 @@ static int input_target(const World *w, const Npc *n, int g)
 /* How many of an output they can sell from a stall before it piles up. */
 static int output_cap(const World *w, const Npc *n, int g)
 {
-    const Trade *t = &TRADES[n->profession];
+    const Trade *t = trade_in(w, n->profession);
     float made = 0;
     for (int k = 0; k < 2; k++) if (recipe_ok(w, &t->r[k]) && t->r[k].out == g) made += t->r[k].outQty * t->r[k].perDay;
     return made > 0 ? 4 + (int)ceilf(made * 10) : 0;
@@ -173,7 +199,7 @@ static int units(float perDay, const Npc *n, int day, int salt)
 void workshop_day(const World *w, Npc *n, int day, bool deliver, WorkLog *log)
 {
     if (n->profession < 0 || n->profession >= PROF_COUNT) return;
-    const Trade *t = &TRADES[n->profession];
+    const Trade *t = trade_in(w, n->profession);
     if (log) log->days++;
 
     /* 1. The workshop runs as far as its inputs allow. */

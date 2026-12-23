@@ -171,7 +171,7 @@ int town_extremes(const World *w, int city, int *dear, int *cheap, int n, int *c
 {
     int nd = 0, nc = 0;
     for (int g = 0; g < GOOD_COUNT; g++) {
-        if (good_is_coin(g) || !world_has_good(w, g) || good_has_tag(g, TAG_ANIMAL)) continue;
+        if (good_is_coin(g) || !world_has_good(w, g) || GOODS[g].carry > 0) continue;
         float l = supply_level(w, city, g);
         if (l > 1.05f) {   /* insert, dearest first */
             int k = nd < n ? nd++ : n;

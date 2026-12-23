@@ -276,8 +276,9 @@ void app_start_journey(App *app)
 
     int dest = j->trip.tiles[j->trip.count - 1];
     int city = app->world.city[dest];
-    if (city >= 0) app_log(app, "The caravan sets out for %s, %s away.", app->world.cities[city].name, travel_days_text(j->trip.days));
-    else app_log(app, "The caravan sets out into the %s, %s away.", TextToLower(terrain_name(app->world.terrain[dest])), travel_days_text(j->trip.days));
+    const char *who = world_is_wasteland(&app->world) ? "You ride" : "The caravan sets";
+    if (city >= 0) app_log(app, "%s out for %s, %s away.", who, app->world.cities[city].name, travel_days_text(j->trip.days));
+    else app_log(app, "%s out into the %s, %s away.", who, TextToLower(world_terrain_name(&app->world, app->world.terrain[dest])), travel_days_text(j->trip.days));
 }
 
 /* Ships in the port where the caravan is get their crews paid (as far as
@@ -345,9 +346,10 @@ Vector3 app_caravan_position(const App *app)
     if (j->active && j->index < j->trip.count - 1) {
         Vector3 a = w->tiles[j->trip.tiles[j->index]].center;
         Vector3 b = w->tiles[j->trip.tiles[j->index + 1]].center;
-        return Vector3Scale(Vector3Normalize(Vector3Lerp(a, b, j->progress)), w->radius);
+        float lift = Lerp(globe_tile_lift(w, j->trip.tiles[j->index]), globe_tile_lift(w, j->trip.tiles[j->index + 1]), j->progress);
+        return Vector3Scale(Vector3Normalize(Vector3Lerp(a, b, j->progress)), w->radius * lift);
     }
-    return app->player.tile >= 0 ? w->tiles[app->player.tile].center : (Vector3){ 0, 0, 1 };
+    return app->player.tile >= 0 ? Vector3Scale(w->tiles[app->player.tile].center, globe_tile_lift(w, app->player.tile)) : (Vector3){ 0, 0, 1 };
 }
 
 static void update_journey(App *app, float dt)
@@ -391,7 +393,8 @@ static void update_journey(App *app, float dt)
                         w->cities[city].name, app->player.day, ceilf(j->daysSpent), j->wagesPaid, j->paid);
             else if (city >= 0) app_log(app, "Arrived in %s on day %d after %.0f days; provisions cost %d d.", w->cities[city].name, app->player.day, j->daysSpent, j->paid);
             if (city >= 0) app->townOpen = true;   /* arriving, you see the town first */
-            else app_log(app, "The caravan halts in the %s on day %d.", TextToLower(terrain_name(w->terrain[app->player.tile])), app->player.day);
+            else app_log(app, "%s in the %s on day %d.", world_is_wasteland(w) ? "You pull up" : "The caravan halts",
+                         TextToLower(world_terrain_name(w, w->terrain[app->player.tile])), app->player.day);
             route_free(&j->trip);
             globe_select_tile(&app->globe, &app->world, app->player.tile);
             j->planTarget = -1;
@@ -486,8 +489,8 @@ MapDef MAPS[] = {
       9, WORLD_IMPLICIT, &REGION_TEXAS },
     { "Texas: level 10", "Texas on ~7 km hexes, from the 1-arcminute elevation data, with its 100 largest cities.",
       10, WORLD_IMPLICIT, &REGION_TEXAS },
-    { "Apocalypse Trader Tycoon", "Texas about 25 years after the bombs, on ~7 km hexes: craters, hot zones, ruins and the roads that are left. Just the map for now.",
-      10, WORLD_IMPLICIT, &REGION_WASTELAND },
+    { "Apocalypse Trader Tycoon", "Texas about 25 years after the bombs, on ~7 km hexes: craters, hot zones, ruins and the roads that are left. Trade scrap and parts from town to town by dirt bike.",
+      10, WORLD_IMPLICIT, &REGION_WASTELAND, &WORLD_WASTELAND },
 };
 
 static const float TEXT_SCALES[3] = { 1.0f, 1.18f, 1.3f };
@@ -605,7 +608,6 @@ void app_load_map(App *app, int index)
         globe_unload(&app->globe);
         world_free(&app->world);
     }
-    wasteland_region();
     double t0 = GetTime();
     if (m->world) world_build_regional(&app->world, m->world, 1.0f, 1300u);
     else if (m->detail == WORLD_IMPLICIT) {
@@ -616,11 +618,11 @@ void app_load_map(App *app, int index)
             float pad = r->seaRing * world_tile_spacing(&app->world) / app->world.radius * RAD2DEG + 0.5f;
             float box[4] = { r->lat0 - pad, r->lat1 + pad, r->lon0 - pad, r->lon1 + pad };
             world_add_island_tiles(&app->world, box, r->keep, r->seaRing, !r->cutLand);
-            if (r->dress) r->dress(&app->world);
         }
     }
     else world_build_earth_ex(&app->world, m->level, 1.0f, 1300u, m->detail);
     app->world.name = m->name;
+    goods_use_world(&app->world);
     double t1 = GetTime();
     float yaw = app->globe.yaw, pitch = app->globe.pitch;
     globe_init(&app->globe, &app->world);
@@ -797,6 +799,7 @@ static void begin_play(App *app)
     globe_set_region(&app->globe, w, MAPS[app->mapLoaded].region);   /* regional worlds: low, tilted camera */
     globe_look_at(&app->globe, w->lat[app->player.tile], w->lon[app->player.tile]);
     if (!app->globe.region) app->globe.targetDistance = w->radius * 2.4f;
+    else if (world_is_wasteland(w)) app->globe.targetDistance = w->radius * 1.08f;   /* close over your town; scroll out for the state */
 }
 
 bool app_map_playable(int index)
@@ -828,19 +831,28 @@ void app_new_game(App *app)
 
     /* Start with a packhorse, some coin and a little wool to sell. */
     app->player = (Player){ .day = 1, .tile = -1 };
-    app->player.inv.count[GOOD_PACKHORSE] = 1;
-    app->player.inv.count[GOOD_RAW_WOOL] = 3;
+    if (w->def && w->def->outfit[0].count) {
+        for (int i = 0; i < 4; i++) app->player.inv.count[w->def->outfit[i].good] += w->def->outfit[i].count;
+    } else {
+        app->player.inv.count[GOOD_PACKHORSE] = 1;
+        app->player.inv.count[GOOD_RAW_WOOL] = 3;
+    }
+    if (world_is_wasteland(w) && app->startCity > 0 && app->startCity < w->cityCount) start = w->cities[app->startCity].name;
     int startCity = -1;
     for (int c = 0; c < w->cityCount; c++)
         if (TextIsEqual(w->cities[c].name, start)) { app->player.tile = w->cities[c].tile; startCity = c; }
     /* 600 d in the home town's coin (Earth: ducats, groats, pennies). */
     if (startCity >= 0 && coin_of_realm(w, w->cities[startCity].realm) >= 0) inv_receive(&app->player.inv, 600, coin_local(w, startCity));
-    else inv_set_purse(&app->player.inv, 600);
+    else if (world_has_good(w, GOOD_DUCAT)) inv_set_purse(&app->player.inv, 600);
+    else {      /* a mix of what passes for money */
+        inv_receive(&app->player.inv, 480, GOOD_SILVER_DOLLAR);
+        inv_receive(&app->player.inv, 120, GOOD_BATTERY);
+    }
     if (app->player.tile < 0) app->player.tile = w->cities[0].tile;
 
     begin_play(app);
-    app_log(app, "Welcome to %s. %d towns, %d realms, %d traders.", MAPS[app->mapLoaded].name, w->cityCount, w->realmCount, w->npcCount);
-    app_log(app, "Your caravan rests in %s. Buy low, travel, sell high.", w->cities[w->city[app->player.tile]].name);
+    app_log(app, "Welcome to %s. %d towns, %d %s, %d traders.", MAPS[app->mapLoaded].name, w->cityCount, w->realmCount, world_is_wasteland(w) ? "factions" : "realms", w->npcCount);
+    app_log(app, world_is_wasteland(w) ? "You roll into %s on a dirt bike. Buy low, ride, sell high." : "Your caravan rests in %s. Buy low, travel, sell high.", w->cities[w->city[app->player.tile]].name);
     app_save(app);
 }
 
@@ -1087,7 +1099,7 @@ int main(void)
         Npc *n = &app.world.npcs[app.market.npc];
         for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g))
             if (n->stock.count[g]) { app.market.basket.buy[g] = 1; break; }
-        if (app.market.from < 0) app.market.basket.sell[GOOD_RAW_WOOL] = 2;
+        if (app.market.from < 0) app.market.basket.sell[world_is_wasteland(&app.world) ? GOOD_SPARK_PLUGS : GOOD_RAW_WOOL] = 2;
         /* HEXMARKET_TALK=0..4 asks the trader something (who, needs, advice, goodbye, trade). */
         if (getenv("HEXMARKET_TALK")) {
             n->reputation = getenv("HEXMARKET_REP") ? atoi(getenv("HEXMARKET_REP")) : n->reputation;
@@ -1110,7 +1122,7 @@ int main(void)
             if (!strcmp(getenv("HEXMARKET_BALANCE"), "short")) app.market.basket.buy[GOOD_PENNY]++;   /* ask a penny too many */
         }
         if (getenv("HEXMARKET_HAGGLE")) {   /* also offer 85% of the price in coins, once */
-            app.market.basket.sell[GOOD_RAW_WOOL] = 0;
+            app.market.basket.sell[world_is_wasteland(&app.world) ? GOOD_SPARK_PLUGS : GOOD_RAW_WOOL] = 0;
             for (int g = GOOD_COUNT - 1; g >= 0; g--)
                 if (!good_is_coin(g) && n->stock.count[g] && GOODS[g].value >= 40) { memset(&app.market.basket, 0, sizeof(Basket)); app.market.basket.buy[g] = 1; break; }
             DealQuote q = trade_quote(&app.world, n, &app.player.inv, &app.market.basket);
@@ -1276,7 +1288,8 @@ int main(void)
             globe_draw_route(&app.globe, &app.world, testRoute.tiles, testRoute.count, 0,
                              app.world.tiles[testRoute.tiles[0]].center, app.uiScale, NORD13);
         if (app.screen == SCREEN_GAME && app.globe.region)
-            globe_draw_region(&app.globe, &app.world, app.fontMedium, app.fontBold, app.uiScale, app.viewOnly);   /* in play the towns label themselves */
+            globe_draw_region(&app.globe, &app.world, app.fontMedium, app.fontBold, app.uiScale,
+                              app.viewOnly || (app.globe.region && app.globe.region->placesInPlay));   /* in play the towns label themselves */
         ui_draw(&app);
         if (app.fade > 0) {   /* ease in from the intro */
             DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Fade(THEME_SPACE, app.fade));

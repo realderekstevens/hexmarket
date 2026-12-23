@@ -13,6 +13,8 @@ typedef enum Tag {
     TAG_FOOD, TAG_DRINK, TAG_SPICE, TAG_CLOTH, TAG_LUXURY, TAG_METAL, TAG_TOOL,
     TAG_WEAPON, TAG_ARMOR, TAG_BOOK, TAG_MEDICINE, TAG_DYE, TAG_RELIGIOUS,
     TAG_TIMBER, TAG_ANIMAL, TAG_COIN, TAG_GEM, TAG_FUR, TAG_CERAMIC, TAG_HOUSEHOLD,
+    TAG_OLD_COUNT,          /* the medieval worlds' tags end here (their traders' quirks are rolled from these) */
+    TAG_ELECTRONICS = TAG_OLD_COUNT, TAG_CAR_PART, TAG_FUEL, TAG_VEHICLE,
     TAG_COUNT
 } Tag;
 
@@ -37,9 +39,21 @@ typedef enum GoodId {
      * good's (see coins.h). */
     GOOD_LUBECK_SCHILLING, GOOD_RHENISH_GULDEN, GOOD_PRUSSIAN_SCHILLING, GOOD_ORTUG,
     GOOD_NOVGOROD_SILVER, GOOD_ENGLISH_GROAT, GOOD_FLEMISH_GROAT,
+    /* The wasteland (Apocalypse Trader Tycoon). Its small change is
+     * GOOD_PENNY, under the name of loose rounds (goods_use_world). */
+    GOOD_BATTERY, GOOD_SILVER_DOLLAR,
+    GOOD_SCRAP, GOOD_COPPER_WIRE, GOOD_CIRCUITS, GOOD_SOLAR,
+    GOOD_ALTERNATOR, GOOD_RADIATOR, GOOD_SPARK_PLUGS, GOOD_CARBURETOR, GOOD_TIRES, GOOD_STEERING_WHEEL,
+    GOOD_HAND_TOOLS, GOOD_DUCT_TAPE, GOOD_GASOLINE,
+    GOOD_CANNED_FOOD, GOOD_CORN, GOOD_WATER, GOOD_WHISKEY, GOOD_COFFEE,
+    GOOD_ANTIBIOTICS, GOOD_IODINE, GOOD_SEEDS,
+    GOOD_JEANS, GOOD_LEATHER_JACKET, GOOD_RIFLE, GOOD_PAPERBACKS, GOOD_MANUALS, GOOD_GUITAR,
+    GOOD_DIRT_BIKE,
     GOOD_COUNT
 } GoodId;
 
+#define GOOD_WASTE_FIRST GOOD_BATTERY
+#define GOOD_WASTE_LAST GOOD_DIRT_BIKE
 #define COIN_COUNT 3     /* the first three goods are Earth's coins; realm coins come later (good_is_coin) */
 #define NO_REALM (-1)
 
@@ -52,7 +66,10 @@ typedef struct Good {
     int upkeep;         /* pennies per day on the road (pack animals) */
 } Good;
 
-extern const Good GOODS[GOOD_COUNT];
+extern Good GOODS[GOOD_COUNT];      /* only goods_use_world changes it */
+struct World;
+/* Small change goes by another name in the wasteland: call when a world is loaded for play. */
+void goods_use_world(const struct World *w);
 
 const char *tag_name(Tag t);
 bool good_has_tag(int good, Tag t);

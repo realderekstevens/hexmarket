@@ -38,7 +38,7 @@ typedef struct MapRegion {
     float zoom;                     /* >1 starts this many times closer (bigger hexes on screen); 0 = 1 */
     float startDistK;               /* opening distance in globe radii; 0 = from zoom */
     bool cutLand;                   /* cut the land at keep()'s line (states), not whole landmasses (islands) */
-    void (*dress)(World *w);        /* reworks the stored tiles once built (wasteland.c); NULL = as they are */
+    bool placesInPlay;              /* its places are landmarks, named during play as well as when exploring */
 } MapRegion;
 
 typedef struct GlobeChunk {

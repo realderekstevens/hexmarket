@@ -50,7 +50,7 @@ static void next_source(App *app)
 static const char *source_name(const App *app)
 {
     int s = app->market.from;
-    if (s < 0 || s >= app->player.shipCount) return "Your caravan";
+    if (s < 0 || s >= app->player.shipCount) return world_is_wasteland(&app->world) ? "Your pack" : "Your caravan";
     return TextFormat("The %s's hold", ship_name(&app->player.ships[s]));
 }
 
@@ -453,7 +453,7 @@ static const char *move_refusal(App *app, Npc *n, int item, TradeSpot from, Trad
         Inventory hidden = app->market.concealed;
         trade_move(&b, &hidden, &n->stock, app_market_inventory(app), g, IT(item), from, to, count);
         if (!trade_quote(w, n, app_market_inventory(app), &b).fits)
-            return app->market.from >= 0 ? "\"Your hold won't take all that.\"" : "\"You'll never carry all that. Get yourself a packhorse.\"";
+            return app->market.from >= 0 ? "\"Your hold won't take all that.\"" : (world_is_wasteland(&app->world) ? "\"You'll never haul all that on a bike.\"" : "\"You'll never carry all that. Get yourself a packhorse.\"");
     }
     return NULL;
 }
@@ -1072,14 +1072,14 @@ static Deal deal_state(App *app, Npc *n)
         if (d.q.empty) d.problem = "Add some goods: coins alone aren't a deal.";
         else if (d.q.refused) d.problem = "They refuse goods they dislike.";
         else if (!d.q.available) d.problem = "You can't offer more than you have.";
-        else if (!d.q.fits) d.problem = app->market.from >= 0 ? "Too much for the hold." : "Too heavy. A packhorse would help.";
+        else if (!d.q.fits) d.problem = app->market.from >= 0 ? "Too much for the hold." : world_is_wasteland(&app->world) ? "Too heavy for you and the bike." : "Too heavy. A packhorse would help.";
         return d;
     }
     if (!d.q.empty) {
         if (d.q.refused) d.problem = "They refuse goods they dislike.";
         else if (!d.canPay) d.problem = "You don't have enough coin.";
         else if (!d.npcCanPay) d.problem = "They can't afford that much.";
-        else if (!d.q.fits) d.problem = app->market.from >= 0 ? "Too much for the hold." : "Too heavy. A packhorse would help.";
+        else if (!d.q.fits) d.problem = app->market.from >= 0 ? "Too much for the hold." : world_is_wasteland(&app->world) ? "Too heavy for you and the bike." : "Too heavy. A packhorse would help.";
     }
     return d;
 }
@@ -1169,7 +1169,7 @@ static void portrait(App *app, Npc *n)
             snprintf(file, sizeof file, "portraits/%s.png", base);
             Texture2D t = ui_load_texture(file);
             if (!t.id) {
-                snprintf(base, sizeof base, "%s", profession_name(n->profession));
+                snprintf(base, sizeof base, "%s", npc_trade_name(n));
                 for (char *c = base; *c; c++) *c = (*c >= 'A' && *c <= 'Z') ? (char)(*c + 32) : (*c == ' ' ? '_' : *c);
                 snprintf(file, sizeof file, "portraits/%s.png", base);
                 t = ui_load_texture(file);
@@ -1289,7 +1289,7 @@ static void middle_column(App *app, Npc *n, Deal *d)
                            .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
                .backgroundColor = cc(NORD1), .cornerRadius = CLAY_CORNER_RADIUS(10) }) {
             CLAY_TEXT(ui_str(n->name), ui_text(FONT_BOLD, 26, NORD6));
-            CLAY_TEXT(ui_str(profession_name(n->profession)), ui_text(FONT_MEDIUM, 18, NORD8));
+            CLAY_TEXT(ui_str(npc_trade_name(n)), ui_text(FONT_MEDIUM, 18, NORD8));
             ui_spacer();
             /* Standing: the level, and pips toward the next. */
             int rg = npc_regard(n), bonus = npc_rate_bonus(n);
@@ -1451,9 +1451,9 @@ static void stall(App *app, int npcIndex, bool done)
         CLAY({ .layout = { .childGap = 1, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
             CLAY_TEXT(ui_str(n->name), ui_text(FONT_BOLD, 17, done ? dim(NORD4, 120) : NORD6));
             if (done) CLAY_TEXT(CLAY_STRING("seen today"), ui_text(FONT_REGULAR, 13, dim(NORD4, 110)));
-            else if (selected) CLAY_TEXT(ui_fmt("%s · at your stall", profession_name(n->profession)), ui_text(FONT_REGULAR, 13, NORD13));
-            else if (n->traveller) CLAY_TEXT(ui_fmt("%s · travelling", profession_name(n->profession)), ui_text(FONT_REGULAR, 13, NORD15));
-            else CLAY_TEXT(ui_str(profession_name(n->profession)), ui_text(FONT_REGULAR, 13, NORD8));
+            else if (selected) CLAY_TEXT(ui_fmt("%s · at your stall", npc_trade_name(n)), ui_text(FONT_REGULAR, 13, NORD13));
+            else if (n->traveller) CLAY_TEXT(ui_fmt("%s · travelling", npc_trade_name(n)), ui_text(FONT_REGULAR, 13, NORD15));
+            else CLAY_TEXT(ui_str(npc_trade_name(n)), ui_text(FONT_REGULAR, 13, NORD8));
         }
     }
 }

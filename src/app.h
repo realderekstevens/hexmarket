@@ -90,9 +90,7 @@ typedef struct MapDef {
 
 extern MapDef MAPS[];
 extern const int MAP_COUNT;
-extern const MapRegion REGION_HRE, REGION_HANSE, REGION_JAPAN, REGION_TEXAS;   /* regions.c */
-extern MapRegion REGION_WASTELAND;      /* wasteland.c: filled in by wasteland_region() */
-const MapRegion *wasteland_region(void);
+extern const MapRegion REGION_HRE, REGION_HANSE, REGION_JAPAN, REGION_TEXAS, REGION_WASTELAND;   /* regions.c */
 
 typedef struct App {
     Screen screen;
@@ -114,6 +112,7 @@ typedef struct App {
     MessageLog log;
     Market market;
     Journey journey;
+    int startCity;          /* New game: the wasteland town to begin in (0 = its first, Austin) */
     int cargoShip;          /* the Cargo window is open for this ship, -1 = closed */
     int seasonDay;          /* seasons announced up to this day */
     int tradeNews;          /* the last shipment told of (shipping_news), -1 = none */

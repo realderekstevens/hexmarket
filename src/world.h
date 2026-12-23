@@ -137,6 +137,7 @@ typedef struct MineDef { const char *name; int good; float perDay; const char *t
 typedef struct PopDef { const char *town; int count[6]; } PopDef;
 typedef struct WorkDef { const char *name; const char *town; int good; int workers; bool rural; bool mine; const char *about; } WorkDef;
 
+typedef struct World World;
 typedef struct WorldDef {
     const char *name;
     const RealmDef *realms; int realmCount;
@@ -159,17 +160,26 @@ typedef struct WorldDef {
     const WorkDef *works; int workCount;
     const PopDef *pops; int popCount;   /* townspeople by class (people.h); may be empty */
     float moneyStock;       /* d of each realm's coin in circulation at the start (0 = no minting) */
+    /* Island maps (world_add_island_tiles): the land kept, the sea around it,
+     * and what reworks the tiles before the towns go in. */
+    bool (*keep)(float lat, float lon);
+    int seaRing;
+    void (*dress)(World *w);
+    const float *tileDays;  /* days per level-5 tile by terrain, < 0 = no way through (NULL = travel_tile_days) */
+    TradeBook tradeBook;    /* which set of professions its traders follow (npc.h) */
+    struct { int good, count; } outfit[4];   /* what you set out with (none: a packhorse and wool) */
     bool shipping;          /* the towns trade with each other (shipping.h) */
 } WorldDef;
 
-enum { WORLD_ID_EARTH = 0, WORLD_ID_HANSE = 1 };
+enum { WORLD_ID_EARTH = 0, WORLD_ID_HANSE = 1, WORLD_ID_WASTELAND = 2 };
 
 extern const WorldDef WORLD_EARTH_1300;     /* world_earth.c */
 extern const WorldDef WORLD_HANSE_1400;     /* world_hanse.c */
+extern const WorldDef WORLD_WASTELAND;      /* world_wasteland.c */
 
 typedef struct WorldRoad { int road; int *tiles; int count; } WorldRoad;   /* road: index into def->roads */
 
-typedef struct World {
+struct World {
     const char *name;
     const WorldDef *def;    /* realms, cities, laws, origins (NULL for terrain-only maps) */
     uint32_t seed;          /* rebuilds the same world (and traders) */
@@ -232,8 +242,10 @@ typedef struct World {
     /* Precomputed line work for the renderer. */
     Segment *coast;   int coastCount;
     Segment *borders; int borderCount;
-} World;
+};
 
+/* Texas after the bombs: its own words and money. */
+bool world_is_wasteland(const World *w);
 const char *world_terrain_name(const World *w, Terrain t);
 Color       world_terrain_color(const World *w, Terrain t);
 

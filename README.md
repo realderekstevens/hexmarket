@@ -90,7 +90,8 @@ haggle or Balance to meet their price.
 Hexmarket is a work in progress and very playable. Done so far: markets,
 haggling, portraits and talk, the Hanse world with ships, seasons, floating
 coins, mining and inflation, export rules, roads and tolls, and town
-populations with their works. Cutscenes are next (milestone 7).
+populations with their works. A third world, Apocalypse Trader Tycoon, is under way:
+trading scrap and parts by dirt bike in Texas, 25 years after the bombs.
 
 - [Full feature list](docs/FEATURES.md): every system in detail, milestone by milestone
 - [Development notes](docs/DEVELOPMENT.md): tests, screenshot hooks, source layout and terrain data

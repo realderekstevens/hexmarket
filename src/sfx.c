@@ -202,6 +202,9 @@ SfxKind sfx_good_kind(int g)
     default: break;
     }
     if (good_is_coin(g)) return SFX_COIN;
+    if (good_has_tag(g, TAG_FUEL)) return SFX_LIQUID;
+    if (good_has_tag(g, TAG_CAR_PART) || good_has_tag(g, TAG_VEHICLE)) return SFX_METAL;
+    if (g == GOOD_PAPERBACKS || g == GOOD_MANUALS) return SFX_PAPER;
     if (good_has_tag(g, TAG_CLOTH)) return SFX_CLOTH;
     if (good_has_tag(g, TAG_METAL) || good_has_tag(g, TAG_TOOL) || good_has_tag(g, TAG_WEAPON) || good_has_tag(g, TAG_ARMOR)) return SFX_METAL;
     if (good_has_tag(g, TAG_GEM) || good_has_tag(g, TAG_CERAMIC)) return SFX_GLASS;

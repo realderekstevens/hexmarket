@@ -100,7 +100,71 @@ static const Profession PROFESSIONS[PROF_COUNT] = {
           G(PENNY, 20, 80), G(GROAT, 5, 30), G(DUCAT, 0, 4), END_RULE }, 4000 },
 };
 
+/* The wasteland's trades, in the same places. */
+#define COINS(r0, r1, b0, b1, s0, s1) G(PENNY, r0, r1), G(BATTERY, b0, b1), G(SILVER_DOLLAR, s0, s1), END_RULE
+static const Profession WASTELAND[PROF_COUNT] = {
+    [PROF_MERCHANT] = { "Trader",
+        { B(LUXURY, 20), B(CAR_PART, 10), B(ELECTRONICS, 10), END_BIAS },
+        { TG(CAR_PART, 1, 4), TG(ELECTRONICS, 0, 3), TG(FOOD, 1, 4), TG(CLOTH, 0, 2), TG(LUXURY, 0, 1), TG(TOOL, 0, 2),
+          COINS(20, 90, 10, 45, 2, 14) }, 6000 },
+    [PROF_BLACKSMITH] = { "Mechanic",
+        { B(CAR_PART, 30), B(METAL, 25), B(TOOL, 20), B(FUEL, 15), B(BOOK, 10), B(LUXURY, -20), END_BIAS },
+        { TG(CAR_PART, 2, 6), G(SCRAP, 2, 6), TG(TOOL, 1, 3), G(GASOLINE, 0, 3),
+          COINS(20, 80, 4, 20, 0, 4) }, 2800 },
+    [PROF_WEAVER] = { "Patcher",
+        { B(CLOTH, 35), B(HOUSEHOLD, 20), B(METAL, -20), B(WEAPON, -30), END_BIAS },
+        { TG(CLOTH, 2, 6), G(DUCT_TAPE, 1, 4),
+          COINS(20, 80, 4, 20, 0, 3) }, 2200 },
+    [PROF_FARMER] = { "Farmer",
+        { B(TOOL, 30), B(FUEL, 25), B(FOOD, 15), B(LUXURY, -40), B(ELECTRONICS, -20), END_BIAS },
+        { G(CORN, 3, 9), TG(FOOD, 1, 4), G(SEEDS, 0, 2), G(WATER, 0, 3),
+          COINS(20, 60, 2, 12, 0, 2) }, 1500 },
+    [PROF_INNKEEPER] = { "Bartender",
+        { B(DRINK, 40), B(FOOD, 30), B(LUXURY, 15), B(CAR_PART, -30), END_BIAS },
+        { TG(DRINK, 2, 6), TG(FOOD, 2, 5), G(WHISKEY, 1, 4),
+          COINS(40, 120, 5, 22, 0, 4) }, 2500 },
+    [PROF_APOTHECARY] = { "Medic",
+        { B(MEDICINE, 50), B(DRINK, 15), B(HOUSEHOLD, 15), B(WEAPON, -40), END_BIAS },
+        { TG(MEDICINE, 1, 4), G(WATER, 0, 3), G(WHISKEY, 0, 1),
+          COINS(20, 60, 5, 25, 1, 5) }, 3000 },
+    [PROF_PRIEST] = { "Preacher",
+        { B(BOOK, 40), B(FOOD, 20), B(HOUSEHOLD, 25), B(LUXURY, -20), B(WEAPON, -50), END_BIAS },
+        { TG(BOOK, 1, 4), G(WATER, 1, 4), G(CANNED_FOOD, 1, 4),
+          COINS(20, 60, 4, 20, 0, 4) }, 2500 },
+    [PROF_SCRIBE] = { "Radio tech",
+        { B(ELECTRONICS, 45), B(BOOK, 30), B(METAL, 10), B(FOOD, -20), END_BIAS },
+        { TG(ELECTRONICS, 2, 5), G(MANUALS, 0, 1), G(COPPER_WIRE, 1, 3),
+          COINS(20, 60, 8, 30, 0, 4) }, 2800 },
+    [PROF_SOLDIER] = { "Guard",
+        { B(WEAPON, 40), B(ARMOR, 40), B(DRINK, 20), B(MEDICINE, 15), B(BOOK, -40), END_BIAS },
+        { TG(WEAPON, 0, 2), TG(ARMOR, 0, 2), TG(DRINK, 0, 2), G(CANNED_FOOD, 1, 4),
+          COINS(40, 120, 4, 20, 0, 3) }, 2200 },
+    [PROF_JEWELLER] = { "Collector",
+        { B(LUXURY, 50), B(BOOK, 30), B(CLOTH, 15), B(ELECTRONICS, 10), B(FUEL, -40), END_BIAS },
+        { TG(LUXURY, 1, 3), TG(BOOK, 1, 4), G(LEATHER_JACKET, 0, 1), G(STEERING_WHEEL, 0, 2),
+          COINS(10, 40, 10, 40, 4, 20) }, 8000 },
+    [PROF_HORSE_TRADER] = { "Bike dealer",
+        { B(VEHICLE, 40), B(CAR_PART, 25), B(FUEL, 25), B(BOOK, -30), END_BIAS },
+        { TG(VEHICLE, 0, 2), G(TIRES, 1, 4), G(SPARK_PLUGS, 1, 5), G(GASOLINE, 1, 5),
+          COINS(20, 80, 5, 30, 1, 8) }, 4000 },
+};
+
+static const Profession *trade_of(int book, int p) { return book == TRADES_WASTELAND ? &WASTELAND[p] : &PROFESSIONS[p]; }
+
 const char *profession_name(int p) { return PROFESSIONS[p].name; }
+const char *npc_trade_name(const Npc *n) { return trade_of(n->book, n->profession)->name; }
+
+/* A tag for a personal quirk: medieval traders roll over the old tags, as
+ * they always have; elsewhere, over the tags some good in the world has. */
+static bool quirk_tag_ok(const struct World *w, int tag)
+{
+    if (tag == TAG_COIN) return false;
+    if (w->def->tradeBook == TRADES_MEDIEVAL) return true;
+    if (tag == TAG_VEHICLE) return false;
+    for (int g = 0; g < GOOD_COUNT; g++) if (world_has_good(w, g) && good_has_tag(g, (Tag)tag)) return true;
+    return false;
+}
+static int quirk_tag_top(const struct World *w) { return (w->def->tradeBook == TRADES_MEDIEVAL ? TAG_OLD_COUNT : TAG_COUNT) - 1; }
 
 typedef struct { int frugal, haggle, turnover; } Temperament;
 static const Temperament TEMPERAMENT[PROF_COUNT] = {
@@ -121,10 +185,11 @@ static int Clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v
 
 /* ------------------------------------------------------------ preferences */
 
-static int profession_tag_bias(int prof, int tag)
+static int profession_tag_bias(int book, int prof, int tag)
 {
-    for (int i = 0; i < 8 && PROFESSIONS[prof].bias[i].tag >= 0; i++)
-        if (PROFESSIONS[prof].bias[i].tag == tag) return PROFESSIONS[prof].bias[i].pct;
+    const Profession *p = trade_of(book, prof);
+    for (int i = 0; i < 8 && p->bias[i].tag >= 0; i++)
+        if (p->bias[i].tag == tag) return p->bias[i].pct;
     return 0;
 }
 
@@ -140,7 +205,7 @@ static int culture_tag_bias(const struct World *w, int realm, int tag)
 
 static int tag_bias(const struct World *w, const Npc *n, int tag)
 {
-    int base = (n->personalSet & TAGBIT(tag)) ? n->personal[tag] : profession_tag_bias(n->profession, tag);
+    int base = (n->personalSet & TAGBIT(tag)) ? n->personal[tag] : profession_tag_bias(n->book, n->profession, tag);
     return base + culture_tag_bias(w, n->realm, tag);
 }
 
@@ -273,6 +338,7 @@ void npcs_generate(struct World *w, uint32_t seed)
             Npc *n = &w->npcs[w->npcCount++];
             memset(n, 0, sizeof(*n));
             n->city = c;
+            n->book = (uint8_t)w->def->tradeBook;
             n->realm = city->realm;
             n->look = (uint8_t)w->def->realms[city->realm].look;
             n->stockDay = -1;
@@ -296,7 +362,7 @@ void npcs_generate(struct World *w, uint32_t seed)
             int quirks = rng_range(&r, 1, 2);
             for (int q = 0; q < quirks; q++) {
                 int tag;
-                do tag = rng_range(&r, 0, TAG_COUNT - 1); while (tag == TAG_COIN);
+                do tag = rng_range(&r, 0, quirk_tag_top(w)); while (!quirk_tag_ok(w, tag));
                 n->personal[tag] = (int8_t)QUIRK[rng_range(&r, 0, 3)];
                 n->personalSet |= TAGBIT(tag);
             }
@@ -419,6 +485,7 @@ void travellers_generate(struct World *w, uint32_t seed)
         memset(n, 0, sizeof(*n));
         n->traveller = true;
         n->city = home;
+        n->book = (uint8_t)w->def->tradeBook;
         n->realm = r;
         n->look = (uint8_t)w->def->realms[r].look;
         n->profession = PROFS[r % 3];
@@ -445,7 +512,7 @@ void travellers_generate(struct World *w, uint32_t seed)
         n->turnover = 90;
         n->daysMask = 0x7F;
         int tag;
-        do tag = rng_range(&rng, 0, TAG_COUNT - 1); while (tag == TAG_COIN);
+        do tag = rng_range(&rng, 0, quirk_tag_top(w)); while (!quirk_tag_ok(w, tag));
         n->personal[tag] = 30;
         n->personalSet = TAGBIT(tag);
 
@@ -515,7 +582,7 @@ static int npc_roll_tier(const Npc *n, Rng *r, int g)
  * roll, bought wholesale from the purse; in-season goods pour in. */
 static void npc_deliver(const struct World *w, Npc *n, int day, bool marketDay)
 {
-    const Profession *p = &PROFESSIONS[n->profession];
+    const Profession *p = trade_of(n->book, n->profession);
     Rng r = { mix(n->seed ^ 0xDE11u, (uint32_t)day) };
     Rng tr = { mix(n->seed ^ 0x71E25u, (uint32_t)day) };
     for (int i = 0; i < 10 && (p->rules[i].good >= 0 || p->rules[i].tag >= 0); i++) {
@@ -561,6 +628,12 @@ void npc_restock(const struct World *w, Npc *n, int day)
             bool md = !n->traveller && city_days_to_market(w, n->city, d) == 0;
             workshop_day(w, n, d, false, &n->log);
             if (md || (d + (int)(n->seed % 97u)) % every == 0) npc_deliver(w, n, d, md);
+            /* Nobody in the wasteland sits on a hoard: what a trader has beyond
+             * their usual means goes on living, a tenth of it a day. */
+            if (n->book == TRADES_WASTELAND) {
+                int over = inv_purse(&n->stock) - trade_of(n->book, n->profession)->wealth * 2 / 5;
+                if (over >= 20) inv_pay(&n->stock, over / 10 + 1);
+            }
         }
         inv_tiers_normalise(&n->stock);
         n->stockDay = day;
@@ -571,7 +644,7 @@ void npc_restock(const struct World *w, Npc *n, int day)
     memset(&n->stock, 0, sizeof(n->stock));
     memset(&n->log, 0, sizeof(n->log));
 
-    const Profession *p = &PROFESSIONS[n->profession];
+    const Profession *p = trade_of(n->book, n->profession);
     Rng r = { mix(n->seed, (uint32_t)day) };
     Rng tr = { mix(n->seed ^ 0x71E25u, (uint32_t)day) };   /* tiers: own stream, so stock is as before */
     int budget = (int)(p->wealth * (0.7f + 0.6f * rng_float(&r)) * (marketDay ? 1.4f : 1.0f));

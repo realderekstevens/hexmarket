@@ -1415,7 +1415,7 @@ void figure3d_viewer(const World *w, int first, Font label, const char *shotPath
             const Npc *n = &w->npcs[(first + i) % w->npcCount];
             Vector3 at = view_spot(i, cols);
             Vector2 sp = GetWorldToScreen((Vector3){ at.x, -0.12f, at.z + 0.45f }, cam);
-            const char *a = n->name, *b2 = TextFormat("%s, %s%s", profession_name(n->profession),
+            const char *a = n->name, *b2 = TextFormat("%s, %s%s", npc_trade_name(n),
                                                        figure3d_expression_name((Expression)((first + i) % EXPR_COUNT)), i == VIEW_COUNT - 1 ? ", walking" : "");
             float fs = 18;
             Vector2 sa = MeasureTextEx(label, a, fs, 1), sb = MeasureTextEx(label, b2, fs * 0.8f, 1);

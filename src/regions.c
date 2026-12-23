@@ -216,28 +216,7 @@ const MapRegion REGION_JAPAN = {
 /* Texas on its own, cut out at its border (Natural Earth outline in
  * us_states.h), with its 100 largest cities (US Census, texas_cities.h). */
 #include "texas_cities.h"
-
-static bool ring_contains(const ShapeRing *r, float lat, float lon)
-{
-    bool in = false;
-    for (int i = 0, j = r->count - 1; i < r->count; j = i++) {
-        float ai = r->ll[i * 2], oi = r->ll[i * 2 + 1], aj = r->ll[j * 2], oj = r->ll[j * 2 + 1];
-        if ((ai > lat) != (aj > lat) && lon < (oj - oi) * (lat - ai) / (aj - ai) + oi) in = !in;
-    }
-    return in;
-}
-
-static bool shape_contains(const ShapeRing *rings, int count, float lat, float lon)
-{
-    for (int i = 0; i < count; i++) if (ring_contains(&rings[i], lat, lon)) return true;
-    return false;
-}
-
-#define RINGS(a) a, (int)(sizeof(a) / sizeof(a[0]))
-static bool texas_land(float lat, float lon)
-{
-    return shape_contains(RINGS(STATE_TX), lat, lon);
-}
+#include "wasteland.h"
 
 const MapRegion REGION_TEXAS = {
     "Texas",
@@ -247,4 +226,27 @@ const MapRegion REGION_TEXAS = {
     31.2f, -99.3f,
     TEXAS_PLACES, (int)(sizeof(TEXAS_PLACES) / sizeof(TEXAS_PLACES[0])),
     texas_land, 5, 2.0f, .cutLand = true,
+};
+
+/* The same outline after the bombs. Its towns come from the world
+ * (world_wasteland.c); the region only names the craters. */
+static const Place CRATERS[] = {
+    { "Houston Crater",     29.74f,  -95.25f, PLACE_CRATER },
+    { "Dallas Crater",      32.80f,  -96.80f, PLACE_CRATER },
+    { "Fort Worthless",     32.76f,  -97.40f, PLACE_CRATER },
+    { "San Antonio Crater", 29.43f,  -98.52f, PLACE_CRATER },
+    { "Killeen Field",      31.14f,  -97.78f, PLACE_CRATER },
+    { "Amarillo Glass",     35.32f, -101.56f, PLACE_CRATER },
+    { "El Paso Crater",     31.82f, -106.40f, PLACE_CRATER },
+    { "Abilene Hole",       32.42f,  -99.84f, PLACE_CRATER },
+};
+
+const MapRegion REGION_WASTELAND = {
+    "Texas, After",
+    "About 25 years after the bombs. Grey hexes are pavement and pale ones dirt road. Green is hot: go around it.",
+    "Big trading towns", NULL,
+    25.8f, 36.5f, -106.7f, -93.5f,
+    30.6f, -99.9f,
+    CRATERS, (int)(sizeof(CRATERS) / sizeof(CRATERS[0])),
+    texas_land, 5, 2.0f, .startDistK = 1.37f, .cutLand = true, .placesInPlay = true,
 };

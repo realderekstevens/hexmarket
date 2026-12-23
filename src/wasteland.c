@@ -5,9 +5,11 @@
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
-#include "app.h"
+#include "wasteland.h"
 #include "earth.h"
 #include "raymath.h"
+#include "us_states.h"
+#include "texas_cities.h"
 
 #define COUNT(a) ((int)(sizeof(a) / sizeof(a[0])))
 #define EARTH_KM 6371.0f
@@ -35,6 +37,22 @@ static const TerrainSkin WASTE_SKIN = {
         [TERRAIN_CRATER]    = { "Crater",         {  24,  20,  22, 255 } },
     },
 };
+
+static bool ring_contains(const ShapeRing *r, float lat, float lon)
+{
+    bool in = false;
+    for (int i = 0, j = r->count - 1; i < r->count; j = i++) {
+        float ai = r->ll[i * 2], oi = r->ll[i * 2 + 1], aj = r->ll[j * 2], oj = r->ll[j * 2 + 1];
+        if ((ai > lat) != (aj > lat) && lon < (oj - oi) * (lat - ai) / (aj - ai) + oi) in = !in;
+    }
+    return in;
+}
+
+bool texas_land(float lat, float lon)
+{
+    for (int i = 0; i < COUNT(STATE_TX); i++) if (ring_contains(&STATE_TX[i], lat, lon)) return true;
+    return false;
+}
 
 /* ------------------------------------------------------------ the bombs */
 
@@ -185,8 +203,8 @@ void wasteland_dress(World *w)
         }
 
     /* Every old city is a ruin, bombed or not (towns sit on them). */
-    for (int i = 0; i < REGION_TEXAS.placeCount; i++) {
-        const Place *p = &REGION_TEXAS.places[i];
+    for (int i = 0; i < COUNT(TEXAS_PLACES); i++) {
+        const Place *p = &TEXAS_PLACES[i];
         int t = tile_at(w, earth_latlon_to_unit(p->lat, p->lon));
         if (t >= 0 && !terrain_is_water(w->terrain[t])) w->terrain[t] = TERRAIN_RUINS;
     }
@@ -207,57 +225,3 @@ void wasteland_dress(World *w)
     }
 }
 
-/* ------------------------------------------------------------ the towns */
-
-static const Place WASTE_PLACES[] = {
-    { "Austin",             30.27f,  -97.74f, PLACE_MAJOR },
-    { "Dustbock",           33.58f, -101.86f, PLACE_MAJOR },   /* Lubbock */
-    { "Corpse Christi",     27.78f,  -97.42f, PLACE_MAJOR },
-    { "Wacko",              31.55f,  -97.15f, PLACE_MAJOR },   /* Waco */
-    { "Oddessa",            31.85f, -102.37f, PLACE_MAJOR },
-    { "Last Laredo",        27.53f,  -99.47f, PLACE_MAJOR },
-    { "Tyler's Rest",       32.35f,  -95.30f, PLACE_MAJOR },
-    { "Galvatown",          29.32f,  -94.90f, PLACE_TOWN },    /* Galveston Bay */
-    { "Bogmont",            30.08f,  -94.13f, PLACE_TOWN },    /* Beaumont */
-    { "Texarkanada",        33.43f,  -94.08f, PLACE_TOWN },
-    { "Nac",                31.60f,  -94.66f, PLACE_TOWN },    /* Nacogdoches */
-    { "Old College",        30.63f,  -96.33f, PLACE_TOWN },    /* College Station */
-    { "Wichita Fell",       33.91f,  -98.49f, PLACE_TOWN },
-    { "Saint Angelo",       31.46f, -100.44f, PLACE_TOWN },
-    { "Fritztown",          30.27f,  -98.87f, PLACE_TOWN },    /* Fredericksburg */
-    { "Junk Junction",      30.49f,  -99.77f, PLACE_TOWN },    /* Junction */
-    { "Dry Rio",            29.37f, -100.90f, PLACE_TOWN },    /* Del Rio */
-    { "Victory",            28.81f,  -97.00f, PLACE_TOWN },    /* Victoria */
-    { "Brownsvale",         25.95f,  -97.49f, PLACE_TOWN },
-    { "Fort Stocked",       30.89f, -102.88f, PLACE_TOWN },    /* Fort Stockton */
-    { "Marfa Lights",       30.31f, -104.02f, PLACE_TOWN },
-    { "Big Drip",           32.25f, -101.48f, PLACE_TOWN },    /* Big Spring */
-    { "Dalheart",           36.06f, -102.52f, PLACE_TOWN },
-    { "Childless",          34.43f, -100.20f, PLACE_TOWN },    /* Childress */
-    { "Houston Crater",     29.74f,  -95.25f, PLACE_CRATER },
-    { "Dallas Crater",      32.80f,  -96.80f, PLACE_CRATER },
-    { "Fort Worthless",     32.76f,  -97.40f, PLACE_CRATER },
-    { "San Antonio Crater", 29.43f,  -98.52f, PLACE_CRATER },
-    { "Killeen Field",      31.14f,  -97.78f, PLACE_CRATER },
-    { "Amarillo Glass",     35.32f, -101.56f, PLACE_CRATER },
-    { "El Paso Crater",     31.82f, -106.40f, PLACE_CRATER },
-    { "Abilene Hole",       32.42f,  -99.84f, PLACE_CRATER },
-};
-
-MapRegion REGION_WASTELAND;
-
-const MapRegion *wasteland_region(void)
-{
-    REGION_WASTELAND = REGION_TEXAS;     /* the same outline and box */
-    REGION_WASTELAND.name = "Texas, After";
-    REGION_WASTELAND.about = "About 25 years after the bombs. Grey hexes are pavement and pale ones dirt road. Green is hot: go around it, or pay to go through.";
-    REGION_WASTELAND.majorLabel = "Big trading towns";
-    REGION_WASTELAND.kontorLabel = NULL;
-    REGION_WASTELAND.places = WASTE_PLACES;
-    REGION_WASTELAND.placeCount = COUNT(WASTE_PLACES);
-    REGION_WASTELAND.centerLat = 30.6f;
-    REGION_WASTELAND.centerLon = -99.9f;
-    REGION_WASTELAND.startDistK = 1.37f;    /* the whole state at once */
-    REGION_WASTELAND.dress = wasteland_dress;
-    return &REGION_WASTELAND;
-}

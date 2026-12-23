@@ -436,8 +436,8 @@ static void top_bar(App *app)
         stat_chip("Load", ui_fmt("%.0f / %d", inv_weight(inv), inv_capacity(inv)), NORD14);
         if (app->player.shipCount) stat_chip("Ships", ui_fmt("%d", app->player.shipCount), NORD9);
         ui_control("CollectionToggle", 0, CTRL_TOGGLE, "Collection", &app->collectionOpen, 130, 40, false);
-        if (w->def && (w->def->moneyStock > 0 || w->def->roadCount))
-            ui_control("RealmsToggle", 0, CTRL_TOGGLE, "Realms", &app->realmsOpen, 116, 40, false);
+        if (w->def && (w->def->moneyStock > 0 || w->def->roadCount || world_is_wasteland(w)))
+            ui_control("RealmsToggle", 0, CTRL_TOGGLE, world_is_wasteland(&app->world) ? "Factions" : "Realms", &app->realmsOpen, 116, 40, false);
         ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, 116, 40, false);
         }
     }
@@ -741,7 +741,7 @@ static void side_panel(App *app)
         } else {
             int ci = w->city[t];
             int realm = w->realm[t];
-            ui_section_title(ci >= 0 ? (w->cities[ci].capital ? "CAPITAL CITY" : "CITY") : "TERRAIN");
+            ui_section_title(ci >= 0 ? (w->cities[ci].capital ? (world_is_wasteland(w) ? "FACTION SEAT" : "CAPITAL CITY") : world_is_wasteland(w) ? "TOWN" : "CITY") : "TERRAIN");
             CLAY_TEXT(ui_str(ci >= 0 ? w->cities[ci].name : world_terrain_name(w, w->terrain[t])), ui_text(FONT_BOLD, 30, NORD6));
             if (realm >= 0) {
                 CLAY({ .layout = { .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
@@ -794,7 +794,7 @@ static void side_panel(App *app)
                     CLAY_TEXT(ui_fmt("On the road, %.0f of %.0f days travelled.", j->daysSpent, j->trip.days),
                               ui_text(FONT_MEDIUM, 16, NORD13));
             } else if (here) {
-                CLAY_TEXT(CLAY_STRING("Your caravan is here."), ui_text(FONT_MEDIUM, 16, NORD13));
+                CLAY_TEXT(ui_str(world_is_wasteland(&app->world) ? "You're here." : "Your caravan is here."), ui_text(FONT_MEDIUM, 16, NORD13));
             } else if (j->planOk && j->planTarget == t) {
                 info_row("Journey", ui_fmt("%s", travel_days_text(j->plan.days)), BLANK, false);
                 info_row("Distance", ui_fmt("%d tiles", j->plan.count - 1), BLANK, false);
@@ -815,7 +815,7 @@ static void side_panel(App *app)
                 ui_control("TravelHere", 0, CTRL_BUTTON, cu.banned >= 0 ? "Customs won't let you pass" : afford ? "Travel here" : "Not enough coin for the journey",
                            &doTravel, 0, 44, !afford || cu.banned >= 0);
             } else {
-                CLAY_TEXT(CLAY_STRING("No caravan route reaches this tile."), ui_text(FONT_MEDIUM, 16, dim(NORD11, 230)));
+                CLAY_TEXT(ui_str(world_is_wasteland(w) ? "No way to ride there. Hot zones and water are out of bounds." : "No caravan route reaches this tile."), ui_text(FONT_MEDIUM, 16, dim(NORD11, 230)));
             }
             if (here && !j->active && !app->viewOnly) {
                 int cost = inv_upkeep_per_day(&app->player.inv);
@@ -841,8 +841,8 @@ static void map_card(App *app)
            PANEL_STYLE }) {
         ui_section_title("MAP");
         if (!app->viewOnly) {
-            ui_control("CbBorders", 0, CTRL_CHECKBOX, "Realm borders", &app->globe.opts.showBorders, 0, 34, false);
-            ui_control("CbRealm", 0, CTRL_CHECKBOX, "Realm colours", &app->globe.opts.showRealmTint, 0, 34, false);
+            ui_control("CbBorders", 0, CTRL_CHECKBOX, world_is_wasteland(&app->world) ? "Faction borders" : "Realm borders", &app->globe.opts.showBorders, 0, 34, false);
+            ui_control("CbRealm", 0, CTRL_CHECKBOX, world_is_wasteland(&app->world) ? "Faction colours" : "Realm colours", &app->globe.opts.showRealmTint, 0, 34, false);
             ui_control("CbLabels", 0, CTRL_CHECKBOX, "City names", &app->globe.opts.showLabels, 0, 34, false);
             if (app->world.linkCount) ui_control("CbTrade", 0, CTRL_CHECKBOX, "Trade routes", &app->globe.opts.showTrade, 0, 34, false);
         }
@@ -969,7 +969,7 @@ static void title_layout(App *app)
     int n = 0;
     if (app_map_playable(app->mapSelected)) {
         if (app->hasSave) items[n++] = (MenuItem){ "Continue", ui_str(app->saveSummary), MA_CONTINUE };
-        items[n++] = (MenuItem){ "New game", CLAY_STRING("The Hanse, Anno 1400, or Earth, Anno 1300"), MA_NEW };
+        items[n++] = (MenuItem){ "New game", CLAY_STRING("The Hanse, medieval Earth, or Texas after the bombs"), MA_NEW };
     } else {
         items[n++] = (MenuItem){ "Explore", app->mapLoaded == app->mapSelected ? CLAY_STRING("Fly over the map") : CLAY_STRING("Build the map and fly over it"), MA_EXPLORE };
     }
@@ -993,11 +993,13 @@ static void title_layout(App *app)
                            .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
             CLAY({ .layout = { .childGap = 12, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
                 CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(36), CLAY_SIZING_FIXED(4) } }, .backgroundColor = cc(NORD8), .cornerRadius = CLAY_CORNER_RADIUS(2) }) {}
-                CLAY_TEXT(m->world ? CLAY_STRING("ANNO 1400") : CLAY_STRING("ANNO 1300"), CLAY_TEXT_CONFIG({ .fontId = FONT_BOLD, .fontSize = 14, .letterSpacing = 4, .textColor = cc(NORD8), .wrapMode = CLAY_TEXT_WRAP_NONE }));
+                bool waste = m->world == &WORLD_WASTELAND;
+                CLAY_TEXT(waste ? CLAY_STRING("TEXAS, AFTER THE BOMBS") : m->world ? CLAY_STRING("ANNO 1400") : CLAY_STRING("ANNO 1300"), CLAY_TEXT_CONFIG({ .fontId = FONT_BOLD, .fontSize = 14, .letterSpacing = 4, .textColor = cc(NORD8), .wrapMode = CLAY_TEXT_WRAP_NONE }));
             }
             CLAY_TEXT(CLAY_STRING("HEXMARKET"), CLAY_TEXT_CONFIG({ .fontId = FONT_BOLD, .fontSize = 68, .letterSpacing = 10,
                                                                    .textColor = cc(NORD6), .wrapMode = CLAY_TEXT_WRAP_NONE }));
-            CLAY_TEXT(m->world ? CLAY_STRING("A merchant of the Hanse. Buy where goods are cheap, sail the Baltic and the North Sea, and sell to traders who each want something different.")
+            CLAY_TEXT(m->world == &WORLD_WASTELAND ? CLAY_STRING("You have a dirt bike, a pack and a good eye for junk. Ride the broken highways, haggle for scrap and parts, and keep out of the green.")
+                      : m->world ? CLAY_STRING("A merchant of the Hanse. Buy where goods are cheap, sail the Baltic and the North Sea, and sell to traders who each want something different.")
                                : CLAY_STRING("A merchant's road across the medieval world. Buy where goods are cheap, cross steppe and sea, and sell to traders who each want something different."),
                       CLAY_TEXT_CONFIG({ .fontId = FONT_REGULAR, .fontSize = 17, .lineHeight = 30, .textColor = cca(NORD4, 205) }));
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(14) } } }) {}
@@ -1063,11 +1065,16 @@ static void newgame_layout(App *app)
     if (pending >= 0) { app->mapSelected = pending; pending = -1; sel = -1; app_new_game(app); return; }
 
     /* The Hanse first (the default world), then Earth. */
-    int worlds[2] = { -1, 0 };
+    int worlds[3] = { -1, 0, -1 };
     for (int i = 1; i < MAP_COUNT; i++) if (MAPS[i].world && worlds[0] < 0) worlds[0] = i;
     int n = 2;
     if (worlds[0] < 0) { worlds[0] = 0; n = 1; }
-    if (sel < 0) sel = app->mapSelected == worlds[1] && n > 1 ? 1 : 0;
+    for (int i = 1; i < MAP_COUNT; i++) if (MAPS[i].world == &WORLD_WASTELAND) worlds[n++] = i;
+    static bool townPrev, townNext;
+    int towns = WORLD_WASTELAND.cityCount;
+    if (townPrev) { townPrev = false; app->startCity = (app->startCity + towns - 1) % towns; }
+    if (townNext) { townNext = false; app->startCity = (app->startCity + 1) % towns; }
+    if (sel < 0) { sel = 0; for (int k = 1; k < n; k++) if (app->mapSelected == worlds[k]) sel = k; }
     if (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S) || IsKeyPressed(KEY_RIGHT)) sel = (sel + 1) % n;
     if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W) || IsKeyPressed(KEY_LEFT)) sel = (sel + n - 1) % n;
     if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || IsKeyPressed(KEY_SPACE)) pending = worlds[sel];
@@ -1086,7 +1093,7 @@ static void newgame_layout(App *app)
                .backgroundColor = cca(NORD0, 235), .cornerRadius = CLAY_CORNER_RADIUS(18),
                .border = { .color = cc(THEME_PANEL_EDGE), .width = CLAY_BORDER_OUTSIDE(1) } }) {
             CLAY_TEXT(CLAY_STRING("New game"), ui_text(FONT_BOLD, 32, NORD6));
-            CLAY_TEXT(CLAY_STRING("Choose a world. You begin with 600 d, a packhorse and a little wool to sell."),
+            CLAY_TEXT(CLAY_STRING("Choose a world. You begin with 600 d, something to ride and a little to sell."),
                       ui_text_wrap(FONT_REGULAR, 15, dim(NORD4, 180)));
             for (int k = 0; k < n; k++) {
                 int i = worlds[k];
@@ -1101,19 +1108,33 @@ static void newgame_layout(App *app)
                                    .layoutDirection = CLAY_TOP_TO_BOTTOM },
                        .backgroundColor = cc(on ? NORD2 : dim(NORD1, 150)), .cornerRadius = CLAY_CORNER_RADIUS(12),
                        .border = { .color = cca(NORD8, on ? 255 : 0), .width = CLAY_BORDER_OUTSIDE(on ? 1 : 0) } }) {
-                    bool earth = MAPS[i].world == NULL;
-                    ui_section_title(earth ? "THE MEDIEVAL WORLD · ANNO 1300" : "THE BALTIC AND NORTH SEA · ANNO 1400");
-                    CLAY_TEXT(ui_str(earth ? "Earth" : "The Hanse"), ui_text(FONT_BOLD, 22, NORD6));
-                    CLAY_TEXT(earth ? ui_fmt("From London to Khanbaliq: %d cities in %d realms, on level %d hexes. Spices, silk and porcelain from the east; wool and cloth from the west.",
+                    bool earth = MAPS[i].world == NULL, waste = MAPS[i].world == &WORLD_WASTELAND;
+                    ui_section_title(waste ? "TEXAS · 25 YEARS AFTER THE BOMBS" : earth ? "THE MEDIEVAL WORLD · ANNO 1300" : "THE BALTIC AND NORTH SEA · ANNO 1400");
+                    CLAY_TEXT(ui_str(waste ? "Apocalypse Trader Tycoon" : earth ? "Earth" : "The Hanse"), ui_text(FONT_BOLD, 22, NORD6));
+                    CLAY_TEXT(waste ? ui_fmt("%d towns and %d factions between the craters. Gas from the Gulf, scrap from the Permian, panels off the High Plains, whiskey from the hills.",
+                                              def->cityCount, def->realmCount)
+                              : earth ? ui_fmt("From London to Khanbaliq: %d cities in %d realms, on level %d hexes. Spices, silk and porcelain from the east; wool and cloth from the west.",
                                               def->cityCount, def->realmCount, MAPS[i].level)
                                      : ui_fmt("%d towns in %d realms around the Baltic and North Sea. Grain and timber from Prussia, furs and wax from Novgorod, herring and stockfish from the north, cloth from Bruges.",
                                               def->cityCount, def->realmCount),
                               ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 200)));
-                    CLAY_TEXT(ui_fmt("Begin in %s.", def->start), ui_text(FONT_MEDIUM, 14, NORD4));
+                    CLAY_TEXT(waste ? ui_fmt("Begin in %s%s.", def->cities[app->startCity].name, app->startCity ? "" : " (the easy start)")
+                                    : ui_fmt("Begin in %s.", def->start), ui_text(FONT_MEDIUM, 14, NORD4));
                     if (has) CLAY_TEXT(ui_fmt("Replaces your saved game: %s.", summary), ui_text_wrap(FONT_MEDIUM, 14, NORD13));
                     else CLAY_TEXT(CLAY_STRING("No saved game in this world yet."), ui_text(FONT_REGULAR, 14, dim(NORD4, 130)));
                 }
                 if (ui_clicked(id)) pending = i;
+            }
+            if (n > 1 && MAPS[worlds[sel]].world == &WORLD_WASTELAND) {
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 12, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                    CLAY_TEXT(CLAY_STRING("Starting town"), ui_text(FONT_MEDIUM, 15, NORD4));
+                    ui_spacer();
+                    ui_control("TownPrev", 0, CTRL_BUTTON, "<", &townPrev, 48, 36, false);
+                    CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(170), CLAY_SIZING_FIT(0) }, .childAlignment = { .x = CLAY_ALIGN_X_CENTER } } }) {
+                        CLAY_TEXT(ui_str(WORLD_WASTELAND.cities[app->startCity].name), ui_text(FONT_BOLD, 17, NORD6));
+                    }
+                    ui_control("TownNext", 0, CTRL_BUTTON, ">", &townNext, 48, 36, false);
+                }
             }
             CLAY_TEXT(CLAY_STRING("Up / Down to choose · Enter to begin · Esc to go back"), ui_text(FONT_REGULAR, 13, dim(NORD4, 110)));
             ui_control("NewBack", 0, CTRL_BUTTON, "Back", &doBack, 0, 50, false);
@@ -1226,6 +1247,74 @@ static void realm_cell(float width, Clay_String text, Color col, int font)
     }
 }
 
+/* The wasteland's factions side by side: what each makes cheaply, what it
+ * pays over the odds for, and what it won't let go. */
+static void factions_layout(App *app)
+{
+    const World *w = &app->world;
+    if (IsKeyPressed(KEY_ESCAPE)) { app->realmsOpen = false; return; }
+    float sw = GetScreenWidth() / app->uiScale, sh = GetScreenHeight() / app->uiScale;
+    float cardW = fminf(1240, sw - 40), inner = cardW - 48;
+    static const float share[4] = { 0.22f, 0.34f, 0.22f, 0.22f };
+    static const char *heads[4] = { "FACTION", "MAKES", "SHORT OF", "LEAVING ITS LAND" };
+    float colW[4];
+    for (int i = 0; i < 4; i++) colW[i] = share[i] * (inner - 3 * 14);
+    CLAY({ .id = CLAY_ID("RealmsShade"),
+           .floating = { .attachTo = CLAY_ATTACH_TO_ROOT, .zIndex = 20 },
+           .layout = { .sizing = { CLAY_SIZING_FIXED(sw), CLAY_SIZING_FIXED(sh) },
+                       .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } },
+           .backgroundColor = { 20, 23, 30, 150 } }) {
+        CLAY({ .id = CLAY_ID("Realms"),
+               .layout = { .sizing = { CLAY_SIZING_FIXED(cardW), CLAY_SIZING_FIT(0, sh - 40) }, .padding = CLAY_PADDING_ALL(24), .childGap = 12,
+                           .layoutDirection = CLAY_TOP_TO_BOTTOM },
+               .backgroundColor = cc(NORD0), .cornerRadius = CLAY_CORNER_RADIUS(14),
+               .border = { .color = cc(NORD3), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                CLAY_TEXT(CLAY_STRING("Who runs what"), ui_text(FONT_BOLD, 26, NORD6));
+                ui_spacer();
+                ui_control("RealmsClose", 0, CTRL_TOGGLE, "Close", &app->realmsOpen, 120, 40, false);
+            }
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 14, .padding = { 10, 0, 4, 4 } } }) {
+                for (int c = 0; c < 4; c++) realm_cell(colW[c] - (c == 0 ? 10 : 0), ui_str(heads[c]), dim(NORD4, 140), FONT_BOLD);
+            }
+            CLAY({ .id = CLAY_ID("RealmsRows"),
+                   .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 2, .layoutDirection = CLAY_TOP_TO_BOTTOM },
+                   .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() } }) {
+                for (int r = 0; r < w->realmCount; r++) {
+                    char makes[240] = "", wants[120] = "", leaves[120] = "";
+                    for (int g = 0; g < GOOD_COUNT; g++) {
+                        size_t len = strlen(makes);
+                        if (world_has_good(w, g) && world_good_origin(w, g) == r) snprintf(makes + len, sizeof makes - len, "%s%s", len ? ", " : "", GOODS[g].name);
+                    }
+                    for (int k = 0; k < 3 && w->def->realms[r].culture[k].tag >= 0; k++) {
+                        size_t len = strlen(wants);
+                        snprintf(wants + len, sizeof wants - len, "%s%s +%d%%", len ? ", " : "", tag_name((Tag)w->def->realms[r].culture[k].tag), w->def->realms[r].culture[k].pct);
+                    }
+                    for (int e = 0; e < w->def->exportCount; e++) {
+                        const ExportDef *ed = &w->def->exports[e];
+                        if (ed->realm != r) continue;
+                        size_t len = strlen(leaves);
+                        if (ed->dutyPct == LAW_EXPORT_BANNED) snprintf(leaves + len, sizeof leaves - len, "%sNo %s", len ? ", " : "", TextToLower(GOODS[ed->good].name));
+                        else snprintf(leaves + len, sizeof leaves - len, "%s%s taxed %d%%", len ? ", " : "", GOODS[ed->good].name, ed->dutyPct);
+                    }
+                    CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 14, .padding = { 10, 0, 10, 10 } },
+                           .backgroundColor = cca(NORD1, r % 2 ? 255 : 120), .cornerRadius = CLAY_CORNER_RADIUS(6) }) {
+                        CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(colW[0] - 10), CLAY_SIZING_FIT(0) }, .childGap = 3, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                            CLAY_TEXT(ui_str(w->realms[r].name), ui_text_wrap(FONT_MEDIUM, 16, w->realms[r].color));
+                            if (w->realms[r].capital >= 0) CLAY_TEXT(ui_str(w->cities[w->realms[r].capital].name), ui_text(FONT_REGULAR, 13, dim(NORD4, 160)));
+                        }
+                        realm_cell(colW[1], ui_fmt("%s", makes), NORD6, FONT_REGULAR);
+                        realm_cell(colW[2], ui_fmt("%s", wants), NORD14, FONT_REGULAR);
+                        realm_cell(colW[3], ui_fmt("%s", leaves[0] ? leaves : "Anything goes"), leaves[0] ? NORD13 : dim(NORD4, 140), FONT_REGULAR);
+                    }
+                }
+            }
+            CLAY_TEXT(CLAY_STRING("Goods are cheaper in the land that makes them. Traders pay over the odds for what their faction is short of."),
+                      ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 140)));
+        }
+    }
+}
+
 /* The realms side by side: their coin and what it fetches where you are,
  * prices since the start, mines, what they won't let go, tolls and roads. */
 /* ------------------------------------------------------------- collection */
@@ -1250,7 +1339,7 @@ static void town_trader(App *app, int ni, int ci)
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 3, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 8, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
                 CLAY_TEXT(ui_str(n->name), ui_text(FONT_BOLD, 17, here ? NORD6 : dim(NORD4, 170)));
-                CLAY_TEXT(ui_str(profession_name(n->profession)), ui_text(FONT_REGULAR, 14, visiting ? NORD15 : NORD8));
+                CLAY_TEXT(ui_str(npc_trade_name(n)), ui_text(FONT_REGULAR, 14, visiting ? NORD15 : NORD8));
                 ui_spacer();
                 CLAY_TEXT(ui_str(regard_name(rg)), ui_text(FONT_MEDIUM, 14, rg >= REGARD_FRIEND ? NORD13 : rg > 0 ? NORD14 : dim(NORD4, 150)));
             }
@@ -1275,7 +1364,7 @@ static void town_goods(App *app, int ci, bool wanted)
     int list[8], n = 0;
     float lv[8];
     for (int g = 0; g < GOOD_COUNT; g++) {
-        if (good_is_coin(g) || !world_has_good(w, g) || good_has_tag(g, TAG_ANIMAL) || GOODS[g].value < 4) continue;
+        if (good_is_coin(g) || !world_has_good(w, g) || GOODS[g].carry > 0 || GOODS[g].value < 4) continue;
         /* The town's price: its traders' asking and buying prices, averaged, against the usual worth. */
         const City *c = &w->cities[ci];
         float sum = 0;
@@ -1336,7 +1425,7 @@ static void town_layout(App *app)
             /* Header: name, realm, size; the market and the way out. */
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 16, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
                 CLAY({ .layout = { .childGap = 4, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-                    ui_section_title(city->capital ? "CAPITAL CITY" : "TOWN");
+                    ui_section_title(city->capital ? (world_is_wasteland(&app->world) ? "FACTION SEAT" : "CAPITAL CITY") : "TOWN");
                     CLAY_TEXT(ui_str(city->name), ui_text(FONT_BOLD, 32, NORD6));
                 }
                 CLAY({ .layout = { .padding = { 12, 12, 6, 6 }, .childGap = 8, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
@@ -1346,7 +1435,7 @@ static void town_layout(App *app)
                     CLAY_TEXT(ui_str(realm->name), ui_text(FONT_MEDIUM, 15, realm->color));
                 }
                 ui_spacer();
-                CLAY_TEXT(here ? CLAY_STRING("Your caravan is here.") : CLAY_STRING("You're looking from afar."),
+                CLAY_TEXT(here ? ui_str(world_is_wasteland(&app->world) ? "You're here." : "Your caravan is here.") : CLAY_STRING("You're looking from afar."),
                           ui_text(FONT_REGULAR, 16, here ? NORD13 : dim(NORD4, 160)));
                 ui_control("TownMarket", 0, CTRL_BUTTON, here ? "Enter market" : "Market (travel here first)", &enter, 220, 40, !here);
                 ui_control("TownClose", 0, CTRL_TOGGLE, "Close", &app->townOpen, 120, 40, false);
@@ -1509,6 +1598,7 @@ static void collection_layout(App *app)
 static void realms_layout(App *app)
 {
     const World *w = &app->world;
+    if (world_is_wasteland(w)) { factions_layout(app); return; }
     if (IsKeyPressed(KEY_ESCAPE) || !w->def) { app->realmsOpen = false; return; }
     float sw = GetScreenWidth() / app->uiScale, sh = GetScreenHeight() / app->uiScale;
     float cardW = fminf(1500, sw - 40), inner = cardW - 48;
@@ -1688,8 +1778,8 @@ static void maps_layout(App *app)
                 if (ui_clicked(id)) { app_set_trading_level(app, LEVELS[k].level); chosen = true; }
             }
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}
-            ui_section_title("TRADING GAME · THE HANSE, ANNO 1400");
-            CLAY_TEXT(CLAY_STRING("A second world on fine hexes, seen from a low, tilted camera. It keeps its own save."),
+            ui_section_title("TRADING GAME · OTHER WORLDS");
+            CLAY_TEXT(CLAY_STRING("Worlds on fine hexes, seen from a low, tilted camera. Each keeps its own save."),
                       ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 170)));
             for (int i = 1; i < MAP_COUNT; i++) if (MAPS[i].world) map_pick(app, i, &chosen);
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(6) } } }) {}

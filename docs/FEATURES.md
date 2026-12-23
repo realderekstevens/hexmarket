@@ -371,3 +371,21 @@ Everything the game does today, in the order it was built. The [README](../READM
   at 50° N, land cover follows the 1300 landscape: forested uplands, farmland
   and woods, heath on the sandy northern plain, coastal marsh and fens, and
   boreal forest with bogs, in patches from smooth noise.
+
+## Apocalypse Trader Tycoon (in progress)
+
+A third world beside the Hanse and Earth: Texas about 25 years after the
+bombs, on ~7 km hexes (`src/wasteland.c`, `src/world_wasteland.c`).
+
+- **The map**: its own land types and colours, eight craters ringed by hot
+  zones and scorched ground, ruined cities, and roads that are whole hexes.
+- **Six factions, 24 towns**: each faction makes some goods cheaply and pays
+  extra for what it lacks (the Factions window). The Gulf Crews tax gasoline
+  leaving their land; the Panhandle Wind Company lets no solar panels out.
+- **27 goods and a dirt bike**, with item tiers and the collection book.
+  Money is loose rounds, batteries and silver dollars.
+- **Eleven trades**: mechanics, medics, radio techs, collectors, bike
+  dealers and the rest, with their own workshops, stock and tastes.
+- **Riding**: pavement is quickest, then dirt, plains, hills and mountains.
+  Hot zones and craters have no way through yet.
+- Begin in Austin or any other town.

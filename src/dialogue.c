@@ -69,7 +69,7 @@ static int best_buy_price(const struct World *w, int city, int g)
 
 static void who(const struct World *w, const Npc *n, int day, char *out, int len)
 {
-    const char *prof = profession_name(n->profession);
+    const char *prof = npc_trade_name(n);
     char lower[32];
     snprintf(lower, sizeof lower, "%s", prof);
     lower[0] = (char)tolower((unsigned char)lower[0]);
@@ -96,7 +96,7 @@ static void needs(const struct World *w, const Npc *n, char *out, int len)
     /* Short of today: goods they'd pay extra for and have none of. */
     int shortOf[2] = { -1, -1 };
     for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g)) {
-        if (n->stock.count[g] || !npc_will_buy(w, n, g) || npc_bias(w, n, g) < 15 || good_has_tag(g, TAG_ANIMAL)) continue;
+        if (n->stock.count[g] || !npc_will_buy(w, n, g) || npc_bias(w, n, g) < 15 || GOODS[g].carry > 0) continue;
         if (shortOf[0] < 0 || npc_bias(w, n, g) > npc_bias(w, n, shortOf[0])) { shortOf[1] = shortOf[0]; shortOf[0] = g; }
         else if (shortOf[1] < 0 || npc_bias(w, n, g) > npc_bias(w, n, shortOf[1])) shortOf[1] = g;
     }
@@ -136,13 +136,13 @@ static bool price_tip(const struct World *w, const Npc *n, const Inventory *play
         if (best >= 0) near[nn++] = best;
     }
     bool carrying = false;
-    for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g)) if (player->count[g] && !good_has_tag(g, TAG_ANIMAL)) carrying = true;
+    for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g)) if (player->count[g] && GOODS[g].carry <= 0) carrying = true;
     const Inventory *goods = carrying ? player : &n->stock;
 
     int bestG = -1, bestC = -1, bestP = 0;
     float bestRatio = 1.15f;   /* only worth mentioning if it pays clearly more */
     for (int g = 0; g < GOOD_COUNT; g++) if (!good_is_coin(g)) {
-        if (!goods->count[g] || good_has_tag(g, TAG_ANIMAL)) continue;
+        if (!goods->count[g] || GOODS[g].carry > 0) continue;
         int here = carrying ? npc_buy_price(w, n, g) : npc_sell_price(w, n, g);
         if (here <= 0) here = GOODS[g].value;
         for (int k = 0; k < nn; k++) {
@@ -228,7 +228,7 @@ void dialogue_town_picks(const struct World *w, int city, int pick, int *cheap, 
     float lo = 0.95f;
     int top[3] = { -1, -1, -1 };
     for (int g = 0; g < GOOD_COUNT; g++) {
-        if (good_is_coin(g) || !world_has_good(w, g) || good_has_tag(g, TAG_ANIMAL)) continue;
+        if (good_is_coin(g) || !world_has_good(w, g) || GOODS[g].carry > 0) continue;
         float l = supply_level(w, city, g);
         if (l < lo) { lo = l; *cheap = g; }
         if (l <= 1.05f) continue;

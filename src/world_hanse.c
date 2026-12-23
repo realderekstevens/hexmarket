@@ -250,5 +250,6 @@ const WorldDef WORLD_HANSE_1400 = {
         [GOOD_BEER] = H_WENDISH,        /* Hamburg and Wismar */
         [GOOD_FLAX] = H_NOVGOROD,       /* Pskov */
         [GOOD_TIN] = H_ENGLAND,
+        [GOOD_WASTE_FIRST ... GOOD_WASTE_LAST] = NOT_IN_WORLD,
     },
 };

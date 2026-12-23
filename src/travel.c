@@ -45,7 +45,7 @@ int travel_provisions(float days, int perDay)
 float travel_step_days(const World *w, Terrain t)
 {
     if (t == TERRAIN_SHALLOWS && !world_caravan_boats(w)) return -1.0f;   /* the sea is for your ships */
-    float d = travel_tile_days(t);
+    float d = w->def && w->def->tileDays ? w->def->tileDays[t] : travel_tile_days(t);
     return d < 0 ? d : d * w->travelScale;
 }
 
@@ -99,7 +99,8 @@ bool travel_find_route(const World *w, int from, int to, Route *out)
 bool travel_find_route_ex(const World *w, int from, int to, int flags, Route *out)
 {
     memset(out, 0, sizeof(*out));
-    if (from < 0 || to < 0 || travel_tile_days(w->terrain[to]) < 0) return false;
+    bool own = w->def && w->def->tileDays;      /* a world with its own going */
+    if (from < 0 || to < 0 || (own ? w->def->tileDays[w->terrain[to]] : travel_tile_days(w->terrain[to])) < 0) return false;
     if (from == to) {
         out->tiles = malloc(sizeof(int));
         out->tiles[0] = from;
@@ -116,8 +117,13 @@ bool travel_find_route_ex(const World *w, int from, int to, int flags, Route *ou
 
     /* Admissible heuristic: straight-line tiles remaining x cheapest tile. */
     float spacing = Vector3Distance(w->tiles[0].center, w->tiles[w->tiles[0].neighbors[0]].center);
+    if (w->island) spacing = world_tile_spacing(w);   /* tile 0 may sit on the rim, its own neighbour */
     Vector3 goal = w->tiles[to].center;
     float cheapest = 3.0f * (w->road && !(flags & TRAVEL_NO_ROADS) ? TRAVEL_ROAD_FACTOR : 1.0f);   /* days per tile at best */
+    if (own) {
+        cheapest = FLT_MAX;
+        for (int k = 0; k < TERRAIN_COUNT; k++) if (w->def->tileDays[k] > 0) cheapest = fminf(cheapest, w->def->tileDays[k]);
+    }
 
     g[from] = 0;
     heap_push(&heap, 0, from);
