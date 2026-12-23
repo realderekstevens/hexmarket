@@ -11,6 +11,7 @@
 #include "trade.h"
 #include "travel.h"
 #include "ride.h"
+#include "scavenge.h"
 #include "player.h"
 #include "haggle.h"
 
@@ -123,6 +124,9 @@ typedef struct App {
     int tradeNews;          /* the last shipment told of (shipping_news), -1 = none */
     int priceNews[16];      /* each realm's price index announced, in steps of 5 */
     int8_t roadNews[16];    /* each realm's road state announced (RoadState, -1 = no roads) */
+    bool haulOpen;          /* the finds from a search are laid out (haulSite) */
+    int haulSite;
+    Inventory haul;         /* what's still on the ground */
     bool realmsOpen;        /* the Realms window */
     bool collectionOpen;    /* the Collection book */
     bool townOpen;          /* the Town screen, for the selected town */
@@ -176,6 +180,8 @@ void app_start_voyage(App *app, int ship);  /* sail the planned voyage aboard th
  * `ship` (-1 = by land: the caravan only). */
 struct Customs app_customs(const App *app, int dest, int ship);
 void app_start_hot_journey(App *app);       /* the planned way through the green, taking iodine */
+void app_search_site(App *app);             /* a day picking over the site you're at */
+void app_close_haul(App *app);              /* leave what's still on the ground */
 void app_fill_tank(App *app);               /* at this town's pump */
 void app_rest_day(App *app);
 void app_buy_ship(App *app, int city, int type);    /* at the town's shipyard (VesselType) */

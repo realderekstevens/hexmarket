@@ -73,6 +73,7 @@ typedef struct Globe {
     int hoverTile;          /* -1 when the pointer is off the globe */
     bool cursorHeld;        /* screenshots: the mouse is held at a position, count it on screen */
 #define GLOBE_MAX_CITY_HITS 64
+    Rectangle siteHit[320];  /* and of each scavenging site's marker */
     Rectangle cityHit[GLOBE_MAX_CITY_HITS];  /* screen area of each town's dot and name, last frame (0 = not shown) */
     int selectedTile;       /* -1 when nothing selected */
     bool selectionChanged;  /* set for one frame after a click selects */
@@ -102,6 +103,9 @@ void globe_draw(Globe *g, const World *w);
 /* 2D overlay: city markers and labels. uiScale = window / 1920x1080. */
 void globe_draw_labels(Globe *g, const World *w, Font font, Font fontBold, float uiScale);
 
+/* Scavenging sites: state[i] 0 = not seen yet (not drawn), 1 = worth a
+ * search, 2 = picked clean. Names show when you're close. */
+void globe_draw_sites(Globe *g, const World *w, const unsigned char *state, Font font, float uiScale);
 /* Dotted route from tiles[startIndex] onward (2D overlay). */
 void globe_draw_route(Globe *g, const World *w, const int *tiles, int count, int startIndex, Vector3 from, float uiScale, Color c);
 /* The player's caravan marker at a point on the globe. */

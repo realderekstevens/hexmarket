@@ -112,6 +112,7 @@ int   inv_purse(const Inventory *inv);          /* total coin value, pennies */
 void  inv_set_purse(Inventory *inv, int value); /* re-mint as ducats/groats/pennies */
 float inv_weight(const Inventory *inv);
 int   inv_capacity(const Inventory *inv);
+bool  inv_fits(const Inventory *inv);          /* within what it can carry */
 int   inv_goods_value(const Inventory *inv);    /* base value of non-coin goods, tiers counted */
 
 /* Paying with coins. worth[g] is what each coin counts for (0 = not a coin).

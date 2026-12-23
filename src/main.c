@@ -333,6 +333,41 @@ void app_start_hot_journey(App *app)
     if (!j->active) j->planTarget = -1;
 }
 
+/* What you can see from here goes on the map. */
+static void look_around(App *app)
+{
+    const World *w = &app->world;
+    int which = -1;
+    int n = w->siteCount ? scavenge_look(w, &app->player, app->player.tile, &which) : 0;
+    if (n == 1) app_log(app, "You spot %s: %s.", w->sites[which].name, TextToLower(site_kind_name(w->sites[which].kind)));
+    else if (n > 1) app_log(app, "You spot %d places worth a look, %s among them.", n, w->sites[which].name);
+}
+
+void app_search_site(App *app)
+{
+    const World *w = &app->world;
+    Player *p = &app->player;
+    int i = scavenge_site_at(w, p->tile);
+    if (app->journey.active || app->haulOpen || i < 0 || scavenge_left(w, p, i, p->day) <= 0) return;
+    memset(&app->haul, 0, sizeof app->haul);
+    if (!scavenge_search(w, p, i, &app->haul)) return;
+    int cost = inv_upkeep_per_day(&p->inv), purse = inv_purse(&p->inv);
+    inv_pay(&p->inv, cost < purse ? cost : purse);
+    p->day++;
+    app->haulSite = i;
+    app->haulOpen = true;
+    app_log(app, "A day picking over %s.", w->sites[i].name);
+}
+
+void app_close_haul(App *app)
+{
+    if (!app->haulOpen) return;
+    app->haulOpen = false;
+    memset(&app->haul, 0, sizeof app->haul);
+    app->journey.planTarget = -1;
+    app_save(app);
+}
+
 void app_fill_tank(App *app)
 {
     int city = app_player_city(app);
@@ -442,6 +477,7 @@ static void update_journey(App *app, float dt)
         j->progress -= 1.0f;
         j->index++;
         app->player.tile = j->trip.tiles[j->index];
+        if (waste && (j->index % 4 == 0 || j->index >= j->trip.count - 1)) look_around(app);
         j->daysSpent += cost;
         if (waste) {    /* burn the gas for that hex */
             RideState r = ride_state(&app->player);
@@ -475,6 +511,8 @@ static void update_journey(App *app, float dt)
                         j->gasStart - app->player.fuel - app->player.inv.count[GOOD_GASOLINE] * RIDE_CAN, j->paid);
             else if (city >= 0) app_log(app, "Arrived in %s on day %d after %.0f days; provisions cost %d d.", w->cities[city].name, app->player.day, j->daysSpent, j->paid);
             if (city >= 0) app->townOpen = true;   /* arriving, you see the town first */
+            else if (scavenge_site_at(w, app->player.tile) >= 0)
+                app_log(app, "You pull up at %s on day %d.", w->sites[scavenge_site_at(w, app->player.tile)].name, app->player.day);
             else app_log(app, "%s in the %s on day %d.", world_is_wasteland(w) ? "You pull up" : "The caravan halts",
                          TextToLower(world_terrain_name(w, w->terrain[app->player.tile])), app->player.day);
             route_free(&j->trip);
@@ -868,8 +906,10 @@ static void begin_play(App *app)
     people_warm(w, app->player.day);   /* not saved: settle their moods at today's prices */
     for (int r = 0; r < 16; r++) app->priceNews[r] = r < w->realmCount ? mint_index(w, r) / 5 : 0;
     for (int r = 0; r < 16; r++) app->roadNews[r] = r < w->realmCount ? realm_road_state(w, r) : -1;
+    look_around(app);
     app->realmsOpen = false;
     app->collectionOpen = false;
+    app->haulOpen = false;
     app->townOpen = app_player_city(app) >= 0 && !getenv("HEXMARKET_SCREENSHOT");   /* start in town, on its screen */
     app->queueCity = 0;   /* a fresh day's queue at the next market */
     /* What you set out with is in the book from the start, without news. */
@@ -957,6 +997,7 @@ void app_continue_game(App *app)
 void app_save(App *app)
 {
     app_market_commit(app);   /* trades from a hold go back to the ship first */
+    if (app->haulOpen) scavenge_take_all(&app->player.inv, &app->haul);     /* quitting over a pile of finds: take what fits */
     if (app->screen != SCREEN_GAME || app->noSave || app->viewOnly) return;
     if (!save_write(save_path_for_map(app->mapLoaded), &app->world, &app->player))
         app_log(app, "Could not save the game to %s.", save_path_for_map(app->mapLoaded));
@@ -1128,6 +1169,16 @@ int main(void)
         app.globe.distance = app.globe.targetDistance = zoom * app.world.radius;
         if (tile == -2) tile = world_tile_nearest(&app.world, earth_latlon_to_unit(la, lo));
         if (tile >= 0 && tile < app.world.tileCount) { globe_select_tile(&app.globe, &app.world, tile); on_selection(&app); }
+    }
+    /* HEXMARKET_SITE=<n> stands you at that scavenging site, with every site
+     * known; HEXMARKET_SEARCH=1 then searches it. */
+    if (getenv("HEXMARKET_SITE") && app.screen == SCREEN_GAME && app.world.siteCount) {
+        int i = atoi(getenv("HEXMARKET_SITE")) % app.world.siteCount;
+        for (int k = 0; k < app.world.siteCount; k++) app.player.sites[k].seen = 1;
+        app.player.tile = app.world.sites[i].tile;
+        globe_select_tile(&app.globe, &app.world, app.player.tile);
+        if (!look) globe_look_at(&app.globe, app.world.lat[app.player.tile], app.world.lon[app.player.tile]);
+        if (getenv("HEXMARKET_SEARCH")) app_search_site(&app);
     }
     /* HEXMARKET_TO=<town> selects a town (the journey and voyage plans to it). */
     if (getenv("HEXMARKET_TO") && app.screen == SCREEN_GAME)
@@ -1307,7 +1358,7 @@ int main(void)
             globe_update(&app.globe, &app.world, true, dt);
         } else {
             app.globe.shiftX = Lerp(app.globe.shiftX, 0.0f, 1.0f - expf(-8.0f * dt));
-            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen && !app.collectionOpen && !app.townOpen && !app.sceneOpen) app_to_title(&app);
+            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen && !app.haulOpen && !app.collectionOpen && !app.townOpen && !app.sceneOpen) app_to_title(&app);
             app.globe.yaw += spin * dt;
             globe_update(&app.globe, &app.world, pointerOnUi, dt);
             if (!app.viewOnly) {
@@ -1361,6 +1412,12 @@ int main(void)
                 if (app.journey.shipPlanOk[i])
                     globe_draw_route(&app.globe, &app.world, app.journey.shipPlan[i].tiles, app.journey.shipPlan[i].count, 0,
                                      app.world.tiles[app.player.tile].center, app.uiScale, NORD8);
+        }
+        if (app.world.siteCount) {
+            unsigned char state[MAX_SITES];
+            for (int i = 0; i < app.world.siteCount; i++)
+                state[i] = !app.player.sites[i].seen ? 0 : scavenge_left(&app.world, &app.player, i, app.player.day) > 0 ? 1 : 2;
+            globe_draw_sites(&app.globe, &app.world, state, app.fontMedium, app.uiScale);
         }
         globe_draw_labels(&app.globe, &app.world, app.fontMedium, app.fontBold, app.uiScale);
         int aboard = app.journey.active ? app.journey.ship : -1;

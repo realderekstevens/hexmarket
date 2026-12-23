@@ -1,5 +1,6 @@
 /* world.c - builds the historical Earth (c. 1300) on the hex sphere. */
 #include "world.h"
+#include "scavenge.h"
 #include "people.h"
 #include "shipping.h"
 #include "earth.h"
@@ -816,6 +817,7 @@ bool world_build_regional(World *w, const WorldDef *def, float radius, uint32_t 
     for (int i = 0; i < w->npcCount; i++) if (w->npcs[i].traveller) npc_plan_legs(w, &w->npcs[i]);   /* by the roads */
     people_build(w);
     shipping_build(w);
+    scavenge_build(w);
     return true;
 }
 
@@ -825,7 +827,7 @@ void world_free(World *w)
     free(w->grid);
     free(w->tiles); free(w->terrain); free(w->lat); free(w->lon);
     free(w->elevation); free(w->precip); free(w->realm); free(w->city); free(w->river); free(w->estuary);
-    free(w->coast); free(w->borders); free(w->npcs);
+    free(w->coast); free(w->borders); free(w->npcs); free(w->sites);
     people_free(w);
     shipping_free(w);
     for (int i = 0; i < w->roadPathCount; i++) free(w->roadPaths[i].tiles);

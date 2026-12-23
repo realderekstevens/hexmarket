@@ -21,6 +21,10 @@ typedef struct Ship {
  * (day 0 = not yet). See collection.h. */
 typedef struct Found { int32_t day; int16_t city; } Found;
 
+/* What you know of a scavenging site (scavenge.h). */
+#define MAX_SITES 320
+typedef struct SiteState { uint8_t seen, used; int32_t day; } SiteState;   /* searches used, and the day of the last */
+
 typedef struct Player {
     Inventory inv;          /* goods and coins */
     int day;
@@ -29,6 +33,7 @@ typedef struct Player {
     Ship ships[MAX_SHIPS];
     int shipCount;
     Found found[GOOD_COUNT][TIER_COUNT];
+    SiteState sites[MAX_SITES];
 } Player;
 
 #endif

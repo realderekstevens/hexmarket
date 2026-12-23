@@ -1,5 +1,6 @@
 /* globe.c - hex globe mesh, lighting shader, orbit camera, picking, overlays. */
 #include "globe.h"
+#include "scavenge.h"
 #include "shipping.h"
 #include "earth.h"
 #include "hydro.h"
@@ -851,10 +852,17 @@ void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
         else if (hit.hit) g->hoverTile = g->lastPick = world_tile_nearest_from(w, hit.point, g->lastPick);
         /* Over a town's dot or name label: that town's tile (the label
          * otherwise covers the hexes beside it). Last drawn wins. */
+        bool onTown = false;
         for (int c = 0; c < w->cityCount && c < GLOBE_MAX_CITY_HITS; c++) {
             Rectangle r = g->cityHit[c];
             if (r.width <= 0 || !CheckCollisionPointRec(mouse, r)) continue;
+            onTown = true;
             g->hoverTile = w->cities[c].tile;
+            if (w->grid) g->hoverCell = geogrid_locate(w->grid, w->tiles[g->hoverTile].center);
+        }
+        for (int i = 0; !onTown && i < w->siteCount && i < 320; i++) {
+            if (g->siteHit[i].width <= 0 || !CheckCollisionPointRec(mouse, g->siteHit[i])) continue;
+            g->hoverTile = w->sites[i].tile;
             if (w->grid) g->hoverCell = geogrid_locate(w->grid, w->tiles[g->hoverTile].center);
         }
     }
@@ -1050,6 +1058,36 @@ static bool project_facing(Globe *g, Vector3 p, Vector2 *out, float *alpha)
     *out = GetWorldToScreen(p, g->camera);
     *alpha = Clamp((facing - 0.08f) / 0.2f, 0.0f, 1.0f);
     return true;
+}
+
+void globe_draw_sites(Globe *g, const World *w, const unsigned char *state, Font font, float s)
+{
+    float alt = g->distance / w->radius - 1.0f;
+    float k = Clamp(0.05f / fmaxf(alt, 1e-4f), 0.45f, 1.0f) * s;     /* smaller from afar */
+    Rectangle screen = { -20, -20, GetScreenWidth() + 40.0f, GetScreenHeight() + 40.0f };
+    for (int i = 0; i < w->siteCount && i < 320; i++) {
+        g->siteHit[i] = (Rectangle){ 0 };
+        if (!state[i]) continue;
+        const Site *site = &w->sites[i];
+        Vector2 p; float a;
+        if (!project_facing(g, Vector3Scale(w->tiles[site->tile].center, globe_tile_lift(w, site->tile)), &p, &a) || !CheckCollisionPointRec(p, screen)) continue;
+        bool fresh = state[i] == 1;
+        unsigned char al = (unsigned char)((fresh ? 255 : 120) * a);
+        Color ink = { 26, 24, 26, al }, fill = !fresh ? (Color){ 120, 116, 112, al } : site->hot ? (Color){ 190, 224, 84, al } : (Color){ 236, 190, 92, al };
+        /* A crate, planked: something to dig through. */
+        float r = 7.0f * k, o = 1.8f * k;
+        DrawRectangleRec((Rectangle){ p.x - r - o, p.y - r - o, 2 * (r + o), 2 * (r + o) }, ink);
+        DrawRectangleRec((Rectangle){ p.x - r, p.y - r, 2 * r, 2 * r }, fill);
+        DrawLineEx((Vector2){ p.x - r, p.y - r }, (Vector2){ p.x + r, p.y + r }, 1.6f * k, ink);
+        DrawLineEx((Vector2){ p.x - r, p.y + r }, (Vector2){ p.x + r, p.y - r }, 1.6f * k, ink);
+        float hr = fmaxf(r + 4 * s, 9 * s);
+        g->siteHit[i] = (Rectangle){ p.x - hr, p.y - hr, 2 * hr, 2 * hr };
+        if (alt > 0.045f || !g->opts.showLabels) continue;
+        float fs = 18.0f * s;
+        Vector2 ts = MeasureTextEx(font, site->name, fs, 0.5f), tp = { p.x + r + 6 * s, p.y - ts.y * 0.5f };
+        DrawRectangleRounded((Rectangle){ tp.x - 4 * s, tp.y, ts.x + 8 * s, ts.y }, 0.4f, 6, (Color){ 46, 52, 64, (unsigned char)(150 * a) });
+        DrawTextEx(font, site->name, tp, fs, 0.5f, (Color){ 236, 226, 200, (unsigned char)((fresh ? 255 : 150) * a) });
+    }
 }
 
 void globe_draw_route(Globe *g, const World *w, const int *tiles, int count, int startIndex, Vector3 from, float s, Color c)

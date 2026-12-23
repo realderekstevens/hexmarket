@@ -761,10 +761,98 @@ static void ride_section(App *app, int t, bool *travel, bool *hot)
         RidePlan r = ride_plan(w, p, &j->hotPlan);
         int have = p->inv.count[GOOD_IODINE];
         if (!j->planOk) info_row("Gas", ui_fmt("%.1f gal%s", r.gas, r.pushed ? ", then push" : ""), r.pushed ? NORD11 : NORD14, true);
-        CLAY_TEXT(ui_fmt("Through the green: %s, %.0f hot miles. Takes %d box%s of iodine pills; you have %d.", travel_days_text(r.days), r.hotMiles, r.iodine, r.iodine == 1 ? "" : "es", have),
+        CLAY_TEXT(ui_fmt(w->terrain[t] == TERRAIN_HOT_ZONE ? "In the green, there and back out: %s, %.0f hot miles. Takes %d box%s of iodine pills; you have %d." : "Through the green: %s, %.0f hot miles. Takes %d box%s of iodine pills; you have %d.", travel_days_text(r.days), r.hotMiles, r.iodine, r.iodine == 1 ? "" : "es", have),
                   ui_text_wrap(FONT_MEDIUM, 15, NORD14));
-        ui_control("TravelHot", 0, CTRL_BUTTON, stopped ? stop : have < r.iodine ? "Not enough iodine pills" : "Cut through the green", hot, 0, 44,
+        ui_control("TravelHot", 0, CTRL_BUTTON, stopped ? stop : have < r.iodine ? "Not enough iodine pills" : w->terrain[t] == TERRAIN_HOT_ZONE ? "Ride into the green" : "Cut through the green", hot, 0, 44,
                    stopped || have < r.iodine);
+    }
+}
+
+/* A scavenging site: what it is, what's left, and the search. */
+static void site_section(App *app, int i, bool here, bool *search)
+{
+    const World *w = &app->world;
+    const Player *p = &app->player;
+    const Site *s = &w->sites[i];
+    char hint[160];
+    site_hint(s, hint, sizeof hint);
+    CLAY_TEXT(ui_fmt("%s", hint), ui_text_wrap(FONT_REGULAR, 15, NORD4));
+    int left = scavenge_left(w, p, i, p->day);
+    if (left > 0) info_row("Good for", ui_fmt("%d search%s", left, left == 1 ? "" : "es"), NORD14, true);
+    else {
+        int in = scavenge_ready_day(w, p, i) - p->day;
+        info_row("Picked clean", ui_fmt("try in %d days", in), dim(NORD4, 120), true);
+    }
+    if (here && !app->journey.active)
+        ui_control("SearchSite", 0, CTRL_BUTTON, left > 0 ? "Search the place (a day)" : "Nothing left to find", search, 0, 44, left <= 0);
+}
+
+static void take_find(Inventory *pack, Inventory *haul, int g, int t, int n)
+{
+    int k = scavenge_take(pack, haul, g, t, n);
+    if (k > 0) sfx_play_good(g, 0.8f, 1.0f);
+    else sfx_play(SFX_REFUSE, 0.7f, 1.0f);
+}
+
+/* The finds laid out after a search: click to pack them. */
+static void haul_layout(App *app)
+{
+    const World *w = &app->world;
+    Inventory *pack = &app->player.inv, *haul = &app->haul;
+    static bool all, leave;
+    if (all) { all = false; if (scavenge_take_all(pack, haul)) sfx_play(SFX_SACK, 0.8f, 1.0f); else sfx_play(SFX_REFUSE, 0.7f, 1.0f); }
+    if (leave || IsKeyPressed(KEY_ESCAPE)) { leave = false; app_close_haul(app); return; }
+    float sw = GetScreenWidth() / app->uiScale, sh = GetScreenHeight() / app->uiScale, cardW = fminf(860, sw - 40);
+    int kinds = 0, worth = inv_goods_value(haul);
+    CLAY({ .id = CLAY_ID("HaulShade"),
+           .floating = { .attachTo = CLAY_ATTACH_TO_ROOT, .zIndex = 20 },
+           .layout = { .sizing = { CLAY_SIZING_FIXED(sw), CLAY_SIZING_FIXED(sh) }, .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } },
+           .backgroundColor = { 14, 13, 14, 150 } }) {
+        CLAY({ .id = CLAY_ID("Haul"),
+               .layout = { .sizing = { CLAY_SIZING_FIXED(cardW), CLAY_SIZING_FIT(0, sh - 40) }, .padding = CLAY_PADDING_ALL(24), .childGap = 16,
+                           .layoutDirection = CLAY_TOP_TO_BOTTOM },
+               .backgroundColor = cc(NORD0), .cornerRadius = CLAY_CORNER_RADIUS(14),
+               .border = { .color = cc(NORD3), .width = CLAY_BORDER_OUTSIDE(1) } }) {
+            CLAY({ .layout = { .childGap = 4, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                CLAY_TEXT(ui_str(w->sites[app->haulSite].name), ui_text(FONT_BOLD, 26, NORD6));
+                int left = scavenge_left(w, &app->player, app->haulSite, app->player.day);
+                CLAY_TEXT(left > 0 ? ui_fmt("A day's digging. There's enough here for %d more.", left) : CLAY_STRING("A day's digging, and that's the last of it."),
+                          ui_text(FONT_REGULAR, 16, dim(NORD4, 180)));
+            }
+            ui_divider();
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                for (int g = 0; g < GOOD_COUNT; g++)
+                    for (int t = TIER_COUNT - 1; t >= 0; t--) {
+                        int n = inv_tier(haul, g, t);
+                        if (n <= 0) continue;
+                        kinds++;
+                        Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("Find"), (uint32_t)(g * TIER_COUNT + t));
+                        bool hov = ui_hovered(id);
+                        if (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) take_find(pack, haul, g, t, IsKeyDown(KEY_LEFT_SHIFT) ? n : 1);
+                        CLAY({ .id = id,
+                               .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 12, 16, 8, 8 }, .childGap = 14, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
+                               .backgroundColor = cc(hov ? NORD2 : NORD1), .cornerRadius = CLAY_CORNER_RADIUS(10),
+                               .border = { .color = cc(t ? tier_color(t) : NORD3), .width = CLAY_BORDER_OUTSIDE(t >= TIER_EPIC ? 2 : 1) } }) {
+                            CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(48), CLAY_SIZING_FIXED(48) } }, .image = { .imageData = (void *)icon_image(g) } }) {}
+                            CLAY({ .layout = { .childGap = 2, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                                CLAY_TEXT(ui_fmt("%d x %s", n, GOODS[g].name), ui_text(FONT_BOLD, 17, NORD6));
+                                if (t) CLAY_TEXT(ui_str(tier_name(t)), ui_text(FONT_MEDIUM, 14, tier_color(t)));
+                            }
+                            ui_spacer();
+                            CLAY_TEXT(ui_fmt("%.4g lb each", GOODS[g].weight), ui_text(FONT_REGULAR, 15, dim(NORD4, 170)));
+                            CLAY_TEXT(ui_fmt("about %d d", tier_price(GOODS[g].value, t)), ui_text(FONT_MEDIUM, 16, NORD13));
+                        }
+                    }
+                if (!kinds) CLAY_TEXT(CLAY_STRING("Everything's packed."), ui_text(FONT_REGULAR, 16, dim(NORD4, 170)));
+            }
+            info_row("Your load", ui_fmt("%.0f of %d lb", inv_weight(pack), inv_capacity(pack)), inv_fits(pack) ? NORD14 : NORD11, true);
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 12, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
+                CLAY_TEXT(kinds ? CLAY_STRING("Click to pack one, Shift-click for all of them.") : CLAY_STRING(""), ui_text(FONT_REGULAR, 14, dim(NORD4, 140)));
+                ui_spacer();
+                if (kinds) ui_control("HaulAll", 0, CTRL_BUTTON, "Take what fits", &all, 180, 44, false);
+                ui_control("HaulLeave", 0, CTRL_BUTTON, kinds ? ui_fmt("Leave the rest (%d d)", worth).chars : "Done", &leave, 220, 44, false);
+            }
+        }
     }
 }
 
@@ -772,7 +860,8 @@ static void side_panel(App *app)
 {
     const World *w = &app->world;
     int t = app->globe.selectedTile;
-    static bool enterMarket, doTravel, doRest, doHot, doFill;
+    static bool enterMarket, doTravel, doRest, doHot, doFill, doSearch;
+    if (doSearch) { doSearch = false; app_search_site(app); }
     if (doFill) { doFill = false; app_fill_tank(app); }
     if (doHot) { doHot = false; app_start_hot_journey(app); }
     if (doRest) {
@@ -801,8 +890,10 @@ static void side_panel(App *app)
         } else {
             int ci = w->city[t];
             int realm = w->realm[t];
-            ui_section_title(ci >= 0 ? (w->cities[ci].capital ? (world_is_wasteland(w) ? "FACTION SEAT" : "CAPITAL CITY") : world_is_wasteland(w) ? "TOWN" : "CITY") : "TERRAIN");
-            CLAY_TEXT(ui_str(ci >= 0 ? w->cities[ci].name : world_terrain_name(w, w->terrain[t])), ui_text(FONT_BOLD, 30, NORD6));
+            int site = !app->viewOnly && ci < 0 ? scavenge_site_at(w, t) : -1;
+            if (site >= 0 && !app->player.sites[site].seen) site = -1;
+            ui_section_title(site >= 0 ? ui_fmt("%s", TextToUpper(site_kind_name(w->sites[site].kind))).chars : ci >= 0 ? (w->cities[ci].capital ? (world_is_wasteland(w) ? "FACTION SEAT" : "CAPITAL CITY") : world_is_wasteland(w) ? "TOWN" : "CITY") : "TERRAIN");
+            CLAY_TEXT(ui_str(site >= 0 ? w->sites[site].name : ci >= 0 ? w->cities[ci].name : world_terrain_name(w, w->terrain[t])), ui_text(FONT_BOLD, 30, NORD6));
             if (realm >= 0) {
                 CLAY({ .layout = { .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
                     CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10) } },
@@ -843,6 +934,7 @@ static void side_panel(App *app)
 
             const Journey *j = &app->journey;
             bool here = app->player.tile == t;
+            if (site >= 0) site_section(app, site, here, &doSearch);
             ui_divider();
             if (app->viewOnly) {
                 info_row("Tile", ui_fmt("#%s%s", ui_thousands(t, "").chars, w->tiles[t].cornerCount == 5 ? " (pentagon)" : ""), BLANK, false);
@@ -1969,7 +2061,7 @@ bool ui_begin_frame(App *app)
     Clay_SetPointerState((Clay_Vector2){ m.x / s, m.y / s }, IsMouseButtonDown(MOUSE_BUTTON_LEFT));
     Clay_UpdateScrollContainers(false, (Clay_Vector2){ 0, GetMouseWheelMove() * 48.0f }, GetFrameTime());
 
-    if (app->market.open || app->realmsOpen || app->collectionOpen || app->townOpen || app->sceneOpen) return true;
+    if (app->market.open || app->haulOpen || app->realmsOpen || app->collectionOpen || app->townOpen || app->sceneOpen) return true;
     static const char *panels[] = { "TopBar", "SidePanel", "TownPanel", "MapCard", "LogPanel" };
     for (int i = 0; i < 5; i++)
         if (Clay_PointerOver(Clay_GetElementId(ui_str(panels[i])))) return true;
@@ -2037,6 +2129,10 @@ void ui_draw(App *app)
         g_layer = 1;
         cargo_layout(app);
         g_layer = 0;
+    } else if (app->haulOpen) {
+        g_layer = 1;
+        haul_layout(app);
+        g_layer = 0;
     } else if (app->realmsOpen) {
         g_layer = 1;
         realms_layout(app);
@@ -2054,7 +2150,7 @@ void ui_draw(App *app)
 
     g_zMax = UI_Z_OVER_CONTROLS - 1;
     ui_render_commands(cmds, s);
-    draw_controls(s, app->market.open || app->cargoShip >= 0 || app->realmsOpen || app->collectionOpen || app->townOpen ? 1 : 0);
+    draw_controls(s, app->market.open || app->cargoShip >= 0 || app->haulOpen || app->realmsOpen || app->collectionOpen || app->townOpen ? 1 : 0);
     g_zMin = UI_Z_OVER_CONTROLS; g_zMax = 32767;
     ui_render_commands(cmds, s);
     g_zMin = -32768;

@@ -159,6 +159,8 @@ int inv_capacity(const Inventory *inv)
     return c;
 }
 
+bool inv_fits(const Inventory *inv) { return inv_weight(inv) <= (float)inv_capacity(inv) + 0.001f; }
+
 int inv_upkeep_per_day(const Inventory *inv)
 {
     int u = MERCHANT_UPKEEP;

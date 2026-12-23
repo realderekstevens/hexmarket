@@ -396,3 +396,9 @@ bombs, on 203,599 hexes of ~1.7 km (level 12; `src/wasteland.c`, `src/world_wast
   you can, for a box of iodine pills per 25 hot miles. Craters are closed.
 - **Tolls**: each faction charges per 40 miles of pavement. Dirt is free.
 - Begin in Austin or any other town.
+- **Scavenging** (`src/scavenge.c`): about 230 sites in 15 kinds, from town
+  dumps and diners to hospitals and armories inside the hot zones. You spot
+  them within about 20 miles as you ride. A search takes a day, and finds can
+  be Rare or better. A stripped site refills in 30 to 60 days, a town dump in
+  7, and every town has a dump within half a tank, so there is always a way
+  back from broke.

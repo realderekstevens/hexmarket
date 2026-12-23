@@ -224,6 +224,14 @@ bool save_write_version(const char *path, const World *w, const Player *p, int v
             }
     }
     if (ok && version >= 13) ok = fwrite(&p->fuel, sizeof p->fuel, 1, f) == 1;
+    if (ok && version >= 14) {  /* sites: count, then (seen, used, day) */
+        int32_t n = w->siteCount;
+        ok = fwrite(&n, sizeof n, 1, f) == 1;
+        for (int i = 0; ok && i < n; i++) {
+            int32_t rec[3] = { p->sites[i].seen, p->sites[i].used, p->sites[i].day };
+            ok = fwrite(rec, sizeof rec, 1, f) == 1;
+        }
+    }
     ok = (fclose(f) == 0) && ok;
     if (!ok) { remove(tmp); return false; }
 #ifdef _WIN32
@@ -420,9 +428,21 @@ bool save_read(const char *path, World *w, Player *p)
     }
     float fuel = RIDE_TANK;     /* older saves: a full tank */
     if (ok && version >= 13) ok = fread(&fuel, sizeof fuel, 1, f) == 1 && isfinite(fuel) && fuel >= 0 && fuel <= RIDE_TANK;
+    static SiteState sites[MAX_SITES];
+    memset(sites, 0, sizeof sites);
+    if (ok && version >= 14) {
+        int32_t n = 0;
+        ok = fread(&n, sizeof n, 1, f) == 1 && n >= 0 && n <= MAX_SITES;
+        for (int i = 0; ok && i < n; i++) {
+            int32_t rec[3];
+            ok = fread(rec, sizeof rec, 1, f) == 1 && rec[1] >= 0 && rec[1] < 256;
+            if (ok && n == w->siteCount) sites[i] = (SiteState){ rec[0] != 0, (uint8_t)rec[1], rec[2] };   /* another layout: start afresh */
+        }
+    }
     fclose(f);
     if (ok) {
         p->fuel = fuel;
+        memcpy(p->sites, sites, sizeof sites);
         memcpy(p->found, found, sizeof found);
         for (int r = 0; r < w->realmCount; r++) w->realms[r].minted = minted[r];
         for (int r = 0; r < w->realmCount; r++) w->realms[r].mendDays = mend[r];

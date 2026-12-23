@@ -227,6 +227,7 @@ struct World {
 
     Npc *npcs;
     int npcCount;
+    struct Site *sites; int siteCount;        /* places to scavenge (scavenge.h) */
     struct Person *people;  /* the townspeople, town by town (people.h); not saved */
     int peopleCount;
     int supplyDay;          /* town surpluses have faded up to this day */

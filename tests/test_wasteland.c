@@ -6,6 +6,7 @@
 #include "npc.h"
 #include "ride.h"
 #include "save.h"
+#include "scavenge.h"
 #include "supply.h"
 #include "travel.h"
 #include "workshop.h"
@@ -226,16 +227,90 @@ int main(int argc, char **argv)
         }
     CHECK(cuts > 0, "some rides are shorter through the green (%d)", cuts);
 
+    /* Scavenging: sites everywhere, all reachable, and a dump near every town. */
+    int kinds2[SITE_KIND_COUNT] = { 0 }, hotSites = 0;
+    CHECK(w.siteCount > 180 && w.siteCount <= MAX_SITES, "%d sites", w.siteCount);
+    int blocked = 0;
+    #pragma omp parallel for schedule(dynamic) reduction(+:blocked)
+    for (int i = 0; i < w.siteCount; i++) {
+        Route r;
+        if (!travel_find_route_ex(&w, w.cities[austin].tile, w.sites[i].tile, w.sites[i].hot ? TRAVEL_HOT : 0, &r)) blocked++;
+        else route_free(&r);
+    }
+    CHECK(blocked == 0, "%d sites can't be reached", blocked);
+    for (int i = 0; i < w.siteCount; i++) {
+        kinds2[w.sites[i].kind]++;
+        hotSites += w.sites[i].hot;
+        CHECK(w.city[w.sites[i].tile] < 0 && scavenge_site_at(&w, w.sites[i].tile) == i, "site %d stands alone", i);
+    }
+    for (int k = 0; k < SITE_KIND_COUNT; k++) CHECK(kinds2[k] > 0, "there is a %s", site_kind_name((SiteKind)k));
+    CHECK(hotSites >= 10, "%d sites in the green", hotSites);
+    rider.fuel = RIDE_TANK;
+    for (int c = 0; c < w.cityCount; c++) {
+        int d = -1;
+        for (int i = 0; i < w.siteCount; i++) if (w.sites[i].town == c) d = i;
+        Route go;
+        CHECK(d >= 0 && travel_find_route(&w, w.cities[c].tile, w.sites[d].tile, &go), "%s has a dump", w.cities[c].name);
+        RidePlan rp = ride_plan(&w, &rider, &go);
+        CHECK(!rp.pushed && rp.gas < RIDE_TANK / 2, "%s's dump is there and back on a tank", w.cities[c].name);
+        route_free(&go);
+        Player fresh = { .day = 1 };
+        int which;
+        CHECK(scavenge_look(&w, &fresh, w.cities[c].tile, &which) > 0 && fresh.sites[d].seen, "and can be seen from town");
+        CHECK(scavenge_look(&w, &fresh, w.cities[c].tile, &which) == 0, "once");
+    }
+    long long sum[SITE_KIND_COUNT] = { 0 };
+    int searches[SITE_KIND_COUNT] = { 0 }, fine = 0, units = 0;
+    for (int i = 0; i < w.siteCount; i++) {     /* a year of searching each site the day it's ready */
+        Player dig = { .day = 1 };
+        while (dig.day < 366) {
+            int left = scavenge_left(&w, &dig, i, dig.day);
+            Inventory haul = { 0 };
+            if (!left) {
+                int ready = scavenge_ready_day(&w, &dig, i), wait = ready - dig.sites[i].day;
+                CHECK(!scavenge_search(&w, &dig, i, &haul), "a stripped site gives nothing");
+                CHECK(w.sites[i].kind == SITE_DUMP ? wait == SCAV_DUMP_RESTOCK : wait >= 30 && wait <= 60, "back after %d days", wait);
+                dig.day = ready;
+                continue;
+            }
+            CHECK(scavenge_search(&w, &dig, i, &haul), "a search finds something");
+            for (int g = 0; g < GOOD_COUNT; g++) {
+                if (haul.count[g]) CHECK(world_has_good(&w, g) && !good_is_coin(g) && !GOODS[g].carry, "%s is a wasteland find", GOODS[g].name);
+                units += haul.count[g];
+                fine += haul.count[g] - inv_tier(&haul, g, TIER_COMMON);
+            }
+            CHECK(inv_goods_value(&haul) > 0, "worth something");
+            sum[w.sites[i].kind] += inv_goods_value(&haul);
+            searches[w.sites[i].kind]++;
+            dig.day++;
+        }
+    }
+    for (int k = 0; k < SITE_KIND_COUNT; k++) {
+        int avg = searches[k] ? (int)(sum[k] / searches[k]) : 0;
+        if (prices) printf("  %-14s %2d on the map, %4d d a day's search\n", site_kind_name((SiteKind)k), kinds2[k], avg);
+        CHECK(avg >= (k == SITE_DUMP ? 15 : 35) && avg < 700, "%s pays %d d a day", site_kind_name((SiteKind)k), avg);
+    }
+    CHECK(sum[SITE_HOSPITAL] / searches[SITE_HOSPITAL] > 2 * (sum[SITE_DINER] / searches[SITE_DINER]), "the green pays better");
+    CHECK(fine > units / 50 && fine < units / 4, "finer finds are the exception (%d of %d)", fine, units);
+    Inventory pack = { 0 }, pile = { 0 };
+    pile.count[GOOD_SCRAP] = 20;
+    pile.count[GOOD_ANTIBIOTICS] = 2;
+    int took = scavenge_take_all(&pack, &pile);
+    CHECK(inv_fits(&pack) && pack.count[GOOD_ANTIBIOTICS] == 2 && took == pack.count[GOOD_SCRAP] + 2 && pack.count[GOOD_SCRAP] + pile.count[GOOD_SCRAP] == 20,
+          "the best goes in the pack first and the rest stays");
+
     /* A save comes back, and stays out of the other worlds. */
     const char *path = "test_save_wasteland.dat";
     Player p = { .day = 790, .tile = w.cities[austin].tile, .fuel = 2.25f }, back = { 0 };
     p.inv.count[GOOD_DIRT_BIKE] = 1;
     inv_add_tier(&p.inv, GOOD_GUITAR, TIER_MYTHIC, 1);
+    p.sites[5] = (SiteState){ 1, 2, 77 };
     CHECK(save_write(path, &w, &p) && save_read(path, &w, &back) && back.day == 790 && back.tile == p.tile &&
           back.inv.count[GOOD_DIRT_BIKE] == 1 && inv_tier(&back.inv, GOOD_GUITAR, TIER_MYTHIC) == 1, "a save round-trips, mythic guitar and all");
     SaveInfo info;
     CHECK(save_info(path, &info) && info.world == WORLD_ID_WASTELAND && !strcmp(info.place, "Austin"), "and says where it was");
     CHECK(back.fuel == 2.25f, "with the gas in the tank");
+    CHECK(back.sites[5].seen && back.sites[5].used == 2 && back.sites[5].day == 77 && !back.sites[6].seen, "and the sites you know");
     {   /* a save from the coarser hexes: same town, everything kept */
         FILE *f = NULL;
         CHECK(save_write(path, &w, &p) && (f = fopen(path, "r+b")) != NULL, "a save to coarsen");
