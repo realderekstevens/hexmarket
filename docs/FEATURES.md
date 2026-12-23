@@ -432,3 +432,8 @@ bombs, with the four states around it, on 452,810 hexes of ~1.7 km (level 12; `s
   and a vest made of road signs. Stalls are roofing tin, warning signs and a
   string of bulbs. You wear a leather jacket, goggles and a red bandana. The
   wasteland always uses the 3D traders; the pixel portraits are medieval.
+- **Digging by hand** (`src/dig.c`, `src/ui_dig.c`): a site is a board of 37
+  rubble hexes with twice a quick search's finds buried in it, and 12 hours of
+  light. Rubble takes an hour, a slab two, and hand tools add two hours. A
+  cleared hex shows how many finds are still buried beside it. Dug with care it
+  pays about a third more than a quick search; dug blindly, about half.

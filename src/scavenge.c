@@ -211,16 +211,8 @@ int scavenge_left(const World *w, const Player *p, int i, int day)
     return day >= scavenge_ready_day(w, p, i) ? w->sites[i].loads : 0;
 }
 
-bool scavenge_search(const World *w, Player *p, int i, Inventory *haul)
+static void roll_finds(const KindDef *k, uint32_t r, Inventory *haul)
 {
-    if (scavenge_left(w, p, i, p->day) <= 0) return false;
-    const Site *s = &w->sites[i];
-    const KindDef *k = &KINDS[s->kind];
-    SiteState *st = &p->sites[i];
-    if (st->used >= s->loads) st->used = 0;     /* it has filled up again */
-    st->used++;
-    st->day = p->day;
-    uint32_t r = mix32(s->seed ^ (uint32_t)p->day * 2654435761u ^ (uint32_t)st->used * 40503u);
     int total = 0;
     for (int l = 0; l < 9; l++) total += k->loot[l].weight;
     for (int f = 0; f < k->finds; f++) {
@@ -233,6 +225,35 @@ bool scavenge_search(const World *w, Player *p, int i, Inventory *haul)
             inv_add_tier(haul, k->loot[l].good, tier, 1);
         }
     }
+}
+
+/* Uses up one of the site's searches; the day's seed goes in *r. */
+static bool use_day(const World *w, Player *p, int i, uint32_t *r)
+{
+    if (scavenge_left(w, p, i, p->day) <= 0) return false;
+    const Site *s = &w->sites[i];
+    SiteState *st = &p->sites[i];
+    if (st->used >= s->loads) st->used = 0;     /* it has filled up again */
+    st->used++;
+    st->day = p->day;
+    *r = mix32(s->seed ^ (uint32_t)p->day * 2654435761u ^ (uint32_t)st->used * 40503u);
+    return true;
+}
+
+bool scavenge_search(const World *w, Player *p, int i, Inventory *haul)
+{
+    uint32_t r;
+    if (!use_day(w, p, i, &r)) return false;
+    roll_finds(&KINDS[w->sites[i].kind], r, haul);
+    return true;
+}
+
+bool scavenge_bury(const World *w, Player *p, int i, Inventory *haul)
+{
+    uint32_t r;
+    if (!use_day(w, p, i, &r)) return false;
+    roll_finds(&KINDS[w->sites[i].kind], r, haul);
+    roll_finds(&KINDS[w->sites[i].kind], mix32(r ^ 0xD16D16u), haul);
     return true;
 }
 

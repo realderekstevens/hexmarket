@@ -9,6 +9,7 @@
 #include "ui_internal.h"
 #include "sfx.h"
 #include "ui_pack.h"
+#include "ui_dig.h"
 #include "ui_home.h"
 #include "ui_fleet.h"
 #include "collection.h"
@@ -775,7 +776,7 @@ static void ride_section(App *app, int t, bool *travel, bool *hot)
 }
 
 /* A scavenging site: what it is, what's left, and the search. */
-static void site_section(App *app, int i, bool here, bool *search)
+static void site_section(App *app, int i, bool here, bool *search, bool *dig)
 {
     const World *w = &app->world;
     const Player *p = &app->player;
@@ -789,8 +790,10 @@ static void site_section(App *app, int i, bool here, bool *search)
         int in = scavenge_ready_day(w, p, i) - p->day;
         info_row("Picked clean", ui_fmt("try in %d days", in), dim(NORD4, 120), true);
     }
-    if (here && !app->journey.active)
-        ui_control("SearchSite", 0, CTRL_BUTTON, left > 0 ? "Search the place (a day)" : "Nothing left to find", search, 0, 44, left <= 0);
+    if (here && !app->journey.active) {
+        if (left > 0) ui_control("DigSite", 0, CTRL_BUTTON, "Dig by hand (a day)", dig, 0, 44, false);
+        ui_control("SearchSite", 0, CTRL_BUTTON, left > 0 ? "Quick search (a day)" : "Nothing left to find", search, 0, 44, left <= 0);
+    }
 }
 
 static void take_find(App *app, int g, int t, int n)
@@ -823,7 +826,7 @@ static void haul_layout(App *app)
             CLAY({ .layout = { .childGap = 4, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
                 CLAY_TEXT(ui_str(w->sites[app->haulSite].name), ui_text(FONT_BOLD, 26, NORD6));
                 int left = scavenge_left(w, &app->player, app->haulSite, app->player.day);
-                CLAY_TEXT(left > 0 ? ui_fmt("A day's digging. There's enough here for %d more.", left) : CLAY_STRING("A day's digging, and that's the last of it."),
+                CLAY_TEXT(left > 0 ? ui_fmt("A day's work. There's enough here for %d more.", left) : CLAY_STRING("A day's work, and that's the last of it."),
                           ui_text(FONT_REGULAR, 16, dim(NORD4, 180)));
             }
             ui_divider();
@@ -877,8 +880,9 @@ static void side_panel(App *app)
 {
     const World *w = &app->world;
     int t = app->globe.selectedTile;
-    static bool enterMarket, doTravel, doRest, doHot, doFill, doSearch;
+    static bool enterMarket, doTravel, doRest, doHot, doFill, doSearch, doDig;
     if (doSearch) { doSearch = false; app_search_site(app); }
+    if (doDig) { doDig = false; app_dig_site(app); }
     if (doFill) { doFill = false; app_fill_tank(app); }
     if (doHot) { doHot = false; app_start_hot_journey(app); }
     if (doRest) {
@@ -951,7 +955,7 @@ static void side_panel(App *app)
 
             const Journey *j = &app->journey;
             bool here = app->player.tile == t;
-            if (site >= 0) site_section(app, site, here, &doSearch);
+            if (site >= 0) site_section(app, site, here, &doSearch, &doDig);
             ui_divider();
             if (app->viewOnly) {
                 info_row("Tile", ui_fmt("#%s%s", ui_thousands(t, "").chars, w->tiles[t].cornerCount == 5 ? " (pentagon)" : ""), BLANK, false);
@@ -2083,7 +2087,7 @@ bool ui_begin_frame(App *app)
     Clay_SetPointerState((Clay_Vector2){ m.x / s, m.y / s }, IsMouseButtonDown(MOUSE_BUTTON_LEFT));
     Clay_UpdateScrollContainers(false, (Clay_Vector2){ 0, GetMouseWheelMove() * 48.0f }, GetFrameTime());
 
-    if (app->market.open || app->haulOpen || app->packOpen || app->homeOpen || app->fleetOpen || app->realmsOpen || app->collectionOpen || app->townOpen || app->sceneOpen) return true;
+    if (app->market.open || app->haulOpen || app->digOpen || app->packOpen || app->homeOpen || app->fleetOpen || app->realmsOpen || app->collectionOpen || app->townOpen || app->sceneOpen) return true;
     static const char *panels[] = { "TopBar", "SidePanel", "TownPanel", "MapCard", "LogPanel" };
     for (int i = 0; i < 5; i++)
         if (Clay_PointerOver(Clay_GetElementId(ui_str(panels[i])))) return true;
@@ -2163,6 +2167,10 @@ void ui_draw(App *app)
         g_layer = 1;
         ui_pack_layout(app);
         g_layer = 0;
+    } else if (app->digOpen) {
+        g_layer = 1;
+        ui_dig_layout(app);
+        g_layer = 0;
     } else if (app->haulOpen) {
         g_layer = 1;
         haul_layout(app);
@@ -2184,10 +2192,11 @@ void ui_draw(App *app)
 
     g_zMax = UI_Z_OVER_CONTROLS - 1;
     ui_render_commands(cmds, s);
-    draw_controls(s, app->market.open || app->cargoShip >= 0 || app->haulOpen || app->packOpen || app->homeOpen || app->fleetOpen || app->realmsOpen || app->collectionOpen || app->townOpen ? 1 : 0);
+    draw_controls(s, app->market.open || app->cargoShip >= 0 || app->haulOpen || app->digOpen || app->packOpen || app->homeOpen || app->fleetOpen || app->realmsOpen || app->collectionOpen || app->townOpen ? 1 : 0);
     g_zMin = UI_Z_OVER_CONTROLS; g_zMax = 32767;
     ui_render_commands(cmds, s);
     g_zMin = -32768;
     ui_market_overlay(app);
     if (!app->market.open) ui_pack_overlay(app);
+    ui_dig_overlay(app);
 }

@@ -50,6 +50,9 @@ int  scavenge_ready_day(const World *w, const Player *p, int site);
 /* One search: takes a day (the caller moves the clock on), uses up one of the
  * site's searches and puts the finds in *haul. False if there's nothing left. */
 bool scavenge_search(const World *w, Player *p, int site, Inventory *haul);
+/* The same day spent digging by hand: *haul is what a search turns up and as
+ * much again, for dig_start to bury. */
+bool scavenge_bury(const World *w, Player *p, int site, Inventory *haul);
 
 /* As much of the haul as the pack will take, dearest for its weight first.
  * What doesn't fit stays in the haul. Returns units taken. */

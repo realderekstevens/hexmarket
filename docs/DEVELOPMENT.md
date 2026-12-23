@@ -100,3 +100,5 @@ mkdir -p build/hydro_raw   # ne_10m_rivers_lake_centerlines, ne_10m_rivers_europ
                            # github.com/nvkelso/natural-earth-vector/geojson
 python3 tools/bake_hydro.py build/hydro_raw assets/earth/hydro.bin
 ```
+
+`HEXMARKET_SITE=<n>` stands you at a wasteland site; with it `HEXMARKET_SEARCH=1` searches it and `HEXMARKET_DIG=<n>` digs by hand with n hexes cleared.

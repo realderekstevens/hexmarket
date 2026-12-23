@@ -3,6 +3,7 @@
 #define APP_H
 
 #include <stdbool.h>
+#include "dig.h"
 #include "law.h"
 #include "raylib.h"
 #include "world.h"
@@ -132,6 +133,8 @@ typedef struct App {
     bool packOpen;          /* the Pack window (ui_pack.c) */
     bool haulOpen;          /* the finds from a search are laid out (haulSite) */
     int haulSite;
+    bool digOpen;           /* digging by hand at haulSite; finds go into haul as they turn up */
+    Dig dig;
     Inventory haul;         /* what's still on the ground */
     bool realmsOpen;        /* the Realms window */
     bool collectionOpen;    /* the Collection book */
@@ -187,6 +190,8 @@ void app_start_voyage(App *app, int ship);  /* sail the planned voyage aboard th
 struct Customs app_customs(const App *app, int dest, int ship);
 void app_start_hot_journey(App *app);       /* the planned way through the green, taking iodine */
 void app_search_site(App *app);             /* a day picking over the site you're at */
+void app_dig_site(App *app);                /* the same day, digging by hand */
+void app_finish_dig(App *app);              /* on to the finds */
 void app_close_haul(App *app);              /* leave what's still on the ground */
 void app_buy_base(App *app);                /* the lockup, then the garage */
 void app_fill_tank(App *app);               /* at this town's pump */

@@ -7,6 +7,7 @@
 #include "ride.h"
 #include "save.h"
 #include "scavenge.h"
+#include "dig.h"
 #include "base.h"
 #include "fleet.h"
 #include "raymath.h"
@@ -27,6 +28,33 @@ static int town(const World *w, const char *name)
     for (int c = 0; c < w->cityCount; c++) if (!strcmp(w->cities[c].name, name)) return c;
     CHECK(false, "%s exists", name);
     return 0;
+}
+
+/* A player who reads the numbers: the likeliest hex for its hours. */
+static int careful_pick(const Dig *d)
+{
+    int best = -1, closed = 0;
+    float top = -1;
+    for (int i = 0; i < DIG_CELLS; i++) closed += !d->cells[i].open;
+    for (int i = 0; i < DIG_CELLS; i++) {
+        if (d->cells[i].open || d->cells[i].cost > d->hours) continue;
+        float sum = 0, odds = (float)(d->piles - d->found) / (float)closed;
+        int seen = 0;
+        bool none = false, sure = false;
+        for (int k = 0; k < DIG_CELLS; k++) {
+            if (!d->cells[k].open || !dig_adjacent(d, i, k)) continue;
+            int shut = 0, near = dig_beside(d, k);
+            for (int j = 0; j < DIG_CELLS; j++) shut += !d->cells[j].open && dig_adjacent(d, k, j);
+            if (!near) none = true;
+            if (near == shut) sure = true;
+            sum += (float)near / (float)shut;
+            seen++;
+        }
+        if (seen) odds = none ? 0 : sure ? 1 : sum / (float)seen;
+        odds /= d->cells[i].cost;
+        if (odds > top) { top = odds; best = i; }
+    }
+    return best;
 }
 
 int main(int argc, char **argv)
@@ -319,6 +347,45 @@ int main(int argc, char **argv)
     }
     CHECK(sum[SITE_HOSPITAL] / searches[SITE_HOSPITAL] > 2 * (sum[SITE_DINER] / searches[SITE_DINER]), "the green pays better");
     CHECK(fine > units / 50 && fine < units / 4, "finer finds are the exception (%d of %d)", fine, units);
+    /* Digging by hand: everything is buried, thinking pays, and flailing doesn't. */
+    long long quick = 0, careful = 0, careless = 0, handy = 0, buried = 0;
+    int digs = 0, better = 0;
+    for (int i = 0; i < w.siteCount; i++)
+        for (int day = 1; day < 5; day++) {
+            Player a = { .day = day }, b = a;
+            Inventory q = { 0 }, all = { 0 };
+            CHECK(scavenge_search(&w, &a, i, &q) && scavenge_bury(&w, &b, i, &all), "a day either way");
+            CHECK(!memcmp(&a.sites[i], &b.sites[i], sizeof a.sites[i]), "and it uses the site up the same");
+            Inventory got[3] = { 0 };
+            for (int way = 0; way < 3; way++) {     /* careful, careful with tools, any old hex */
+                Dig d;
+                uint32_t r = w.sites[i].seed + (uint32_t)day;
+                dig_start(&d, &all, r, DIG_HOURS + (way == 1 ? DIG_TOOL_HOURS : 0));
+                int units2 = 0, want = 0, open = 0;
+                for (int c = 0; c < DIG_CELLS; c++) { units2 += d.cells[c].good >= 0 ? d.cells[c].n : 0; open += d.cells[c].open; }
+                for (int g = 0; g < GOOD_COUNT; g++) want += all.count[g];
+                CHECK(units2 == want && d.piles <= DIG_MAX_PILES && open == 1, "all of it is buried (%d of %d, %d piles)", units2, want, d.piles);
+                for (int turn = 0; !dig_over(&d); turn++) {
+                    int pick = way < 2 ? careful_pick(&d) : (int)((r = r * 1664525u + 1013904223u) >> 16) % DIG_CELLS;
+                    int hours = d.hours;
+                    bool ok = dig_clear(&d, pick, &got[way]);
+                    CHECK(ok ? d.hours == hours - d.cells[pick].cost : d.hours == hours, "it takes its hours");
+                    CHECK(turn < 5000, "it ends");
+                    if (turn >= 5000) break;
+                }
+                CHECK(d.hours >= 0 && !dig_clear(&d, 0, &got[way]), "and then it's over");
+            }
+            quick += inv_goods_value(&q); buried += inv_goods_value(&all);
+            careful += inv_goods_value(&got[0]); handy += inv_goods_value(&got[1]); careless += inv_goods_value(&got[2]);
+            better += inv_goods_value(&got[0]) >= inv_goods_value(&q);
+            digs++;
+        }
+    if (prices) printf("  digging, against a quick search: careful %.2f, with tools %.2f, careless %.2f, everything %.2f; careful wins %d%%\n",
+                       (double)careful / (double)quick, (double)handy / (double)quick, (double)careless / (double)quick, (double)buried / (double)quick, better * 100 / digs);
+    CHECK(careful * 100 > quick * 115 && careful * 100 < quick * 160, "careful digging pays %.2f of a search", (double)careful / (double)quick);
+    CHECK(careless < quick && careless * 2 > quick, "careless digging pays %.2f", (double)careless / (double)quick);
+    CHECK(handy > careful, "tools help");
+
     Inventory pack = { 0 }, pile = { 0 };
     pile.count[GOOD_SCRAP] = 20;
     pile.count[GOOD_ANTIBIOTICS] = 2;

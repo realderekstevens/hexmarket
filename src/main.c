@@ -349,20 +349,36 @@ static void look_around(App *app)
     else if (n > 1) app_log(app, "You spot %d places worth a look, %s among them.", n, w->sites[which].name);
 }
 
-void app_search_site(App *app)
+/* A day at the site you're on, one way or the other. */
+static bool site_day(App *app, bool byHand)
 {
     const World *w = &app->world;
     Player *p = &app->player;
     int i = scavenge_site_at(w, p->tile);
-    if (app->journey.active || app->haulOpen || i < 0 || scavenge_left(w, p, i, p->day) <= 0) return;
+    if (app->journey.active || app->haulOpen || app->digOpen || i < 0 || scavenge_left(w, p, i, p->day) <= 0) return false;
     memset(&app->haul, 0, sizeof app->haul);
-    if (!scavenge_search(w, p, i, &app->haul)) return;
+    if (byHand) {
+        Inventory buried = { 0 };
+        if (!scavenge_bury(w, p, i, &buried)) return false;
+        dig_start(&app->dig, &buried, w->sites[i].seed ^ (uint32_t)p->day * 40503u, DIG_HOURS + (p->inv.count[GOOD_HAND_TOOLS] ? DIG_TOOL_HOURS : 0));
+    } else if (!scavenge_search(w, p, i, &app->haul)) return false;
     int cost = fleet_upkeep(p), purse = inv_purse(&p->inv);
     inv_pay(&p->inv, cost < purse ? cost : purse);
     p->day++;
     app->haulSite = i;
+    app_log(app, byHand ? "A day digging at %s." : "A day picking over %s.", w->sites[i].name);
+    return true;
+}
+
+void app_search_site(App *app) { if (site_day(app, false)) app->haulOpen = true; }
+void app_dig_site(App *app)    { if (site_day(app, true)) app->digOpen = true; }
+
+void app_finish_dig(App *app)
+{
+    if (!app->digOpen) return;
+    app->digOpen = false;
     app->haulOpen = true;
-    app_log(app, "A day picking over %s.", w->sites[i].name);
+    if (!app->dig.found) app_close_haul(app);       /* nothing to load */
 }
 
 void app_close_haul(App *app)
@@ -937,7 +953,7 @@ static void begin_play(App *app)
     look_around(app);
     app->realmsOpen = false;
     app->collectionOpen = false;
-    app->haulOpen = false;
+    app->haulOpen = app->digOpen = false;
     app->townOpen = app_player_city(app) >= 0 && !getenv("HEXMARKET_SCREENSHOT");   /* start in town, on its screen */
     app->queueCity = 0;   /* a fresh day's queue at the next market */
     /* What you set out with is in the book from the start, without news. */
@@ -1026,7 +1042,7 @@ void app_continue_game(App *app)
 void app_save(App *app)
 {
     app_market_commit(app);   /* trades from a hold go back to the ship first */
-    if (app->haulOpen) scavenge_take_all(&app->player.inv, &app->haul);     /* quitting over a pile of finds: take what fits */
+    if (app->haulOpen || app->digOpen) scavenge_take_all(&app->player.inv, &app->haul);     /* quitting over a pile of finds: take what fits */
     if (app->screen != SCREEN_GAME || app->noSave || app->viewOnly) return;
     if (!save_write(save_path_for_map(app->mapLoaded), &app->world, &app->player))
         app_log(app, "Could not save the game to %s.", save_path_for_map(app->mapLoaded));
@@ -1208,6 +1224,10 @@ int main(void)
         globe_select_tile(&app.globe, &app.world, app.player.tile);
         if (!look) globe_look_at(&app.globe, app.world.lat[app.player.tile], app.world.lon[app.player.tile]);
         if (getenv("HEXMARKET_SEARCH")) app_search_site(&app);
+        if (getenv("HEXMARKET_DIG")) {      /* =<n>: dig by hand, with n hexes cleared */
+            app_dig_site(&app);
+            for (int k = 0, n = atoi(getenv("HEXMARKET_DIG")); k < DIG_CELLS && n > 0; k++) n -= dig_clear(&app.dig, k * 10 % DIG_CELLS, &app.haul);
+        }
     }
     /* HEXMARKET_TO=<town> selects a town (the journey and voyage plans to it). */
     if (getenv("HEXMARKET_TO") && app.screen == SCREEN_GAME)
@@ -1408,7 +1428,7 @@ int main(void)
             globe_update(&app.globe, &app.world, true, dt);
         } else {
             app.globe.shiftX = Lerp(app.globe.shiftX, 0.0f, 1.0f - expf(-8.0f * dt));
-            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen && !app.haulOpen && !app.packOpen && !app.homeOpen && !app.fleetOpen && !app.collectionOpen && !app.townOpen && !app.sceneOpen) app_to_title(&app);
+            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen && !app.haulOpen && !app.digOpen && !app.packOpen && !app.homeOpen && !app.fleetOpen && !app.collectionOpen && !app.townOpen && !app.sceneOpen) app_to_title(&app);
             app.globe.yaw += spin * dt;
             globe_update(&app.globe, &app.world, pointerOnUi, dt);
             if (!app.viewOnly) {
