@@ -11,6 +11,7 @@
 #include "trade.h"
 #include "travel.h"
 #include "ride.h"
+#include "base.h"
 #include "scavenge.h"
 #include "player.h"
 #include "haggle.h"
@@ -39,7 +40,8 @@ typedef struct Market {
     int haggleLogN;
     int patienceMax;        /* their patience when this haggle began */
     Inventory concealed;    /* your goods kept out of sight this visit */
-    int from;               /* trading from: -1 the caravan, else this ship's hold */
+#define MARKET_FROM_BASE MAX_SHIPS
+    int from;               /* trading from: -1 the caravan, else this ship's hold, or your place in Austin */
     Inventory store;        /* from a hold: its goods and your purse (app_market_inventory) */
 } Market;
 
@@ -124,6 +126,7 @@ typedef struct App {
     int tradeNews;          /* the last shipment told of (shipping_news), -1 = none */
     int priceNews[16];      /* each realm's price index announced, in steps of 5 */
     int8_t roadNews[16];    /* each realm's road state announced (RoadState, -1 = no roads) */
+    bool homeOpen;          /* your place in Austin (ui_home.c) */
     bool packOpen;          /* the Pack window (ui_pack.c) */
     bool haulOpen;          /* the finds from a search are laid out (haulSite) */
     int haulSite;
@@ -183,6 +186,7 @@ struct Customs app_customs(const App *app, int dest, int ship);
 void app_start_hot_journey(App *app);       /* the planned way through the green, taking iodine */
 void app_search_site(App *app);             /* a day picking over the site you're at */
 void app_close_haul(App *app);              /* leave what's still on the ground */
+void app_buy_base(App *app);                /* the lockup, then the garage */
 void app_fill_tank(App *app);               /* at this town's pump */
 void app_rest_day(App *app);
 void app_buy_ship(App *app, int city, int type);    /* at the town's shipyard (VesselType) */

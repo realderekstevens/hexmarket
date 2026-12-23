@@ -17,6 +17,7 @@ int collection_note(const World *w, Player *p, int day, int city, int *best)
             if (p->found[g][t].day > 0 || !collection_has(w, g, t)) continue;
             bool held = inv_tier(&p->inv, g, t) > 0;
             for (int s = 0; s < p->shipCount && !held; s++) held = inv_tier(&p->ships[s].hold, g, t) > 0;
+            held = held || inv_tier(&p->base.store, g, t) > 0;
             if (!held) continue;
             p->found[g][t] = (Found){ day, (int16_t)city };
             fresh++;

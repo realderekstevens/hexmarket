@@ -35,7 +35,7 @@ static int ships_here(const App *app)
 {
     int n = 0, tile = app->world.cities[app->market.city].tile;
     for (int i = 0; i < app->player.shipCount; i++) n += app->player.ships[i].tile == tile;
-    return n;
+    return n + (app->player.base.level > 0 && base_here(&app->world, &app->player));   /* or your place in Austin */
 }
 
 /* Caravan -> each ship lying here -> caravan. */
@@ -44,12 +44,14 @@ static void next_source(App *app)
     int tile = app->world.cities[app->market.city].tile;
     for (int i = app->market.from + 1; i < app->player.shipCount; i++)
         if (app->player.ships[i].tile == tile) { app_market_set_source(app, i); return; }
+    if (app->market.from < 0 && app->player.base.level > 0 && base_here(&app->world, &app->player)) { app_market_set_source(app, MARKET_FROM_BASE); return; }
     app_market_set_source(app, -1);
 }
 
 static const char *source_name(const App *app)
 {
     int s = app->market.from;
+    if (s == MARKET_FROM_BASE) return TextFormat("Your %s", TextToLower(BASES[app->player.base.level].name));
     if (s < 0 || s >= app->player.shipCount) return world_is_wasteland(&app->world) ? "Your pack" : "Your caravan";
     return TextFormat("The %s's hold", ship_name(&app->player.ships[s]));
 }
@@ -453,7 +455,7 @@ static const char *move_refusal(App *app, Npc *n, int item, TradeSpot from, Trad
         Inventory hidden = app->market.concealed;
         trade_move(&b, &hidden, &n->stock, app_market_inventory(app), g, IT(item), from, to, count);
         if (!trade_quote(w, n, app_market_inventory(app), &b).fits)
-            return app->market.from >= 0 ? "\"Your hold won't take all that.\"" : (world_is_wasteland(&app->world) ? "\"You'll never haul all that on a bike.\"" : "\"You'll never carry all that. Get yourself a packhorse.\"");
+            return app->market.from == MARKET_FROM_BASE ? "\"Your store won't take all that.\"" : app->market.from >= 0 ? "\"Your hold won't take all that.\"" : (world_is_wasteland(&app->world) ? "\"You'll never haul all that on a bike.\"" : "\"You'll never carry all that. Get yourself a packhorse.\"");
     }
     return NULL;
 }
@@ -1072,14 +1074,14 @@ static Deal deal_state(App *app, Npc *n)
         if (d.q.empty) d.problem = "Add some goods: coins alone aren't a deal.";
         else if (d.q.refused) d.problem = "They refuse goods they dislike.";
         else if (!d.q.available) d.problem = "You can't offer more than you have.";
-        else if (!d.q.fits) d.problem = app->market.from >= 0 ? "Too much for the hold." : d.q.noRoom ? "No room for that in your pack." : world_is_wasteland(&app->world) ? "Too heavy for you and the bike." : "Too heavy. A packhorse would help.";
+        else if (!d.q.fits) d.problem = app->market.from == MARKET_FROM_BASE ? "No room for that in your store." : app->market.from >= 0 ? "Too much for the hold." : d.q.noRoom ? "No room for that in your pack." : world_is_wasteland(&app->world) ? "Too heavy for you and the bike." : "Too heavy. A packhorse would help.";
         return d;
     }
     if (!d.q.empty) {
         if (d.q.refused) d.problem = "They refuse goods they dislike.";
         else if (!d.canPay) d.problem = "You don't have enough coin.";
         else if (!d.npcCanPay) d.problem = "They can't afford that much.";
-        else if (!d.q.fits) d.problem = app->market.from >= 0 ? "Too much for the hold." : d.q.noRoom ? "No room for that in your pack." : world_is_wasteland(&app->world) ? "Too heavy for you and the bike." : "Too heavy. A packhorse would help.";
+        else if (!d.q.fits) d.problem = app->market.from == MARKET_FROM_BASE ? "No room for that in your store." : app->market.from >= 0 ? "Too much for the hold." : d.q.noRoom ? "No room for that in your pack." : world_is_wasteland(&app->world) ? "Too heavy for you and the bike." : "Too heavy. A packhorse would help.";
     }
     return d;
 }
@@ -1119,7 +1121,7 @@ static void your_column(App *app, Npc *n, const Deal *d)
         Color barCol = d->q.fits ? NORD8 : BAD_BADGE;
         CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(SIDE_W), CLAY_SIZING_FIT(0) }, .padding = { BOX_PAD, BOX_PAD, 0, 0 }, .childGap = 6,
                            .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-            box_header(app->market.from >= 0 ? "HOLD" : "LOAD", ui_fmt("%.0f / %d after the deal", d->q.weightAfter, d->q.capacityAfter), d->q.fits ? dim(NORD4, 170) : BAD_BADGE);
+            box_header(app->market.from == MARKET_FROM_BASE ? "STORE" : app->market.from >= 0 ? "HOLD" : "LOAD", ui_fmt("%.0f / %d after the deal", d->q.weightAfter, d->q.capacityAfter), d->q.fits ? dim(NORD4, 170) : BAD_BADGE);
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(10) } }, .backgroundColor = cc(NORD1),
                    .cornerRadius = CLAY_CORNER_RADIUS(5) }) {
                 CLAY({ .layout = { .sizing = { CLAY_SIZING_PERCENT(fminf(1.0f, frac)), CLAY_SIZING_GROW(0) } }, .backgroundColor = cc(barCol),
@@ -1127,8 +1129,8 @@ static void your_column(App *app, Npc *n, const Deal *d)
             }
         }
 
-        goods_box(app, n, "YourGoods", app->market.from >= 0 ? "IN THE HOLD" : "YOUR GOODS", ui_fmt("purse %s", ui_thousands(purse_worth(w, trade_city(n), inv), " d").chars),
-                  SPOT_YOUR_GOODS, refused, app->market.from >= 0 ? "Her hold is empty." : "Your pack is empty.");
+        goods_box(app, n, "YourGoods", app->market.from == MARKET_FROM_BASE ? "IN STORE" : app->market.from >= 0 ? "IN THE HOLD" : "YOUR GOODS", ui_fmt("purse %s", ui_thousands(purse_worth(w, trade_city(n), inv), " d").chars),
+                  SPOT_YOUR_GOODS, refused, app->market.from == MARKET_FROM_BASE ? "Bare shelves." : app->market.from >= 0 ? "Her hold is empty." : "Your pack is empty.");
 
         /* Concealed: in your pack, out of the trader's sight, never offered. */
         ZoneLook z = zone_look(SPOT_CONCEALED, NORD1, NORD3, 140);

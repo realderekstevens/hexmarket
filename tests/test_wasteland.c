@@ -7,6 +7,7 @@
 #include "ride.h"
 #include "save.h"
 #include "scavenge.h"
+#include "base.h"
 #include "supply.h"
 #include "travel.h"
 #include "workshop.h"
@@ -345,6 +346,28 @@ int main(int argc, char **argv)
         CHECK(pack_shape(g, &pw, &ph, &ps) && pw <= RIDE_PACK_W && ph <= RIDE_PACK_H && ps >= 1, "%s goes in a bike's pack", GOODS[g].name);
     }
 
+    /* A place in Austin: buying it, storing goods, selling from it. */
+    static Player host;
+    host = (Player){ .day = 1, .tile = w.cities[austin].tile };
+    host.inv.count[GOOD_DIRT_BIKE] = 1;
+    ride_fit_pack(&w, &host);
+    CHECK(base_city(&w) == austin && !base_buy(&w, &host) && base_movable(&host, GOOD_SCRAP, true) == 0, "no money, no lockup");
+    inv_receive(&host.inv, 5000, GOOD_SILVER_DOLLAR);
+    CHECK(base_buy(&w, &host) && host.base.level == BASE_LOCKUP && base_buy(&w, &host) && host.base.level == BASE_GARAGE && !base_buy(&w, &host), "lockup, garage, and no further");
+    host.inv.count[GOOD_SCRAP] = 6;
+    inv_add_tier(&host.inv, GOOD_SCRAP, TIER_EPIC, 1);
+    CHECK(base_move(&host, GOOD_SCRAP, 99, true) == 7 && !host.inv.count[GOOD_SCRAP] && inv_tier(&host.base.store, GOOD_SCRAP, TIER_EPIC) == 1, "all of it into store, tiers kept");
+    host.base.store.count[GOOD_GUITAR] = 9;
+    int outN = base_move(&host, GOOD_GUITAR, 99, false);
+    CHECK(outN > 0 && outN < 9 && inv_fits(&host.inv) && host.inv.count[GOOD_GUITAR] + host.base.store.count[GOOD_GUITAR] == 9, "%d guitars out, as many as fit", outN);
+    Inventory till = base_trade_store(&host);
+    CHECK(inv_purse(&till) == inv_purse(&host.inv) && till.fixedCapacity == BASES[BASE_GARAGE].store && !till.pack, "it trades with your purse");
+    inv_take_any(&till, GOOD_SCRAP, 2, NULL);
+    inv_pay(&till, 50);
+    int purse0 = inv_purse(&host.inv);
+    base_trade_commit(&host, &till);
+    CHECK(host.base.store.count[GOOD_SCRAP] == 5 && inv_purse(&host.inv) == purse0 - 50 && !host.base.store.count[GOOD_SILVER_DOLLAR], "and the deal is written back");
+
     /* A save comes back, and stays out of the other worlds. */
     const char *path = "test_save_wasteland.dat";
     static Player p, back;
@@ -352,6 +375,7 @@ int main(int argc, char **argv)
     p.inv.count[GOOD_DIRT_BIKE] = 1;
     inv_add_tier(&p.inv, GOOD_GUITAR, TIER_MYTHIC, 1);
     p.sites[5] = (SiteState){ 1, 2, 77 };
+    p.base = host.base;
     p.pack.items[p.pack.count++] = (PackItem){ GOOD_GUITAR, 1, TIER_MYTHIC, 0, 3, 1, true };
     CHECK(save_write(path, &w, &p) && save_read(path, &w, &back) && back.day == 790 && back.tile == p.tile &&
           back.inv.count[GOOD_DIRT_BIKE] == 1 && inv_tier(&back.inv, GOOD_GUITAR, TIER_MYTHIC) == 1, "a save round-trips, mythic guitar and all");
@@ -360,6 +384,7 @@ int main(int argc, char **argv)
     CHECK(back.fuel == 2.25f, "with the gas in the tank");
     CHECK(back.sites[5].seen && back.sites[5].used == 2 && back.sites[5].day == 77 && !back.sites[6].seen, "and the sites you know");
     CHECK(back.pack.count == 1 && back.pack.items[0].x == 3 && back.pack.items[0].turned, "and how you packed");
+    CHECK(back.base.level == BASE_GARAGE && back.base.store.count[GOOD_SCRAP] == 5, "and what's in store");
     {   /* a save from the coarser hexes: same town, everything kept */
         FILE *f = NULL;
         CHECK(save_write(path, &w, &p) && (f = fopen(path, "r+b")) != NULL, "a save to coarsen");

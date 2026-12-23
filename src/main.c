@@ -107,12 +107,14 @@ void app_close_market(App *app)
 Inventory *app_market_inventory(App *app)
 {
     Market *m = &app->market;
+    if (m->open && m->from == MARKET_FROM_BASE) return &m->store;
     return m->open && m->from >= 0 && m->from < app->player.shipCount ? &m->store : &app->player.inv;
 }
 
 void app_market_commit(App *app)
 {
     Market *m = &app->market;
+    if (m->open && m->from == MARKET_FROM_BASE) base_trade_commit(&app->player, &m->store);
     if (m->open && m->from >= 0 && m->from < app->player.shipCount) cargo_trade_commit(&app->player, m->from, &m->store);
 }
 
@@ -125,7 +127,10 @@ void app_market_set_source(App *app, int ship)
     memset(&m->haggle, 0, sizeof m->haggle);
     m->status[0] = 0;
     const Player *p = &app->player;
-    if (ship >= 0 && ship < p->shipCount && p->ships[ship].tile == app->world.cities[m->city].tile) {
+    if (ship == MARKET_FROM_BASE && p->base.level && base_here(&app->world, p)) {
+        m->from = ship;
+        m->store = base_trade_store(p);
+    } else if (ship >= 0 && ship < p->shipCount && p->ships[ship].tile == app->world.cities[m->city].tile) {
         m->from = ship;
         m->store = cargo_trade_store(p, ship);
     } else {
@@ -365,6 +370,14 @@ void app_close_haul(App *app)
     app->haulOpen = false;
     memset(&app->haul, 0, sizeof app->haul);
     app->journey.planTarget = -1;
+    app_save(app);
+}
+
+void app_buy_base(App *app)
+{
+    if (app->journey.active || !base_buy(&app->world, &app->player)) return;
+    const BaseDef *b = &BASES[app->player.base.level];
+    app_log(app, app->player.base.level == BASE_LOCKUP ? "The lockup in Austin is yours for %d d. It smells of cats." : "The garage in Austin is yours for %d d. Three bays, all paid for.", b->price);
     app_save(app);
 }
 
@@ -907,7 +920,7 @@ static void begin_play(App *app)
     for (int r = 0; r < 16; r++) app->priceNews[r] = r < w->realmCount ? mint_index(w, r) / 5 : 0;
     for (int r = 0; r < 16; r++) app->roadNews[r] = r < w->realmCount ? realm_road_state(w, r) : -1;
     ride_fit_pack(w, &app->player);
-    app->packOpen = false;
+    app->packOpen = app->homeOpen = false;
     look_around(app);
     app->realmsOpen = false;
     app->collectionOpen = false;
@@ -1204,6 +1217,12 @@ int main(void)
         if (sscanf(getenv("HEXMARKET_SUPPLY"), "%d:%d", &g, &units) == 2 && g >= 0 && g < GOOD_COUNT && app.player.tile >= 0)
             supply_record(&app.world, app.world.city[app.player.tile], g, units);
     }
+    /* HEXMARKET_HOME=<level> opens your place in Austin, bought up to that level. */
+    if (getenv("HEXMARKET_HOME") && app.screen == SCREEN_GAME) {
+        app.player.base.level = atoi(getenv("HEXMARKET_HOME")) % BASE_LEVELS;
+        if (app.player.base.level) { app.player.base.store.count[GOOD_TIRES] = 6; app.player.base.store.count[GOOD_SCRAP] = 9; inv_add_tier(&app.player.base.store, GOOD_GUITAR, TIER_EPIC, 1); }
+        app.homeOpen = true;
+    }
     if (getenv("HEXMARKET_PACK") && app.screen == SCREEN_GAME) app.packOpen = true;
     /* HEXMARKET_REALMS=1 opens the Realms window. */
     if (getenv("HEXMARKET_REALMS") && app.screen == SCREEN_GAME) app.realmsOpen = true;
@@ -1361,7 +1380,7 @@ int main(void)
             globe_update(&app.globe, &app.world, true, dt);
         } else {
             app.globe.shiftX = Lerp(app.globe.shiftX, 0.0f, 1.0f - expf(-8.0f * dt));
-            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen && !app.haulOpen && !app.packOpen && !app.collectionOpen && !app.townOpen && !app.sceneOpen) app_to_title(&app);
+            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen && !app.haulOpen && !app.packOpen && !app.homeOpen && !app.collectionOpen && !app.townOpen && !app.sceneOpen) app_to_title(&app);
             app.globe.yaw += spin * dt;
             globe_update(&app.globe, &app.world, pointerOnUi, dt);
             if (!app.viewOnly) {

@@ -406,3 +406,7 @@ bombs, on 203,599 hexes of ~1.7 km (level 12; `src/wasteland.c`, `src/world_wast
   stack, and go in a grid (6 by 5 on the bike) as well as under a weight limit.
   Drag to move, right-click or R to turn, "Tidy up" to repack. A trade that
   won't fit is refused with the reason. The other worlds go by weight alone.
+- **A place in Austin** (`src/base.c`, `src/ui_home.c`): a lockup (350 d, 800 lb
+  of goods, one vehicle), then a garage (4,000 d, 4,000 lb, three vehicles),
+  and no further. In the Austin market "Trading from" switches between your
+  pack and what's in store.

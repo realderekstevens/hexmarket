@@ -1,5 +1,6 @@
 /* save.c - versioned binary save files. */
 #include "save.h"
+#include "base.h"
 #include "ride.h"
 #include "vessel.h"
 
@@ -233,6 +234,16 @@ bool save_write_version(const char *path, const World *w, const Player *p, int v
             ok = fwrite(rec, sizeof rec, 1, f) == 1;
         }
     }
+    if (ok && version >= 16) {  /* your place: level, count, then (good, tier, units) */
+        int32_t rec[3] = { p->base.level, 0, 0 };
+        for (int g = 0; g < GOOD_COUNT; g++) for (int t = 0; t < TIER_COUNT; t++) rec[1] += inv_tier(&p->base.store, g, t) > 0;
+        ok = fwrite(rec, sizeof(int32_t), 2, f) == 2;
+        for (int g = 0; g < GOOD_COUNT; g++)
+            for (int t = 0; ok && t < TIER_COUNT; t++) {
+                int32_t it[3] = { g, t, inv_tier(&p->base.store, g, t) };
+                if (it[2] > 0) ok = fwrite(it, sizeof it, 1, f) == 1;
+            }
+    }
     if (ok && version >= 14) {  /* sites: count, then (seen, used, day) */
         int32_t n = w->siteCount;
         ok = fwrite(&n, sizeof n, 1, f) == 1;
@@ -449,6 +460,18 @@ bool save_read(const char *path, World *w, Player *p)
             if (ok) pack.items[pack.count++] = (PackItem){ (int16_t)r[0], (int16_t)r[1], (int8_t)r[2], (int8_t)r[3], (int8_t)r[4], (int8_t)r[5], r[6] != 0 };
         }
     }
+    static Base base;
+    memset(&base, 0, sizeof base);
+    if (ok && version >= 16) {
+        int32_t rec[2];
+        ok = fread(rec, sizeof rec, 1, f) == 1 && rec[0] >= 0 && rec[0] < BASE_LEVELS && rec[1] >= 0 && rec[1] <= GOOD_COUNT * TIER_COUNT;
+        base.level = ok ? rec[0] : 0;
+        for (int i = 0; ok && i < rec[1]; i++) {
+            int32_t it[3];
+            ok = fread(it, sizeof it, 1, f) == 1 && it[0] >= 0 && it[0] < GOOD_COUNT && it[1] >= 0 && it[1] < TIER_COUNT && it[2] > 0;
+            if (ok) inv_add_tier(&base.store, it[0], it[1], it[2]);
+        }
+    }
     static SiteState sites[MAX_SITES];
     memset(sites, 0, sizeof sites);
     if (ok && version >= 14) {
@@ -464,6 +487,7 @@ bool save_read(const char *path, World *w, Player *p)
     if (ok) {
         p->fuel = fuel;
         memcpy(p->sites, sites, sizeof sites);
+        p->base = base;
         p->pack.count = pack.count;
         memcpy(p->pack.items, pack.items, sizeof pack.items);
         memcpy(p->found, found, sizeof found);

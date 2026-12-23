@@ -26,6 +26,9 @@ typedef struct Found { int32_t day; int16_t city; } Found;
 #define MAX_SITES 320
 typedef struct SiteState { uint8_t seen, used; int32_t day; } SiteState;   /* searches used, and the day of the last */
 
+/* Your place in Austin (base.h). */
+typedef struct Base { int level; Inventory store; } Base;
+
 typedef struct Player {
     Inventory inv;          /* goods and coins */
     int day;
@@ -36,6 +39,7 @@ typedef struct Player {
     Found found[GOOD_COUNT][TIER_COUNT];
     SiteState sites[MAX_SITES];
     Pack pack;              /* the wasteland: how the goods are stowed (inv.pack points here) */
+    Base base;
 } Player;
 
 #endif

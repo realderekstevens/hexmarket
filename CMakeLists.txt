@@ -44,6 +44,7 @@ add_library(hexcore STATIC
   src/ride.c
   src/scavenge.c
   src/pack.c
+  src/base.c
   src/vessel.c
   src/supply.c
   src/shipping.c
@@ -76,6 +77,7 @@ add_executable(hexmarket
   src/ui.c
   src/ui_market.c
   src/ui_pack.c
+  src/ui_home.c
   src/ui_scene.c
   src/icons.c
   src/portrait.c

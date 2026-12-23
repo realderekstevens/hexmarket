@@ -9,6 +9,7 @@
 #include "ui_internal.h"
 #include "sfx.h"
 #include "ui_pack.h"
+#include "ui_home.h"
 #include "collection.h"
 #include "workshop.h"
 #include "supply.h"
@@ -998,6 +999,8 @@ static void side_panel(App *app)
             if (ci >= 0 && !app->viewOnly)
                 ui_control("EnterMarket", 0, CTRL_BUTTON, here && !j->active ? "Enter market" : "Market (travel here first)",
                            &enterMarket, 0, 44, !here || j->active);
+            if (here && ci >= 0 && !j->active && !app->viewOnly && ci == base_city(w))
+                ui_control("SideHome", 0, CTRL_TOGGLE, app->player.base.level ? ui_fmt("Your %s", TextToLower(BASES[app->player.base.level].name)).chars : "Find a lockup to buy", &app->homeOpen, 0, 44, false);
             if (ci >= 0 && !app->viewOnly && !here && !j->active) voyage_section(app, t);
             if (ci >= 0 && !app->viewOnly) shipyard_section(app, ci);
         }
@@ -1612,6 +1615,7 @@ static void town_layout(App *app)
                 if (here && world_is_wasteland(w)) fill_button(app, ci, "TownFill", 230, &fill);
                 else CLAY_TEXT(here ? ui_str(world_is_wasteland(&app->world) ? "You're here." : "Your caravan is here.") : CLAY_STRING("You're looking from afar."),
                           ui_text(FONT_REGULAR, 16, here ? NORD13 : dim(NORD4, 160)));
+                if (here && ci == base_city(w)) ui_control("TownHome", 0, CTRL_TOGGLE, app->player.base.level ? "Your place" : "Lockup for sale", &app->homeOpen, 170, 40, false);
                 ui_control("TownMarket", 0, CTRL_BUTTON, here ? "Enter market" : "Market (travel here first)", &enter, 220, 40, !here);
                 ui_control("TownClose", 0, CTRL_TOGGLE, "Close", &app->townOpen, 120, 40, false);
             }
@@ -2075,7 +2079,7 @@ bool ui_begin_frame(App *app)
     Clay_SetPointerState((Clay_Vector2){ m.x / s, m.y / s }, IsMouseButtonDown(MOUSE_BUTTON_LEFT));
     Clay_UpdateScrollContainers(false, (Clay_Vector2){ 0, GetMouseWheelMove() * 48.0f }, GetFrameTime());
 
-    if (app->market.open || app->haulOpen || app->packOpen || app->realmsOpen || app->collectionOpen || app->townOpen || app->sceneOpen) return true;
+    if (app->market.open || app->haulOpen || app->packOpen || app->homeOpen || app->realmsOpen || app->collectionOpen || app->townOpen || app->sceneOpen) return true;
     static const char *panels[] = { "TopBar", "SidePanel", "TownPanel", "MapCard", "LogPanel" };
     for (int i = 0; i < 5; i++)
         if (Clay_PointerOver(Clay_GetElementId(ui_str(panels[i])))) return true;
@@ -2143,6 +2147,10 @@ void ui_draw(App *app)
         g_layer = 1;
         cargo_layout(app);
         g_layer = 0;
+    } else if (app->homeOpen) {
+        g_layer = 1;
+        ui_home_layout(app);
+        g_layer = 0;
     } else if (app->packOpen) {
         g_layer = 1;
         ui_pack_layout(app);
@@ -2168,7 +2176,7 @@ void ui_draw(App *app)
 
     g_zMax = UI_Z_OVER_CONTROLS - 1;
     ui_render_commands(cmds, s);
-    draw_controls(s, app->market.open || app->cargoShip >= 0 || app->haulOpen || app->packOpen || app->realmsOpen || app->collectionOpen || app->townOpen ? 1 : 0);
+    draw_controls(s, app->market.open || app->cargoShip >= 0 || app->haulOpen || app->packOpen || app->homeOpen || app->realmsOpen || app->collectionOpen || app->townOpen ? 1 : 0);
     g_zMin = UI_Z_OVER_CONTROLS; g_zMax = 32767;
     ui_render_commands(cmds, s);
     g_zMin = -32768;
