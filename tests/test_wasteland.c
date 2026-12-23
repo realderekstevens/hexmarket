@@ -8,6 +8,7 @@
 #include "save.h"
 #include "scavenge.h"
 #include "base.h"
+#include "fleet.h"
 #include "supply.h"
 #include "travel.h"
 #include "workshop.h"
@@ -78,7 +79,7 @@ int main(int argc, char **argv)
             }
         }
     for (int g = 0; g < GOOD_COUNT; g++) if (world_has_good(&w, g)) CHECK(seen[g] > 0, "%s turns up somewhere in two months", GOODS[g].name);
-    for (int g = GOOD_WASTE_FIRST; g <= GOOD_WASTE_LAST; g++) {
+    for (int g = GOOD_WASTE_FIRST; g <= GOOD_GUITAR; g++) {
         CHECK(world_has_good(&w, g), "%s is a wasteland good", GOODS[g].name);
         CHECK(WORLD_EARTH_1300.origin[g] == NOT_IN_WORLD && WORLD_HANSE_1400.origin[g] == NOT_IN_WORLD, "%s stays out of the old worlds", GOODS[g].name);
     }
@@ -143,7 +144,8 @@ int main(int argc, char **argv)
           ride_gas_km(TERRAIN_PLAINS) < ride_gas_km(TERRAIN_HILLS) && ride_gas_km(TERRAIN_HILLS) < ride_gas_km(TERRAIN_MOUNTAINS), "rougher ground burns more gas");
     CHECK(ride_gas_km(TERRAIN_MOUNTAINS) < 3 * ride_gas_km(TERRAIN_HIGHWAY), "but not wildly more");
     Player rider = { .day = 60, .tile = w.cities[austin].tile, .fuel = RIDE_TANK };
-    rider.inv.count[GOOD_DIRT_BIKE] = 1;
+    rider.vehicleCount = 0;
+    fleet_add(&rider, vehicle_new(VEH_XR400));
     for (int c = 0; c < w.cityCount; c++) {     /* every town has another within a tank of it */
         float best = 1e9f; int near = -1;
         #pragma omp parallel for schedule(dynamic)
@@ -174,10 +176,11 @@ int main(int argc, char **argv)
     CHECK(fabsf(days - canned.days) < 0.01f && 12 - st.cans == canned.cans &&
           fabsf(RIDE_TANK + canned.cans * RIDE_CAN - st.fuel - canned.gas) < 0.01f, "the ride burns what was planned");
     rider.inv.count[GOOD_GASOLINE] = 0;
-    rider.inv.count[GOOD_DIRT_BIKE] = 0;
+    rider.vehicleCount = 0;
     RidePlan walk = ride_plan(&w, &rider, &far);
     CHECK(walk.pushed == far.count - 1 && walk.gas == 0 && walk.days > full.days, "without a bike you walk");
-    rider.inv.count[GOOD_DIRT_BIKE] = 1;
+    rider.vehicleCount = 0;
+    fleet_add(&rider, vehicle_new(VEH_XR400));
     int tolls = travel_route_tolls(&w, &far);
     CHECK(tolls > 0 && tolls < 80, "tolls to Dalheart: %d d", tolls);
     route_free(&far);
@@ -303,8 +306,9 @@ int main(int argc, char **argv)
     /* The pack: shapes, stacks, turning, and an honest "no room". */
     static Player load;
     load = (Player){ .day = 1 };
-    load.inv.count[GOOD_DIRT_BIKE] = 1;
-    ride_fit_pack(&w, &load);
+    load.vehicleCount = 0;
+    fleet_add(&load, vehicle_new(VEH_XR400));
+    fleet_fit(&w, &load);
     CHECK(inv_fits(&load.inv) && load.pack.count == 0, "an empty pack");
     load.inv.count[GOOD_SPARK_PLUGS] = 13;
     load.inv.count[GOOD_RIFLE] = 1;
@@ -330,7 +334,7 @@ int main(int argc, char **argv)
         else inv_take_any(&load.inv, g, 2, NULL);
         if (!pack_sync(&load.pack, &load.inv)) { inv_take_any(&load.inv, g, 1, NULL); if (!pack_sync(&load.pack, &load.inv)) memset(load.inv.count, 0, sizeof load.inv.count); }
         else {
-            int cells[RIDE_PACK_H][RIDE_PACK_W] = { 0 }, got[GOOD_COUNT] = { 0 };
+            int cells[5][6] = { 0 }, got[GOOD_COUNT] = { 0 };
             for (int i = 0; i < load.pack.count; i++) {
                 int pw, ph;
                 pack_item_size(&load.pack.items[i], &pw, &ph);
@@ -343,14 +347,15 @@ int main(int argc, char **argv)
     for (int g = GOOD_WASTE_FIRST; g <= GOOD_WASTE_LAST; g++) {
         int pw, ph, ps;
         if (good_is_coin(g) || GOODS[g].carry) continue;
-        CHECK(pack_shape(g, &pw, &ph, &ps) && pw <= RIDE_PACK_W && ph <= RIDE_PACK_H && ps >= 1, "%s goes in a bike's pack", GOODS[g].name);
+        CHECK(pack_shape(g, &pw, &ph, &ps) && pw <= MODELS[VEH_XR400].w && ph <= MODELS[VEH_XR400].h && ps >= 1, "%s goes in a bike's pack", GOODS[g].name);
     }
 
     /* A place in Austin: buying it, storing goods, selling from it. */
     static Player host;
     host = (Player){ .day = 1, .tile = w.cities[austin].tile };
-    host.inv.count[GOOD_DIRT_BIKE] = 1;
-    ride_fit_pack(&w, &host);
+    host.vehicleCount = 0;
+    fleet_add(&host, vehicle_new(VEH_XR400));
+    fleet_fit(&w, &host);
     CHECK(base_city(&w) == austin && !base_buy(&w, &host) && base_movable(&host, GOOD_SCRAP, true) == 0, "no money, no lockup");
     inv_receive(&host.inv, 5000, GOOD_SILVER_DOLLAR);
     CHECK(base_buy(&w, &host) && host.base.level == BASE_LOCKUP && base_buy(&w, &host) && host.base.level == BASE_GARAGE && !base_buy(&w, &host), "lockup, garage, and no further");
@@ -368,6 +373,71 @@ int main(int argc, char **argv)
     base_trade_commit(&host, &till);
     CHECK(host.base.store.count[GOOD_SCRAP] == 5 && inv_purse(&host.inv) == purse0 - 50 && !host.base.store.count[GOOD_SILVER_DOLLAR], "and the deal is written back");
 
+    /* Vehicles: parts, wear, mechanics, dealers. */
+    Vehicle sound = vehicle_new(VEH_XR400), mixed = sound;
+    CHECK(vehicle_performance(&sound) == 1.0f && vehicle_matching(&sound) == PART_SLOTS, "all Honda and new runs at its best");
+    mixed.maker[PART_TIRES] = MAKER_DODGE;
+    CHECK(vehicle_performance(&mixed) < 1 && vehicle_value(&mixed) < vehicle_value(&sound), "a stranger's part costs a little");
+    mixed.cond[PART_ENGINE] = 0;
+    CHECK(vehicle_performance(&mixed) < 0.7f, "a dead engine costs a lot");
+    for (int i = 0; i < PART_SLOTS; i++) mixed.cond[i] = 0;
+    CHECK(vehicle_performance(&mixed) >= 0.3f, "but the thing still crawls");
+    static Player dr, twin;
+    dr = (Player){ .day = 1, .tile = w.cities[austin].tile, .fuel = 5 };
+    fleet_add(&dr, sound);
+    fleet_fit(&w, &dr);
+    CHECK(inv_capacity(&dr.inv) == 80 && fleet_tank(&dr) == RIDE_TANK && fleet_upkeep(&dr) == inv_upkeep_per_day(&dr.inv) + 1, "the bike carries what it always did");
+    int warned = 0, gave = 0, which = 0;
+    for (int n = 0; n < 6000; n++) { int s = fleet_wear(&dr, 1, true, &which); if (s >= 0) { if (dr.vehicles[0].cond[s] <= 0) gave++; else warned++; } }
+    CHECK(warned >= 4 && gave >= 2 && gave < warned, "parts warn (%d) before they give out (%d)", warned, gave);
+    dr.inv.count[GOOD_DUCT_TAPE] = 1;
+    dr.inv.count[GOOD_TIRES] = 3;
+    CHECK(part_patch(&dr, 0, PART_PLUGS) && dr.vehicles[0].cond[PART_PLUGS] == PART_PATCHED && !dr.inv.count[GOOD_DUCT_TAPE] && !part_patch(&dr, 0, PART_TIRES), "a roll of tape, once");
+    CHECK(part_fit_own(&dr, 0, PART_TIRES) && dr.inv.count[GOOD_TIRES] == 1 && dr.vehicles[0].cond[PART_TIRES] == 75 && !part_fit_own(&dr, 0, PART_TIRES), "two of your own tires, and one isn't enough");
+    inv_add_tier(&dr.inv, GOOD_CARBURETOR, TIER_MYTHIC, 1);
+    CHECK(part_fit_own(&dr, 0, PART_CARBURETOR) && dr.vehicles[0].maker[PART_CARBURETOR] == MAKER_HONDA && dr.vehicles[0].cond[PART_CARBURETOR] == 100, "a mythic one is the real thing");
+    CHECK(!mechanic_fit(&dr, 0, PART_BRAKES, MAKER_FORD), "mechanics want paying");
+    bool stocked[MAKER_COUNT] = { 0 };
+    int lots = 0;
+    for (int c = 0; c < w.cityCount; c++) {
+        int mk[2];
+        mechanic_makers(&w, c, mk);
+        CHECK(mk[0] != mk[1], "two makers");
+        stocked[mk[0]] = stocked[mk[1]] = true;
+        Vehicle lot[DEALER_LOT];
+        for (int d = 1; d < 400; d += 14) {
+            int n = dealer_lot(&w, c, d, lot);
+            CHECK(n == (w.cities[c].capital ? DEALER_LOT : 0), "dealers sit at the seats");
+            for (int i = 0; i < n; i++, lots++) CHECK(dealer_price(&lot[i]) > MODELS[lot[i].model].price / 3 && dealer_price(&lot[i]) <= MODELS[lot[i].model].price && dealer_trade_in(&lot[i]) < dealer_price(&lot[i]), "honest-ish prices");
+        }
+    }
+    for (int i = 0; i < MAKER_COUNT; i++) CHECK(stocked[i], "somebody stocks %s", maker_name(i));
+    Vehicle semi = vehicle_new(VEH_LTL9000), pickup = vehicle_new(VEH_BAJA);
+    CHECK(!dealer_buy(&w, &dr, &semi, BUY_TRADE_IN) && dr.vehicles[0].model == VEH_XR400, "no money, no semi");
+    inv_receive(&dr.inv, 60000, GOOD_SILVER_DOLLAR);
+    int paid = inv_purse(&dr.inv), net = dealer_price(&pickup) - dealer_trade_in(&dr.vehicles[0]);
+    CHECK(dealer_buy(&w, &dr, &pickup, BUY_TRADE_IN) && dr.vehicleCount == 1 && paid - inv_purse(&dr.inv) == net && inv_capacity(&dr.inv) == 620 && fleet_truck(&dr), "the bike goes in against a pickup");
+    CHECK(!dealer_buy(&w, &dr, &sound, BUY_PARK) && base_buy(&w, &dr) && dealer_buy(&w, &dr, &sound, BUY_PARK) && !dealer_buy(&w, &dr, &sound, BUY_PARK), "a lockup parks one");
+    dr.inv.count[GOOD_SCRAP] = 12;
+    dr.fuel = 10;
+    CHECK(!fleet_swap(&w, &dr, 1), "a truckload won't go on the bike");
+    dr.inv.count[GOOD_SCRAP] = 1;
+    CHECK(fleet_swap(&w, &dr, 1) && fleet_lead(&dr) == 1 && dr.vehicles[0].fuel == 10 && dr.fuel == 0 && inv_capacity(&dr.inv) == 80, "swapped, and the gas stays in the truck");
+    CHECK(fleet_swap(&w, &dr, 0) && dr.fuel == 10, "and back");
+    /* A better vehicle earns its keep: a load of tires to Dalheart. */
+    twin = dr;
+    twin.vehicleCount = 1; twin.vehicles[0] = sound; twin.fuel = RIDE_TANK; twin.inv.count[GOOD_SCRAP] = 0;
+    dr.fuel = fleet_tank(&dr);
+    CHECK(travel_find_route(&w, dr.tile, w.cities[town(&w, "Dalheart")].tile, &far), "Austin to Dalheart again");
+    RidePlan byBike = ride_plan(&w, &twin, &far), byTruck = ride_plan(&w, &dr, &far);
+    route_free(&far);
+    CHECK(byBike.pushed > 0 && byTruck.gas > byBike.gas && byTruck.pushed < byBike.pushed * 3 / 4 && byTruck.days < byBike.days, "the pickup drinks more but goes further (%.1f and %.1f gal)", byBike.gas, byTruck.gas);
+    static Player legacy;
+    legacy = (Player){ .day = 5, .fuel = 3 };
+    legacy.inv.count[GOOD_DIRT_BIKE] = 1;
+    fleet_fit(&w, &legacy);
+    CHECK(legacy.vehicleCount == 1 && legacy.vehicles[0].model == VEH_XR400 && !legacy.inv.count[GOOD_DIRT_BIKE] && inv_capacity(&legacy.inv) == 80, "an old save's bike is a Honda now");
+
     /* A save comes back, and stays out of the other worlds. */
     const char *path = "test_save_wasteland.dat";
     static Player p, back;
@@ -376,6 +446,10 @@ int main(int argc, char **argv)
     inv_add_tier(&p.inv, GOOD_GUITAR, TIER_MYTHIC, 1);
     p.sites[5] = (SiteState){ 1, 2, 77 };
     p.base = host.base;
+    fleet_add(&p, mixed);
+    fleet_add(&p, pickup);
+    p.vehicles[1].parked = true;
+    p.vehicles[1].fuel = 7.5f;
     p.pack.items[p.pack.count++] = (PackItem){ GOOD_GUITAR, 1, TIER_MYTHIC, 0, 3, 1, true };
     CHECK(save_write(path, &w, &p) && save_read(path, &w, &back) && back.day == 790 && back.tile == p.tile &&
           back.inv.count[GOOD_DIRT_BIKE] == 1 && inv_tier(&back.inv, GOOD_GUITAR, TIER_MYTHIC) == 1, "a save round-trips, mythic guitar and all");
@@ -385,6 +459,7 @@ int main(int argc, char **argv)
     CHECK(back.sites[5].seen && back.sites[5].used == 2 && back.sites[5].day == 77 && !back.sites[6].seen, "and the sites you know");
     CHECK(back.pack.count == 1 && back.pack.items[0].x == 3 && back.pack.items[0].turned, "and how you packed");
     CHECK(back.base.level == BASE_GARAGE && back.base.store.count[GOOD_SCRAP] == 5, "and what's in store");
+    CHECK(back.vehicleCount == 2 && back.vehicles[0].maker[PART_TIRES] == MAKER_DODGE && back.vehicles[1].parked && back.vehicles[1].fuel == 7.5f && back.vehicles[1].cond[3] == 100, "and your vehicles");
     {   /* a save from the coarser hexes: same town, everything kept */
         FILE *f = NULL;
         CHECK(save_write(path, &w, &p) && (f = fopen(path, "r+b")) != NULL, "a save to coarsen");

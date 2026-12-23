@@ -1171,11 +1171,19 @@ void globe_draw_traveller(Globe *g, const World *w, const Figure3D *fig, const A
         /* Riding: up on the pegs. Pushing or parked: on foot beside the bike. */
         bool riding = walking && !pushing;
         if (riding) pose.walk = 0;
-        figure3d_draw(fig, MatrixMultiply(riding ? MatrixTranslate(0, 0.38f, -0.12f) : MatrixTranslate(0.62f, 0, 0.1f), m), pose);
+        float beside = pack[0].cab ? pack[0].nose - 0.1f : pack[0].wheels > 2 ? 0.95f : 0.62f;
+        if (!(riding && pack[0].cab)) figure3d_draw(fig, MatrixMultiply(riding ? MatrixTranslate(0, 0.38f, -0.12f) : MatrixTranslate(beside, 0, 0.1f), m), pose);
         Matrix park = walking ? MatrixIdentity() : MatrixMultiply(MatrixRotateY(PI / 2), MatrixTranslate(-0.6f, 0, 0));
         figure3d_draw_animal(&pack[0], MatrixMultiply(park, m), time, riding ? 1.0f : walking ? 0.2f : 0.0f);
-        pack++;
-        packCount--;
+        float behind = fmaxf(pack[0].length * 0.5f, 1.0f);
+        for (int i = 1; i < packCount; i++) {       /* the rest of the convoy, nose to tail; parked, side by side */
+            float half = fmaxf(pack[i].length * 0.5f, 1.0f);
+            behind += half + 0.5f;
+            Matrix at = walking ? MatrixTranslate(0, 0, -behind) : MatrixMultiply(MatrixRotateY(PI / 2), MatrixTranslate(-0.6f, 0, -1.9f * i));
+            figure3d_draw_animal(&pack[i], MatrixMultiply(at, m), time, riding ? 1.0f : 0.0f);
+            behind += half;
+        }
+        packCount = 0;
     } else figure3d_draw(fig, m, pose);
     for (int i = 0; i < packCount; i++) {
         /* Walking: in a line behind. Standing: side-on beside you, so they

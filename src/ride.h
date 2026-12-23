@@ -11,11 +11,7 @@
 #include "travel.h"
 #include "world.h"
 
-#define RIDE_BIKE_TANK 3.0f     /* gallons in the bike's own tank */
-#define RIDE_SIDE_TANK 2.0f     /* and in the gas tank strapped to its side */
-#define RIDE_PACK_W 6           /* the bike's pack: squares across and down */
-#define RIDE_PACK_H 5
-#define RIDE_TANK (RIDE_BIKE_TANK + RIDE_SIDE_TANK)
+#define RIDE_TANK 5.0f          /* gallons in the dirt bike: three in its own tank, two in the one strapped to its side */
 #define RIDE_CAN 1.0f           /* gallons in one GOOD_GASOLINE; poured in as the tank runs dry */
 #define RIDE_PUSH 4.0f          /* pushing the bike takes this many times as long */
 #define RIDE_WALK 3.0f          /* and walking without one, this many */
@@ -24,17 +20,17 @@
 
 /* Gallons to cross a kilometre of this terrain, and one of this world's hexes. */
 float ride_gas_km(Terrain t);
+bool  ride_road(Terrain t);
 float ride_gas(const World *w, Terrain t);
 
 /* What the going depends on, stepped hex by hex. */
 typedef struct RideState {
     float fuel;
     int cans;
-    bool bike;
+    bool bike;              /* something to drive, whatever it is */
+    float gas, road, rough; /* burn and days against the dirt bike's (fleet.h) */
     bool pushing;           /* the last hex was pushed (or walked) */
 } RideState;
-/* Fits the player's pack to what they ride, and ties the inventory to it. */
-void ride_fit_pack(const World *w, Player *p);
 RideState ride_state(const Player *p);
 /* Enter a tile: burns gas, pours in cans, and returns the days it took. */
 float ride_step(const World *w, RideState *s, int tile);

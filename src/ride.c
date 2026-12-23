@@ -1,5 +1,6 @@
 /* ride.c - gas, pushing, iodine and pumps (see ride.h). */
 #include "ride.h"
+#include "fleet.h"
 #include "npc.h"
 
 #include <math.h>
@@ -23,32 +24,27 @@ float ride_gas_km(Terrain t)
     }
 }
 
+bool ride_road(Terrain t) { return t == TERRAIN_HIGHWAY || t == TERRAIN_DIRT_ROAD; }
+
 float ride_gas(const World *w, Terrain t)
 {
     return ride_gas_km(t) * world_tile_km(w);
 }
 
-void ride_fit_pack(const World *w, Player *p)
-{
-    if (!world_is_wasteland(w)) { p->inv.pack = NULL; return; }
-    p->pack.binCount = 1;
-    p->pack.bins[0].w = RIDE_PACK_W;
-    p->pack.bins[0].h = RIDE_PACK_H;
-    p->inv.pack = &p->pack;
-    pack_sync(&p->pack, &p->inv);
-}
-
 RideState ride_state(const Player *p)
 {
-    return (RideState){ p->fuel, p->inv.count[GOOD_GASOLINE], p->inv.count[GOOD_DIRT_BIKE] > 0, false };
+    return (RideState){ .fuel = p->fuel, .cans = p->inv.count[GOOD_GASOLINE], .bike = fleet_rolling(p) > 0,
+                        .gas = fleet_gas(p), .road = fleet_days(p, true), .rough = fleet_days(p, false) };
 }
 
 float ride_step(const World *w, RideState *s, int tile)
 {
-    float days = travel_tile_step(w, tile), need = ride_gas(w, w->terrain[tile]);
+    Terrain t = w->terrain[tile];
+    float days = travel_tile_step(w, tile), need = ride_gas(w, t) * s->gas;
     s->pushing = true;
     if (!s->bike) return days * RIDE_WALK;
-    if (s->fuel < need && s->cans > 0) { s->cans--; s->fuel += RIDE_CAN; }
+    days *= ride_road(t) ? s->road : s->rough;
+    while (s->fuel < need && s->cans > 0) { s->cans--; s->fuel += RIDE_CAN; }
     if (s->fuel < need) { s->fuel = 0; return days * RIDE_PUSH; }   /* the last drop goes */
     s->fuel -= need;
     s->pushing = false;
@@ -68,7 +64,7 @@ RidePlan ride_plan(const World *w, const Player *p, const Route *r)
         if (s.pushing) {
             if (out.pushFrom < 0) out.pushFrom = i;
             out.pushed++;
-        } else out.gas += ride_gas(w, w->terrain[t]);
+        } else out.gas += ride_gas(w, w->terrain[t]) * s.gas;
         bool hot = w->terrain[t] == TERRAIN_HOT_ZONE;
         if (!hot) leaving = false;
         else if (!leaving) out.hot++;
@@ -96,7 +92,7 @@ int ride_pump_price(const World *w, int city)
 int ride_fill_cost(const World *w, const Player *p, int city, float *gallons)
 {
     int price = ride_pump_price(w, city), purse = inv_purse(&p->inv);
-    float room = fmaxf(0, RIDE_TANK - p->fuel);
+    float room = fmaxf(0, fleet_tank(p) - p->fuel);
     int cost = room < 0.05f ? 0 : (int)ceilf(room * (float)price - 0.001f);
     if (cost > purse) { cost = purse; room = (float)purse / (float)price; }
     if (gallons) *gallons = cost > 0 ? room : 0;
@@ -108,6 +104,6 @@ bool ride_fill(const World *w, Player *p, int city)
     float gallons;
     int cost = ride_fill_cost(w, p, city, &gallons);
     if (cost <= 0 || !inv_pay(&p->inv, cost)) return false;
-    p->fuel = fminf(RIDE_TANK, p->fuel + gallons);
+    p->fuel = fminf(fleet_tank(p), p->fuel + gallons);
     return true;
 }

@@ -12,6 +12,7 @@
 #include "travel.h"
 #include "ride.h"
 #include "base.h"
+#include "fleet.h"
 #include "scavenge.h"
 #include "player.h"
 #include "haggle.h"
@@ -126,6 +127,7 @@ typedef struct App {
     int tradeNews;          /* the last shipment told of (shipping_news), -1 = none */
     int priceNews[16];      /* each realm's price index announced, in steps of 5 */
     int8_t roadNews[16];    /* each realm's road state announced (RoadState, -1 = no roads) */
+    bool fleetOpen;         /* the Vehicle window (ui_fleet.c) */
     bool homeOpen;          /* your place in Austin (ui_home.c) */
     bool packOpen;          /* the Pack window (ui_pack.c) */
     bool haulOpen;          /* the finds from a search are laid out (haulSite) */

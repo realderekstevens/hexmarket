@@ -410,3 +410,11 @@ bombs, on 203,599 hexes of ~1.7 km (level 12; `src/wasteland.c`, `src/world_wast
   of goods, one vehicle), then a garage (4,000 d, 4,000 lb, three vehicles),
   and no further. In the Austin market "Trading from" switches between your
   pack and what's in store.
+- **Vehicles and parts** (`src/fleet.c`, `src/ui_fleet.c`): six to work up
+  through, from the Honda XR400 you start on to a Ford LTL 9000 with a trailer.
+  Each has its own tank, thirst, pace on and off the road, load and grid, and
+  ten parts with a maker and a condition. Parts by the vehicle's own maker run
+  best. Worn ones warn you before they give out, and a broken one slows you
+  down but never strands you. Every town has a mechanic stocking two makers;
+  parts you find can be fitted anywhere, and tape holds for a while. Dealers at
+  the faction seats take yours in part exchange.

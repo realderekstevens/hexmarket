@@ -938,7 +938,7 @@ void figure3d_draw(const Figure3D *f, Matrix world, FigurePose pose)
 static Animal3D build_bike(uint32_t seed)
 {
     static Builder b;
-    Animal3D a = { .seed = seed, .wheels = true };
+    Animal3D a = { .seed = seed, .wheels = 2 };
     b.tris = 0; b.m = MatrixIdentity(); b.cut = CUT_NONE; b.inward = false;
     const Color paint = { 206, 84, 44, 255 }, steel = { 150, 156, 166, 255 }, dark = { 52, 52, 58, 255 }, seat = { 40, 38, 42, 255 }, can = { 176, 52, 44, 255 };
     box(&b, (Vector3){ 0, 0.48f, 0.0f }, (Vector3){ 0.24f, 0.3f, 0.4f }, steel);               /* engine */
@@ -981,9 +981,102 @@ static Animal3D build_bike(uint32_t seed)
     return a;
 }
 
+/* An axle with a wheel at each end, turning about x. */
+static void axle(Builder *b, Animal3D *a, float half, float r, float width, float z, bool one)
+{
+    const Color dark = { 44, 44, 48, 255 }, steel = { 142, 140, 138, 255 };
+    for (int e = one ? 1 : -1; e <= 1; e += 2) {
+        b->m = MatrixMultiply(MatrixTranslate(0, -width / 2, 0), MatrixMultiply(MatrixRotateZ(PI / 2), MatrixTranslate(e * half, 0, 0)));
+        prism(b, (Vector3){ 0 }, width, r, r, r, r, 14, 0, dark);
+        prism(b, (Vector3){ 0, -0.012f, 0 }, width + 0.024f, r * 0.55f, r * 0.55f, r * 0.55f, r * 0.55f, 8, 0, steel);
+        b->m = MatrixIdentity();
+        box(b, (Vector3){ e * half, 0, 0 }, (Vector3){ width + 0.04f, r * 1.0f, 0.07f }, dark);
+    }
+    a->leg[a->wheels] = finish(b, &a->triangles);
+    a->legPivot[a->wheels++] = (Vector3){ 0, r, z };
+}
+
+/* The bike with a sidecar on its right, and the trucks: a cab, a bed or a
+ * box, rust and patched panels. Drawn a little small, or they'd hide the map. */
+static Animal3D build_vehicle(AnimalKind kind, uint32_t seed)
+{
+    static Builder b;
+    Animal3D a = { .seed = seed, .cab = true };
+    b.tris = 0; b.m = MatrixIdentity(); b.cut = CUT_NONE; b.inward = false;
+    const Color dark = { 48, 46, 50, 255 }, steel = { 146, 146, 148, 255 }, glass = { 70, 96, 108, 255 }, rust = { 136, 78, 48, 255 }, lamp = { 240, 226, 170, 255 };
+    if (kind == VEHICLE_SIDECAR) {
+        a = build_bike(seed);
+        const Color tub = { 74, 104, 112, 255 };
+        Mesh bike = a.body;
+        box(&b, (Vector3){ 0, 0.62f, 0.18f }, (Vector3){ 0.32f, 0.34f, 0.62f }, tub);          /* the big twin's tank and fairing */
+        box(&b, (Vector3){ 0, 1.1f, 0.56f }, (Vector3){ 0.5f, 0.42f, 0.08f }, tub);
+        box(&b, (Vector3){ 0, 1.36f, 0.5f }, (Vector3){ 0.42f, 0.24f, 0.03f }, glass);
+        box(&b, (Vector3){ 0, 0.42f, -0.02f }, (Vector3){ 0.42f, 0.3f, 0.5f }, steel);
+        box(&b, (Vector3){ 0, 0.86f, -0.36f }, (Vector3){ 0.3f, 0.12f, 0.72f }, dark);
+        box(&b, (Vector3){ 0, 0.86f, -0.84f }, (Vector3){ 0.5f, 0.4f, 0.36f }, tub);
+        box(&b, (Vector3){ -0.72f, 0.5f, -0.1f }, (Vector3){ 0.6f, 0.42f, 1.5f }, tub);        /* the sidecar */
+        box(&b, (Vector3){ -0.72f, 0.56f, 0.76f }, (Vector3){ 0.44f, 0.26f, 0.26f }, tub);
+        box(&b, (Vector3){ -0.72f, 0.82f, -0.3f }, (Vector3){ 0.5f, 0.3f, 0.7f }, (Color){ 128, 112, 78, 255 });    /* crates under a tarp */
+        box(&b, (Vector3){ -0.36f, 0.36f, 0.1f }, (Vector3){ 0.5f, 0.05f, 0.05f }, steel);
+        UnloadMesh(bike);
+        a.body = finish(&b, &a.triangles);
+        a.wheels = 2;
+        b.m = MatrixIdentity();
+        axle(&b, &a, 1.08f, 0.32f, 0.12f, -0.15f, true);
+        a.legPivot[2].x = -2.16f;       /* one wheel, on the far side */
+        a.legPivot[2].y = 0.32f;
+        return a;
+    }
+    static const Color PAINTS[4] = { { 86, 118, 96, 255 }, { 158, 74, 52, 255 }, { 196, 172, 118, 255 }, { 78, 98, 128, 255 } };
+    int k = kind - VEHICLE_BAJA;
+    Color paint = PAINTS[k];
+    float r = k == 0 ? 0.36f : k == 1 ? 0.42f : 0.52f, half = k < 2 ? 0.8f : 1.0f, deck = r + 0.2f;
+    float cabZ = k == 0 ? 0.35f : k == 1 ? 0.45f : k == 2 ? 1.5f : 3.6f, cabH = k == 0 ? 0.62f : k == 1 ? 0.75f : 1.15f, cabL = k == 3 ? 1.7f : 1.5f;
+    float hoodL = k == 2 ? 0.9f : k == 3 ? 1.5f : 1.05f, wide = 2 * half;
+    float hoodH = k < 2 ? 0.46f : 0.85f, nose = cabZ + cabL / 2 + hoodL;
+    box(&b, (Vector3){ 0, deck + hoodH / 2, cabZ }, (Vector3){ wide, hoodH, cabL }, paint);                                   /* doors */
+    box(&b, (Vector3){ 0, deck + hoodH + cabH / 2, cabZ - 0.05f }, (Vector3){ wide * 0.9f, cabH, cabL * 0.82f }, glass);       /* glass, and the roof over it */
+    box(&b, (Vector3){ 0, deck + hoodH + cabH, cabZ - 0.05f }, (Vector3){ wide * 0.94f, 0.1f, cabL * 0.88f }, paint);
+    for (int e = -1; e <= 1; e += 2) box(&b, (Vector3){ e * wide * 0.44f, deck + hoodH + cabH / 2, cabZ - 0.1f }, (Vector3){ 0.1f, cabH, 0.12f }, paint);
+    box(&b, (Vector3){ 0, deck + hoodH * 0.45f, cabZ + cabL / 2 + hoodL / 2 }, (Vector3){ wide * (k < 2 ? 0.96f : 0.76f), hoodH * 0.9f, hoodL }, k == 1 ? rust : paint);
+    box(&b, (Vector3){ 0, deck + hoodH * 0.4f, nose + 0.02f }, (Vector3){ wide * 0.5f, hoodH * 0.5f, 0.06f }, dark);           /* grille */
+    box(&b, (Vector3){ 0, deck - 0.02f, nose + 0.08f }, (Vector3){ wide * 1.02f, 0.18f, 0.14f }, steel);                       /* bumper */
+    for (int e = -1; e <= 1; e += 2) box(&b, (Vector3){ e * wide * 0.36f, deck + hoodH * 0.5f, nose + 0.03f }, (Vector3){ 0.2f, 0.16f, 0.06f }, lamp);
+    float back = cabZ - cabL / 2, tail = k == 0 ? -1.75f : k == 1 ? -2.2f : k == 2 ? -3.4f : -8.6f;
+    box(&b, (Vector3){ 0, deck - 0.1f, (nose + tail) / 2 }, (Vector3){ wide * 0.6f, 0.2f, nose - tail }, dark);               /* frame */
+    if (k < 2) {        /* a bed, with a load */
+        float len = back - tail, mid = (back + tail) / 2;
+        box(&b, (Vector3){ 0, deck + 0.06f, mid }, (Vector3){ wide, 0.12f, len }, dark);
+        for (int e = -1; e <= 1; e += 2) box(&b, (Vector3){ e * (half - 0.05f), deck + hoodH / 2, mid }, (Vector3){ 0.1f, hoodH, len }, k == 0 ? paint : e < 0 ? paint : rust);
+        box(&b, (Vector3){ 0, deck + hoodH / 2, tail + 0.05f }, (Vector3){ wide, hoodH, 0.1f }, paint);
+        box(&b, (Vector3){ -0.25f, deck + 0.4f, mid + len * 0.2f }, (Vector3){ 0.8f, 0.56f, len * 0.36f }, (Color){ 128, 112, 78, 255 });
+        box(&b, (Vector3){ 0.35f, deck + 0.34f, mid - len * 0.24f }, (Vector3){ 0.42f, 0.5f, 0.42f }, (Color){ 176, 52, 44, 255 });
+    } else {            /* a box, or a trailer */
+        float front = k == 2 ? back - 0.1f : back - 0.9f, len = front - tail, h = k == 2 ? 2.1f : 2.5f;
+        Color side = k == 2 ? (Color){ 188, 180, 160, 255 } : (Color){ 150, 148, 144, 255 };
+        box(&b, (Vector3){ 0, deck + 0.1f + h / 2, front - len / 2 }, (Vector3){ wide * 1.08f, h, len }, side);
+        for (int i = 0; i < (k == 2 ? 2 : 4); i++) {   /* patches */
+            float z = front - len * (0.18f + 0.22f * (float)i);
+            box(&b, (Vector3){ 0, deck + 0.6f + 0.5f * (float)(hsh(seed, (uint32_t)i + 7) % 3), z }, (Vector3){ wide * 1.1f, 0.6f, 0.7f }, rust);
+        }
+        if (k == 3) for (int e = -1; e <= 1; e += 2) prism(&b, (Vector3){ e * 0.85f, deck + 0.2f, back - 0.14f }, 2.9f, 0.08f, 0.08f, 0.08f, 0.08f, 8, 0, steel);     /* stacks */
+    }
+    a.body = finish(&b, &a.triangles);
+    float width = k < 2 ? 0.24f : 0.34f;
+    axle(&b, &a, half - 0.06f, r, width, cabZ + cabL / 2 + hoodL * 0.45f, false);
+    if (k == 3) { axle(&b, &a, half - 0.06f, r, width, back - 0.7f, false); axle(&b, &a, half - 0.06f, r, width, tail + 2.0f, false); axle(&b, &a, half - 0.06f, r, width, tail + 0.85f, false); }
+    else axle(&b, &a, half - 0.06f, r, width, tail + (k == 2 ? 1.1f : 0.8f), false);
+    a.size = k == 0 ? 0.72f : k == 1 ? 0.72f : k == 2 ? 0.62f : 0.5f;
+    a.length = (nose - tail) * a.size;
+    a.nose = nose * a.size;
+    a.used = true;
+    return a;
+}
+
 Animal3D figure3d_build_animal(AnimalKind kind, uint32_t seed)
 {
     if (kind == VEHICLE_BIKE) return build_bike(seed);
+    if (kind > VEHICLE_BIKE) return build_vehicle(kind, seed);
     static Builder b;
     Animal3D a = { .seed = seed };
     b.tris = 0; b.m = MatrixIdentity(); b.cut = CUT_NONE; b.inward = false;
@@ -1052,7 +1145,7 @@ void figure3d_free_animal(Animal3D *a)
 {
     if (!a->used) return;
     UnloadMesh(a->body);
-    for (int k = 0; k < (a->wheels ? 2 : 4); k++) UnloadMesh(a->leg[k]);
+    for (int k = 0; k < (a->wheels ? a->wheels : 4); k++) UnloadMesh(a->leg[k]);
     memset(a, 0, sizeof *a);
 }
 
@@ -1062,9 +1155,10 @@ void figure3d_draw_animal(const Animal3D *a, Matrix world, float time, float wal
     float t = time + (a->seed % 1000) * 0.017f, cycle = t * 6.0f;
     walk = Clamp(walk, 0, 1);
     if (a->wheels) {    /* walk is how fast it rolls */
+        if (a->size > 0) world = MatrixMultiply(MatrixScale(a->size, a->size, a->size), world);
         Matrix shake = MatrixMultiply(MatrixTranslate(0, walk * sinf(t * 31.0f) * 0.012f, 0), world);
         DrawMesh(a->body, g_material, shake);
-        for (int k = 0; k < 2; k++) {
+        for (int k = 0; k < a->wheels; k++) {
             Vector3 p = a->legPivot[k];
             DrawMesh(a->leg[k], g_material, MatrixMultiply(MatrixMultiply(MatrixRotateX(time * walk * 9.0f), MatrixTranslate(p.x, p.y, p.z)), world));
         }

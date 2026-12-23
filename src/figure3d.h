@@ -95,11 +95,16 @@ void figure3d_intro(const struct World *w, float t, float alpha);
 
 /* Pack animals: walking legs, saddle cloth and bags. Metres, feet at the
  * origin, facing +Z, about 2 m long. */
-typedef enum AnimalKind { ANIMAL_HORSE, ANIMAL_CAMEL, VEHICLE_BIKE } AnimalKind;   /* the bike's legs 0 and 1 are its wheels */
+typedef enum AnimalKind { ANIMAL_HORSE, ANIMAL_CAMEL,
+    VEHICLE_BIKE, VEHICLE_SIDECAR, VEHICLE_BAJA, VEHICLE_PICKUP, VEHICLE_BOX_TRUCK, VEHICLE_SEMI    /* in fleet.h's order; their legs are axles */
+} AnimalKind;
 typedef struct Animal3D {
     Mesh body, leg[4];
     Vector3 legPivot[4];
-    bool used, wheels;
+    bool used;
+    int wheels;             /* axles, for something that rolls */
+    bool cab;               /* you sit inside */
+    float size, length, nose;   /* drawn at this size (0 = life); how long it is then, and how far its nose is out */
     int triangles;
     uint32_t seed;
 } Animal3D;

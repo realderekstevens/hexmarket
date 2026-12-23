@@ -96,7 +96,7 @@ const WorldDef WORLD_WASTELAND = {
     .keep = texas_land, .seaRing = 20, .dress = wasteland_dress,
     .tileDays = TILE_DAYS,
     .tradeBook = TRADES_WASTELAND,
-    .outfit = { { GOOD_DIRT_BIKE, 1 }, { GOOD_SPARK_PLUGS, 3 }, { GOOD_CANNED_FOOD, 2 } },
+    .outfit = { { GOOD_SPARK_PLUGS, 3 }, { GOOD_CANNED_FOOD, 2 } },
     .origin = {
         [GOOD_PENNY] = NO_REALM,            /* loose rounds: everybody's small change */
         [GOOD_GROAT ... GOOD_FLEMISH_GROAT] = NOT_IN_WORLD,
@@ -128,6 +128,6 @@ const WorldDef WORLD_WASTELAND = {
         [GOOD_PAPERBACKS] = W_PINEY,
         [GOOD_MANUALS] = NO_REALM,
         [GOOD_GUITAR] = W_COOP,
-        [GOOD_DIRT_BIKE] = NO_REALM,
+        [GOOD_DIRT_BIKE] = NOT_IN_WORLD,    /* vehicles are bought from dealers (fleet.h) */
     },
 };

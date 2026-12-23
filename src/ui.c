@@ -10,6 +10,7 @@
 #include "sfx.h"
 #include "ui_pack.h"
 #include "ui_home.h"
+#include "ui_fleet.h"
 #include "collection.h"
 #include "workshop.h"
 #include "supply.h"
@@ -430,7 +431,7 @@ static void top_bar(App *app)
         } else {
         int city = app_player_city(app);
         bool atSea = app->journey.active && app->journey.ship >= 0;
-        stat_chip("Location", ui_str(city >= 0 ? w->cities[city].name : (atSea ? "At sea" : app->journey.pushing ? "Pushing" : world_is_wasteland(w) && app->journey.active ? "Riding" : "On the road")), NORD8);
+        if (GetScreenWidth() / app->uiScale > 1650 || !world_is_wasteland(w)) stat_chip("Location", ui_str(city >= 0 ? w->cities[city].name : (atSea ? "At sea" : app->journey.pushing ? "Pushing" : world_is_wasteland(w) && app->journey.active ? "Riding" : "On the road")), NORD8);
         stat_chip("Purse", ui_thousands(purse_worth(w, coin_place(w, app->player.tile), inv), " d"), NORD13);
         if (app->settings.showFps) stat_chip("FPS", ui_fmt("%d", GetFPS()), GetFPS() >= 50 ? NORD14 : NORD13);
         char date[24];
@@ -439,13 +440,14 @@ static void top_bar(App *app)
         else stat_chip("Day", ui_fmt("%d · %.3s", app->player.day, weekday_name(world_weekday(app->player.day))), NORD6);
         if (world_is_wasteland(w)) {
             int cans = inv->count[GOOD_GASOLINE];
-            stat_chip("Gas", cans ? ui_fmt("%.1f + %d", app->player.fuel, cans) : ui_fmt("%.1f / %.0f", app->player.fuel, RIDE_TANK),
-                      app->player.fuel < 1.0f ? NORD11 : app->player.fuel < 2.0f ? NORD13 : NORD14);
+            stat_chip("Gas", cans ? ui_fmt("%.1f + %d", app->player.fuel, cans) : ui_fmt("%.1f / %.0f", app->player.fuel, fleet_tank(&app->player)),
+                      app->player.fuel < 0.2f * fleet_tank(&app->player) ? NORD11 : app->player.fuel < 0.4f * fleet_tank(&app->player) ? NORD13 : NORD14);
         }
         stat_chip("Load", ui_fmt("%.0f / %d", inv_weight(inv), inv_capacity(inv)), NORD14);
         if (app->player.shipCount) stat_chip("Ships", ui_fmt("%d", app->player.shipCount), NORD9);
         bool tight = GetScreenWidth() / app->uiScale <= 1650;
         if (world_is_wasteland(w)) ui_control("PackToggle", 0, CTRL_TOGGLE, "Pack", &app->packOpen, tight ? 72 : 100, 40, false);
+        if (world_is_wasteland(w) && !app->journey.active) ui_control("FleetToggle", 0, CTRL_TOGGLE, "Vehicle", &app->fleetOpen, tight ? 86 : 110, 40, false);
         ui_control("CollectionToggle", 0, CTRL_TOGGLE, "Collection", &app->collectionOpen, tight && world_is_wasteland(w) ? 108 : 130, 40, false);
         if (w->def && (w->def->moneyStock > 0 || w->def->roadCount || world_is_wasteland(w)))
             ui_control("RealmsToggle", 0, CTRL_TOGGLE, world_is_wasteland(&app->world) ? "Factions" : "Realms", &app->realmsOpen, tight && world_is_wasteland(w) ? 92 : 116, 40, false);
@@ -725,7 +727,7 @@ static void fill_button(App *app, int ci, const char *id, float width, bool *hit
 {
     float gallons;
     int cost = ride_fill_cost(&app->world, &app->player, ci, &gallons);
-    bool full = app->player.fuel > RIDE_TANK - 0.05f;
+    bool full = app->player.fuel > fleet_tank(&app->player) - 0.05f;
     ui_control(id, 0, CTRL_BUTTON, full ? "Tank's full" : cost <= 0 ? "No money for gas" : ui_fmt("Buy %.1f gal of gas (%d d)", gallons, cost).chars,
                hit, width, width > 0 ? 40 : 44, full || cost <= 0);
 }
@@ -737,7 +739,7 @@ static void ride_section(App *app, int t, bool *travel, bool *hot)
     const World *w = &app->world;
     const Player *p = &app->player;
     const Journey *j = &app->journey;
-    int perDay = inv_upkeep_per_day(&p->inv), purse = inv_purse(&p->inv);
+    int perDay = fleet_upkeep(p), purse = inv_purse(&p->inv);
     Customs cu = app_customs(app, t, -1);
     char cuText[200];
     int here = app_player_city(app);
@@ -748,18 +750,18 @@ static void ride_section(App *app, int t, bool *travel, bool *hot)
         RidePlan r = ride_plan(w, p, &j->plan);
         float have = p->fuel + p->inv.count[GOOD_GASOLINE] * RIDE_CAN;
         info_row("Ride", ui_fmt("%s, %.0f miles", travel_days_text(r.days), r.miles), BLANK, false);
-        if (p->inv.count[GOOD_DIRT_BIKE] > 0) info_row("Gas", ui_fmt("%.1f of your %.1f gal", r.gas, have), r.pushed ? NORD11 : NORD14, true);
+        if (fleet_rolling(p) > 0) info_row("Gas", ui_fmt("%.1f of your %.1f gal", r.gas, have), r.pushed ? NORD11 : NORD14, true);
         if (r.cans) info_row("From cans", ui_fmt("%d", r.cans), BLANK, false);
         int tolls = travel_route_tolls(w, &j->plan);
         if (tolls > 0) info_row("Road tolls", ui_fmt("%d d", tolls), BLANK, false);
         info_row("Food and beds", ui_fmt("%d d", travel_provisions(r.days, perDay)), BLANK, false);
         if (r.pushed)
-            CLAY_TEXT(p->inv.count[GOOD_DIRT_BIKE] > 0 ? ui_fmt("You'll run dry and push the last %.0f miles (in red). Buy gas or carry cans.", r.pushMiles)
-                                                       : CLAY_STRING("You have no bike. It's a long walk."), ui_text_wrap(FONT_MEDIUM, 15, NORD12));
+            CLAY_TEXT(fleet_rolling(p) > 0 ? ui_fmt("You'll run dry and push the last %.0f miles (in red). Buy gas or carry cans.", r.pushMiles)
+                                                       : CLAY_STRING("You have nothing to drive. It's a long walk."), ui_text_wrap(FONT_MEDIUM, 15, NORD12));
         if (tolls + travel_provisions(r.days, perDay) + cu.duty > purse)
             CLAY_TEXT(CLAY_STRING("You can't cover all of that. You'll arrive broke and hungry."), ui_text_wrap(FONT_MEDIUM, 15, NORD12));
         if (cuText[0]) CLAY_TEXT(ui_fmt("%s", cuText), ui_text_wrap(FONT_MEDIUM, 14, cu.banned >= 0 ? NORD11 : NORD12));
-        ui_control("TravelHere", 0, CTRL_BUTTON, stopped ? stop : r.pushed ? "Go anyway" : "Ride here", travel, 0, 44, stopped);
+        ui_control("TravelHere", 0, CTRL_BUTTON, stopped ? stop : r.pushed ? "Go anyway" : fleet_truck(p) ? "Drive here" : "Ride here", travel, 0, 44, stopped);
     }
     if (j->hotOk) {
         RidePlan r = ride_plan(w, p, &j->hotPlan);
@@ -970,7 +972,7 @@ static void side_panel(App *app)
                 info_row("Journey", ui_fmt("%s", travel_days_text(j->plan.days)), BLANK, false);
                 info_row("Distance", ui_fmt("%d tiles", j->plan.count - 1), BLANK, false);
                 info_row("Arrive", ui_fmt("day %d", app->player.day + (int)roundf(j->plan.days)), BLANK, false);
-                int perDay = inv_upkeep_per_day(&app->player.inv);
+                int perDay = fleet_upkeep(&app->player);
                 int cost = travel_provisions(j->plan.days, perDay);
                 bool afford = inv_purse(&app->player.inv) >= cost;
                 info_row("Provisions", ui_fmt("%d d (%d d/day)", cost, perDay), BLANK, false);
@@ -990,7 +992,7 @@ static void side_panel(App *app)
             }
             if (here && ci >= 0 && !j->active && !app->viewOnly && world_is_wasteland(w)) fill_button(app, ci, "SideFill", 0, &doFill);
             if (here && !j->active && !app->viewOnly) {
-                int cost = inv_upkeep_per_day(&app->player.inv);
+                int cost = fleet_upkeep(&app->player);
                 ui_control("RestDay", 0, CTRL_BUTTON, ui_fmt("Rest a day (%d d)", cost).chars, &doRest, 0, 44,
                            inv_purse(&app->player.inv) < cost && !world_is_wasteland(w));
             }
@@ -1616,6 +1618,7 @@ static void town_layout(App *app)
                 else CLAY_TEXT(here ? ui_str(world_is_wasteland(&app->world) ? "You're here." : "Your caravan is here.") : CLAY_STRING("You're looking from afar."),
                           ui_text(FONT_REGULAR, 16, here ? NORD13 : dim(NORD4, 160)));
                 if (here && ci == base_city(w)) ui_control("TownHome", 0, CTRL_TOGGLE, app->player.base.level ? "Your place" : "Lockup for sale", &app->homeOpen, 170, 40, false);
+                if (here && world_is_wasteland(w)) ui_control("TownFleet", 0, CTRL_TOGGLE, dealer_here(w, ci) ? "Mechanic and dealer" : "Mechanic", &app->fleetOpen, 190, 40, false);
                 ui_control("TownMarket", 0, CTRL_BUTTON, here ? "Enter market" : "Market (travel here first)", &enter, 220, 40, !here);
                 ui_control("TownClose", 0, CTRL_TOGGLE, "Close", &app->townOpen, 120, 40, false);
             }
@@ -2079,7 +2082,7 @@ bool ui_begin_frame(App *app)
     Clay_SetPointerState((Clay_Vector2){ m.x / s, m.y / s }, IsMouseButtonDown(MOUSE_BUTTON_LEFT));
     Clay_UpdateScrollContainers(false, (Clay_Vector2){ 0, GetMouseWheelMove() * 48.0f }, GetFrameTime());
 
-    if (app->market.open || app->haulOpen || app->packOpen || app->homeOpen || app->realmsOpen || app->collectionOpen || app->townOpen || app->sceneOpen) return true;
+    if (app->market.open || app->haulOpen || app->packOpen || app->homeOpen || app->fleetOpen || app->realmsOpen || app->collectionOpen || app->townOpen || app->sceneOpen) return true;
     static const char *panels[] = { "TopBar", "SidePanel", "TownPanel", "MapCard", "LogPanel" };
     for (int i = 0; i < 5; i++)
         if (Clay_PointerOver(Clay_GetElementId(ui_str(panels[i])))) return true;
@@ -2147,6 +2150,10 @@ void ui_draw(App *app)
         g_layer = 1;
         cargo_layout(app);
         g_layer = 0;
+    } else if (app->fleetOpen) {
+        g_layer = 1;
+        ui_fleet_layout(app);
+        g_layer = 0;
     } else if (app->homeOpen) {
         g_layer = 1;
         ui_home_layout(app);
@@ -2176,7 +2183,7 @@ void ui_draw(App *app)
 
     g_zMax = UI_Z_OVER_CONTROLS - 1;
     ui_render_commands(cmds, s);
-    draw_controls(s, app->market.open || app->cargoShip >= 0 || app->haulOpen || app->packOpen || app->homeOpen || app->realmsOpen || app->collectionOpen || app->townOpen ? 1 : 0);
+    draw_controls(s, app->market.open || app->cargoShip >= 0 || app->haulOpen || app->packOpen || app->homeOpen || app->fleetOpen || app->realmsOpen || app->collectionOpen || app->townOpen ? 1 : 0);
     g_zMin = UI_Z_OVER_CONTROLS; g_zMax = 32767;
     ui_render_commands(cmds, s);
     g_zMin = -32768;

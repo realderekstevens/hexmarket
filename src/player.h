@@ -2,6 +2,7 @@
 #ifndef PLAYER_H
 #define PLAYER_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include "goods.h"
 #include "pack.h"
@@ -29,17 +30,32 @@ typedef struct SiteState { uint8_t seen, used; int32_t day; } SiteState;   /* se
 /* Your place in Austin (base.h). */
 typedef struct Base { int level; Inventory store; } Base;
 
+/* A vehicle of the wasteland's: a model and its ten parts (fleet.h). */
+#define VEHICLE_PARTS 10
+#define MAX_VEHICLES 7
+#define DRIVER_WAGE 8       /* d a day */
+typedef struct Vehicle {
+    uint8_t model;
+    bool parked;            /* at your place in Austin; else on the road with you */
+    bool driver;            /* a hired hand drives it */
+    uint8_t maker[VEHICLE_PARTS];
+    float cond[VEHICLE_PARTS];  /* 100 new .. 0 broken */
+    float fuel;             /* gallons left in it while it's parked */
+} Vehicle;
+
 typedef struct Player {
     Inventory inv;          /* goods and coins */
     int day;
     int tile;               /* where the caravan is */
-    float fuel;             /* the wasteland: gallons in the bike's tank (ride.h) */
+    float fuel;             /* the wasteland: gallons in the tanks of all you're driving (fleet.h) */
     Ship ships[MAX_SHIPS];
     int shipCount;
     Found found[GOOD_COUNT][TIER_COUNT];
     SiteState sites[MAX_SITES];
     Pack pack;              /* the wasteland: how the goods are stowed (inv.pack points here) */
     Base base;
+    Vehicle vehicles[MAX_VEHICLES];
+    int vehicleCount;
 } Player;
 
 #endif

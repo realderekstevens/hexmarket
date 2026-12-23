@@ -11,7 +11,7 @@
 #include "goods.h"
 
 #define PACK_MAX_BINS 6
-#define PACK_MAX_ITEMS 700
+#define PACK_MAX_ITEMS 1400
 #define PACK_MAX_W 24
 #define PACK_MAX_H 14
 

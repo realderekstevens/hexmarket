@@ -253,7 +253,7 @@ void app_start_voyage(App *app, int ship)
     j->progress = 0;
     j->daysSpent = 0;
     j->startDay = p->day;
-    j->perDay = inv_upkeep_per_day(&p->inv);
+    j->perDay = fleet_upkeep(p);
     j->paid = 0;
     j->wagesPaid = 0;
     app_close_market(app);
@@ -266,7 +266,7 @@ void app_start_journey(App *app)
 {
     Journey *j = &app->journey;
     if (j->active || !j->planOk || j->plan.count < 2) return;
-    int perDay = inv_upkeep_per_day(&app->player.inv);
+    int perDay = fleet_upkeep(&app->player);
     bool waste = world_is_wasteland(&app->world);
     RidePlan ride = { 0 };
     if (waste) {
@@ -356,7 +356,7 @@ void app_search_site(App *app)
     if (app->journey.active || app->haulOpen || i < 0 || scavenge_left(w, p, i, p->day) <= 0) return;
     memset(&app->haul, 0, sizeof app->haul);
     if (!scavenge_search(w, p, i, &app->haul)) return;
-    int cost = inv_upkeep_per_day(&p->inv), purse = inv_purse(&p->inv);
+    int cost = fleet_upkeep(p), purse = inv_purse(&p->inv);
     inv_pay(&p->inv, cost < purse ? cost : purse);
     p->day++;
     app->haulSite = i;
@@ -434,7 +434,7 @@ void app_sell_ship(App *app, int index)
 void app_rest_day(App *app)
 {
     if (app->journey.active) return;
-    int cost = inv_upkeep_per_day(&app->player.inv);
+    int cost = fleet_upkeep(&app->player);
     if (inv_purse(&app->player.inv) < cost) {
         if (!world_is_wasteland(&app->world)) {
             app_log(app, "You can't afford a day's provisions.");
@@ -498,8 +498,13 @@ static void update_journey(App *app, float dt)
             bool dry = r.bike && r.fuel > 0;
             ride_step(w, &r, app->player.tile);
             app->player.fuel = r.fuel;
+            int which = 0, slot = r.pushing ? -1 : fleet_wear(&app->player, world_tile_km(w), ride_road(w->terrain[app->player.tile]), &which);
+            if (slot >= 0) {
+                const Vehicle *v = &app->player.vehicles[which];
+                app_log(app, v->cond[slot] <= 0 ? "%s: %s gave out. You limp on, slowly." : "%s: %s nearly worn through. See to it soon.", MODELS[v->model].name, TextToLower(PARTS[slot].name));
+            }
             inv_take_any(&app->player.inv, GOOD_GASOLINE, cans - r.cans, NULL);
-            if (r.pushing && dry) app_log(app, "The tank's dry. You get off and push.");
+            if (r.pushing && dry) app_log(app, fleet_truck(&app->player) ? "Out of gas. It's a long walk with a can." : "The tank's dry. You get off and push.");
         }
         app->player.day = j->startDay + (int)roundf(j->daysSpent);
         /* Pay provisions as the days pass. */
@@ -574,7 +579,12 @@ static void traveller_sync(const App *app)
     /* One animal per packhorse or camel you own, up to three: horses first. */
     AnimalKind want[3];
     int n = 0;
-    if (app->player.inv.count[GOOD_DIRT_BIKE] > 0) want[n++] = VEHICLE_BIKE;
+    int lead = fleet_lead(&app->player);
+    for (int k = -1; k < app->player.vehicleCount && n < 3; k++) {      /* yours first, then the drivers' */
+        int v = k < 0 ? lead : k;
+        if (v < 0 || (k >= 0 && k == lead) || app->player.vehicles[v].parked) continue;
+        want[n++] = (AnimalKind)(VEHICLE_BIKE + app->player.vehicles[v].model);
+    }
     for (int i = 0; i < app->player.inv.count[GOOD_PACKHORSE] && n < 3; i++) want[n++] = ANIMAL_HORSE;
     for (int i = 0; i < app->player.inv.count[GOOD_CAMEL] && n < 3; i++) want[n++] = ANIMAL_CAMEL;
     bool same = n == g_trav.packCount;
@@ -919,8 +929,9 @@ static void begin_play(App *app)
     people_warm(w, app->player.day);   /* not saved: settle their moods at today's prices */
     for (int r = 0; r < 16; r++) app->priceNews[r] = r < w->realmCount ? mint_index(w, r) / 5 : 0;
     for (int r = 0; r < 16; r++) app->roadNews[r] = r < w->realmCount ? realm_road_state(w, r) : -1;
-    ride_fit_pack(w, &app->player);
-    app->packOpen = app->homeOpen = false;
+    if (world_is_wasteland(w)) for (int i = 0; i < w->npcCount; i++) w->npcs[i].stock.count[GOOD_DIRT_BIKE] = 0;   /* old saves' traders sold them */
+    fleet_fit(w, &app->player);
+    app->packOpen = app->homeOpen = app->fleetOpen = false;
     look_around(app);
     app->realmsOpen = false;
     app->collectionOpen = false;
@@ -975,6 +986,7 @@ void app_new_game(App *app)
         app->player.inv.count[GOOD_PACKHORSE] = 1;
         app->player.inv.count[GOOD_RAW_WOOL] = 3;
     }
+    if (world_is_wasteland(w)) fleet_add(&app->player, vehicle_used(VEH_XR400, w->seed, 0.7f));    /* a Honda with a past */
     if (world_is_wasteland(w) && app->startCity > 0 && app->startCity < w->cityCount) start = w->cities[app->startCity].name;
     int startCity = -1;
     for (int c = 0; c < w->cityCount; c++)
@@ -1217,6 +1229,13 @@ int main(void)
         if (sscanf(getenv("HEXMARKET_SUPPLY"), "%d:%d", &g, &units) == 2 && g >= 0 && g < GOOD_COUNT && app.player.tile >= 0)
             supply_record(&app.world, app.world.city[app.player.tile], g, units);
     }
+    /* HEXMARKET_DRIVE=<model> puts you in that vehicle, HEXMARKET_FLEET=1 opens its window. */
+    if (getenv("HEXMARKET_DRIVE") && app.screen == SCREEN_GAME) {
+        app.player.vehicles[0] = vehicle_new((VehicleModel)(atoi(getenv("HEXMARKET_DRIVE")) % VEH_MODELS));
+        app.player.fuel = fleet_tank(&app.player);
+        fleet_fit(&app.world, &app.player);
+    }
+    if (getenv("HEXMARKET_FLEET") && app.screen == SCREEN_GAME) app.fleetOpen = true;
     /* HEXMARKET_HOME=<level> opens your place in Austin, bought up to that level. */
     if (getenv("HEXMARKET_HOME") && app.screen == SCREEN_GAME) {
         app.player.base.level = atoi(getenv("HEXMARKET_HOME")) % BASE_LEVELS;
@@ -1292,7 +1311,7 @@ int main(void)
         }
     }
     /* HEXMARKET_FUEL=<gallons> sets what's in the tank. */
-    if (getenv("HEXMARKET_FUEL")) app.player.fuel = Clamp((float)atof(getenv("HEXMARKET_FUEL")), 0, RIDE_TANK);
+    if (getenv("HEXMARKET_FUEL")) app.player.fuel = Clamp((float)atof(getenv("HEXMARKET_FUEL")), 0, fleet_tank(&app.player));
     /* HEXMARKET_TRAVEL=1 sets out towards the selected tile straight away. */
     if (getenv("HEXMARKET_TRAVEL")) { update_plan(&app); app_start_journey(&app); }
     /* HEXMARKET_SAIL=<ship> sails the voyage to the selected town (testing). */
@@ -1380,7 +1399,7 @@ int main(void)
             globe_update(&app.globe, &app.world, true, dt);
         } else {
             app.globe.shiftX = Lerp(app.globe.shiftX, 0.0f, 1.0f - expf(-8.0f * dt));
-            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen && !app.haulOpen && !app.packOpen && !app.homeOpen && !app.collectionOpen && !app.townOpen && !app.sceneOpen) app_to_title(&app);
+            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen && !app.haulOpen && !app.packOpen && !app.homeOpen && !app.fleetOpen && !app.collectionOpen && !app.townOpen && !app.sceneOpen) app_to_title(&app);
             app.globe.yaw += spin * dt;
             globe_update(&app.globe, &app.world, pointerOnUi, dt);
             if (!app.viewOnly) {

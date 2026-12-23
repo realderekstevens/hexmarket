@@ -143,9 +143,9 @@ static const Profession WASTELAND[PROF_COUNT] = {
         { B(LUXURY, 50), B(BOOK, 30), B(CLOTH, 15), B(ELECTRONICS, 10), B(FUEL, -40), END_BIAS },
         { TG(LUXURY, 1, 3), TG(BOOK, 1, 4), G(LEATHER_JACKET, 0, 1), G(STEERING_WHEEL, 0, 2),
           COINS(10, 40, 10, 40, 4, 20) }, 8000 },
-    [PROF_HORSE_TRADER] = { "Bike dealer",
-        { B(VEHICLE, 40), B(CAR_PART, 25), B(FUEL, 25), B(BOOK, -30), END_BIAS },
-        { TG(VEHICLE, 0, 2), G(TIRES, 1, 4), G(SPARK_PLUGS, 1, 5), G(GASOLINE, 1, 5),
+    [PROF_HORSE_TRADER] = { "Tire man",
+        { B(CAR_PART, 25), B(FUEL, 25), B(BOOK, -30), END_BIAS },
+        { TG(CAR_PART, 1, 3), G(TIRES, 2, 5), G(SPARK_PLUGS, 1, 5), G(GASOLINE, 1, 5),
           COINS(20, 80, 5, 30, 1, 8) }, 4000 },
 };
 

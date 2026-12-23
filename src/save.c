@@ -1,6 +1,7 @@
 /* save.c - versioned binary save files. */
 #include "save.h"
 #include "base.h"
+#include "fleet.h"
 #include "ride.h"
 #include "vessel.h"
 
@@ -234,6 +235,16 @@ bool save_write_version(const char *path, const World *w, const Player *p, int v
             ok = fwrite(rec, sizeof rec, 1, f) == 1;
         }
     }
+    if (ok && version >= 17) {  /* vehicles: count, then (model, parked, driver, fuel, makers, conditions) */
+        int32_t n = p->vehicleCount;
+        ok = fwrite(&n, sizeof n, 1, f) == 1;
+        for (int i = 0; ok && i < n; i++) {
+            const Vehicle *v = &p->vehicles[i];
+            uint8_t head[3 + VEHICLE_PARTS] = { v->model, v->parked, v->driver };
+            memcpy(head + 3, v->maker, VEHICLE_PARTS);
+            ok = fwrite(head, sizeof head, 1, f) == 1 && fwrite(&v->fuel, sizeof v->fuel, 1, f) == 1 && fwrite(v->cond, sizeof v->cond, 1, f) == 1;
+        }
+    }
     if (ok && version >= 16) {  /* your place: level, count, then (good, tier, units) */
         int32_t rec[3] = { p->base.level, 0, 0 };
         for (int g = 0; g < GOOD_COUNT; g++) for (int t = 0; t < TIER_COUNT; t++) rec[1] += inv_tier(&p->base.store, g, t) > 0;
@@ -447,7 +458,7 @@ bool save_read(const char *path, World *w, Player *p)
         }
     }
     float fuel = RIDE_TANK;     /* older saves: a full tank */
-    if (ok && version >= 13) ok = fread(&fuel, sizeof fuel, 1, f) == 1 && isfinite(fuel) && fuel >= 0 && fuel <= RIDE_TANK;
+    if (ok && version >= 13) ok = fread(&fuel, sizeof fuel, 1, f) == 1 && isfinite(fuel) && fuel >= 0 && fuel < 10000;
     static Pack pack;       /* checked and refilled by pack_sync when play begins */
     memset(&pack, 0, sizeof pack);
     if (ok && version >= 15) {
@@ -458,6 +469,24 @@ bool save_read(const char *path, World *w, Player *p)
             ok = fread(r, sizeof r, 1, f) == 1 && r[0] >= 0 && r[0] < GOOD_COUNT && r[1] > 0 && r[1] < 1000 && r[2] >= 0 && r[2] < TIER_COUNT &&
                  r[3] >= 0 && r[3] < PACK_MAX_BINS && r[4] >= 0 && r[4] < PACK_MAX_W && r[5] >= 0 && r[5] < PACK_MAX_H;
             if (ok) pack.items[pack.count++] = (PackItem){ (int16_t)r[0], (int16_t)r[1], (int8_t)r[2], (int8_t)r[3], (int8_t)r[4], (int8_t)r[5], r[6] != 0 };
+        }
+    }
+    Vehicle vehicles[MAX_VEHICLES] = { 0 };
+    int32_t vehicleCount = 0;
+    if (ok && version >= 17) {
+        ok = fread(&vehicleCount, sizeof vehicleCount, 1, f) == 1 && vehicleCount >= 0 && vehicleCount <= MAX_VEHICLES;
+        for (int i = 0; ok && i < vehicleCount; i++) {
+            Vehicle *v = &vehicles[i];
+            uint8_t head[3 + VEHICLE_PARTS];
+            ok = fread(head, sizeof head, 1, f) == 1 && fread(&v->fuel, sizeof v->fuel, 1, f) == 1 && fread(v->cond, sizeof v->cond, 1, f) == 1 &&
+                 head[0] < VEH_MODELS && isfinite(v->fuel) && v->fuel >= 0;
+            v->model = head[0];
+            v->parked = head[1] != 0;
+            v->driver = head[2] != 0;
+            for (int s = 0; ok && s < VEHICLE_PARTS; s++) {
+                v->maker[s] = head[3 + s];
+                ok = v->maker[s] < MAKER_COUNT && isfinite(v->cond[s]) && v->cond[s] >= 0 && v->cond[s] <= 100;
+            }
         }
     }
     static Base base;
@@ -488,6 +517,8 @@ bool save_read(const char *path, World *w, Player *p)
         p->fuel = fuel;
         memcpy(p->sites, sites, sizeof sites);
         p->base = base;
+        memcpy(p->vehicles, vehicles, sizeof vehicles);
+        p->vehicleCount = vehicleCount;
         p->pack.count = pack.count;
         memcpy(p->pack.items, pack.items, sizeof pack.items);
         memcpy(p->found, found, sizeof found);

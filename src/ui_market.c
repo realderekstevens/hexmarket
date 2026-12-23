@@ -455,7 +455,7 @@ static const char *move_refusal(App *app, Npc *n, int item, TradeSpot from, Trad
         Inventory hidden = app->market.concealed;
         trade_move(&b, &hidden, &n->stock, app_market_inventory(app), g, IT(item), from, to, count);
         if (!trade_quote(w, n, app_market_inventory(app), &b).fits)
-            return app->market.from == MARKET_FROM_BASE ? "\"Your store won't take all that.\"" : app->market.from >= 0 ? "\"Your hold won't take all that.\"" : (world_is_wasteland(&app->world) ? "\"You'll never haul all that on a bike.\"" : "\"You'll never carry all that. Get yourself a packhorse.\"");
+            return app->market.from == MARKET_FROM_BASE ? "\"Your store won't take all that.\"" : app->market.from >= 0 ? "\"Your hold won't take all that.\"" : (world_is_wasteland(&app->world) ? "\"You'll never haul all that in one go.\"" : "\"You'll never carry all that. Get yourself a packhorse.\"");
     }
     return NULL;
 }
@@ -1074,14 +1074,14 @@ static Deal deal_state(App *app, Npc *n)
         if (d.q.empty) d.problem = "Add some goods: coins alone aren't a deal.";
         else if (d.q.refused) d.problem = "They refuse goods they dislike.";
         else if (!d.q.available) d.problem = "You can't offer more than you have.";
-        else if (!d.q.fits) d.problem = app->market.from == MARKET_FROM_BASE ? "No room for that in your store." : app->market.from >= 0 ? "Too much for the hold." : d.q.noRoom ? "No room for that in your pack." : world_is_wasteland(&app->world) ? "Too heavy for you and the bike." : "Too heavy. A packhorse would help.";
+        else if (!d.q.fits) d.problem = app->market.from == MARKET_FROM_BASE ? "No room for that in your store." : app->market.from >= 0 ? "Too much for the hold." : d.q.noRoom ? "No room for that in your pack." : world_is_wasteland(&app->world) ? "Too heavy for what you're driving." : "Too heavy. A packhorse would help.";
         return d;
     }
     if (!d.q.empty) {
         if (d.q.refused) d.problem = "They refuse goods they dislike.";
         else if (!d.canPay) d.problem = "You don't have enough coin.";
         else if (!d.npcCanPay) d.problem = "They can't afford that much.";
-        else if (!d.q.fits) d.problem = app->market.from == MARKET_FROM_BASE ? "No room for that in your store." : app->market.from >= 0 ? "Too much for the hold." : d.q.noRoom ? "No room for that in your pack." : world_is_wasteland(&app->world) ? "Too heavy for you and the bike." : "Too heavy. A packhorse would help.";
+        else if (!d.q.fits) d.problem = app->market.from == MARKET_FROM_BASE ? "No room for that in your store." : app->market.from >= 0 ? "Too much for the hold." : d.q.noRoom ? "No room for that in your pack." : world_is_wasteland(&app->world) ? "Too heavy for what you're driving." : "Too heavy. A packhorse would help.";
     }
     return d;
 }
@@ -1570,7 +1570,7 @@ static void trade_area(App *app)
     World *w = &app->world;
     if (app->market.npc < 0) {   /* everyone's been: the day's trading is done */
         static bool doRest, doLeave;
-        int cost = inv_upkeep_per_day(&app->player.inv);
+        int cost = fleet_upkeep(&app->player);
         const City *city = &w->cities[app->market.city];
         int toMarket = city_days_to_market(w, app->market.city, app->player.day + 1);
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) },
