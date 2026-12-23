@@ -55,6 +55,21 @@ bool texas_land(float lat, float lon)
     return false;
 }
 
+typedef struct State { const ShapeRing *rings; int count; float lat0, lat1, lon0, lon1; } State;
+bool frontier_land(float lat, float lon)
+{
+    static const State NEIGHBOURS[] = {
+        { STATE_OK, COUNT(STATE_OK), 33.6f, 37.01f, -103.01f, -94.4f }, { STATE_NM, COUNT(STATE_NM), 31.3f, 37.01f, -109.06f, -103.0f },
+        { STATE_LA, COUNT(STATE_LA), 28.8f, 33.03f, -94.06f, -88.7f },  { STATE_AR, COUNT(STATE_AR), 32.99f, 36.51f, -94.63f, -89.6f },
+    };
+    for (int s = 0; s < COUNT(NEIGHBOURS); s++) {
+        const State *n = &NEIGHBOURS[s];
+        if (lat < n->lat0 || lat > n->lat1 || lon < n->lon0 || lon > n->lon1) continue;
+        for (int i = 0; i < n->count; i++) if (ring_contains(&n->rings[i], lat, lon)) return true;
+    }
+    return lat < 36.6f && lon > -106.7f && lon < -93.4f && texas_land(lat, lon);
+}
+
 /* ------------------------------------------------------------ the bombs */
 
 typedef struct Blast { float lat, lon, craterKm, hotKm, scorchKm; } Blast;
@@ -67,6 +82,11 @@ static const Blast BLASTS[] = {
     { 35.32f, -101.56f, 11, 29, 52 },   /* Amarillo: the warhead plant */
     { 31.82f, -106.40f, 10, 25, 44 },   /* El Paso */
     { 32.42f,  -99.84f,  8, 21, 38 },   /* Abilene */
+    { 35.44f,  -97.42f, 11, 28, 50 },   /* Oklahoma City: the air depot */
+    { 35.06f, -106.58f, 11, 28, 48 },   /* Albuquerque: the labs */
+    { 29.96f,  -90.10f, 11, 28, 48 },   /* New Orleans: the port */
+    { 32.50f,  -93.68f,  9, 23, 42 },   /* Shreveport: the bombers */
+    { 34.84f,  -92.22f,  9, 23, 40 },   /* Little Rock */
 };
 
 /* ------------------------------------------------------------ the roads
@@ -110,12 +130,52 @@ ROAD(D60)   = { {35.19f,-101.83f},{35.54f,-100.96f},{36.40f,-100.80f} };
 ROAD(D44)   = { {27.51f,-99.49f},{27.80f,-97.60f} };
 ROAD(D35)   = { {27.85f,-97.40f},{28.81f,-97.00f} };
 
+/* Over the line. */
+ROAD(I10W) = { {31.76f,-106.49f},{32.31f,-106.78f},{32.27f,-107.76f},{32.35f,-108.71f},{32.25f,-109.04f} };
+ROAD(I10E) = { {30.09f,-93.74f},{30.23f,-93.20f},{30.22f,-92.02f},{30.45f,-91.15f},{29.95f,-90.07f} };
+ROAD(I20E) = { {32.48f,-94.06f},{32.50f,-93.75f},{32.51f,-92.10f},{32.35f,-90.98f} };
+ROAD(I49)  = { {32.50f,-93.75f},{31.30f,-92.45f},{30.22f,-92.02f} };
+ROAD(I25)  = { {32.31f,-106.78f},{34.06f,-106.89f},{35.08f,-106.65f},{35.69f,-105.94f},{35.60f,-105.22f},{36.90f,-104.44f} };
+ROAD(I40W) = { {35.18f,-103.02f},{35.17f,-103.72f},{34.94f,-104.68f},{35.08f,-106.65f},{35.15f,-107.85f},{35.53f,-108.74f} };
+ROAD(I40E) = { {35.22f,-100.02f},{35.51f,-98.97f},{35.47f,-97.52f},{35.44f,-95.98f},{35.39f,-94.40f},{35.28f,-93.13f},{34.75f,-92.29f},{35.13f,-90.20f} };
+ROAD(I35N) = { {33.70f,-97.15f},{34.17f,-97.13f},{35.47f,-97.52f},{36.40f,-97.33f},{36.98f,-97.34f} };
+ROAD(I44)  = { {33.91f,-98.49f},{34.60f,-98.40f},{35.05f,-97.94f},{35.47f,-97.52f},{36.15f,-95.99f},{36.88f,-94.80f} };
+ROAD(I30E) = { {33.43f,-94.08f},{33.67f,-93.59f},{34.36f,-92.81f},{34.75f,-92.29f} };
+ROAD(US71) = { {33.43f,-94.08f},{34.58f,-94.24f},{35.39f,-94.40f},{36.06f,-94.17f} };
+ROAD(X285) = { {35.69f,-105.94f},{35.00f,-105.67f},{34.60f,-105.20f},{33.39f,-104.52f},{32.42f,-104.23f},{31.42f,-103.49f} };
+ROAD(X84)  = { {33.58f,-101.86f},{34.40f,-103.20f},{34.94f,-104.68f},{35.60f,-105.22f} };
+ROAD(X70)  = { {34.40f,-103.20f},{33.39f,-104.52f},{33.33f,-105.67f},{32.90f,-105.96f},{32.31f,-106.78f} };
+ROAD(X550) = { {35.69f,-105.94f},{35.90f,-106.90f},{35.53f,-108.74f} };
+ROAD(X69)  = { {33.70f,-96.55f},{34.93f,-95.77f},{35.75f,-95.37f},{36.15f,-95.99f} };
+ROAD(X82)  = { {33.63f,-97.13f},{33.70f,-96.55f},{33.66f,-95.56f} };
+ROAD(X412) = { {36.06f,-102.52f},{36.68f,-101.48f},{36.43f,-99.39f},{36.40f,-97.88f},{36.40f,-97.33f},{36.15f,-95.99f},{36.06f,-94.17f} };
+ROAD(X81)  = { {36.40f,-97.88f},{35.53f,-97.98f},{35.05f,-97.94f},{34.17f,-97.13f},{34.93f,-95.77f},{35.39f,-94.40f} };
+ROAD(X171) = { {33.43f,-94.08f},{32.90f,-94.00f},{32.10f,-93.90f},{31.30f,-92.45f} };
+ROAD(X165) = { {30.23f,-93.20f},{31.30f,-92.45f},{32.51f,-92.10f},{34.22f,-92.00f},{34.75f,-92.29f} };
+ROAD(X7)   = { {34.36f,-92.81f},{34.50f,-93.05f},{35.28f,-93.13f},{36.06f,-94.17f} };
+ROAD(X64)  = { {35.28f,-93.13f},{35.60f,-91.60f},{35.84f,-90.70f},{35.13f,-90.20f} };
+ROAD(X79)  = { {33.67f,-93.59f},{34.22f,-92.00f},{35.84f,-90.70f} };
+
 #define R(p, a) { p, COUNT(a), a }
 static const Road ROADS[] = {
     R(false, D290E), R(false, D290W), R(false, D71), R(false, D277), R(false, D90), R(false, D385), R(false, D83), R(false, D6), R(false, D84),
+    R(false, X285), R(false, X84), R(false, X70), R(false, X550), R(false, X69), R(false, X82), R(false, X412), R(false, X81), R(false, X171),
+    R(false, X165), R(false, X7), R(false, X64), R(false, X79),
     R(false, D82), R(false, D69), R(false, D31), R(false, D87N), R(false, D60), R(false, D44), R(false, D35),
     R(true, I10), R(true, I20), R(true, I35), R(true, I35W), R(true, I37), R(true, I45), R(true, I27), R(true, I40), R(true, I30),
+    R(true, I10W), R(true, I10E), R(true, I20E), R(true, I49), R(true, I25), R(true, I40W), R(true, I40E), R(true, I35N), R(true, I44),
+    R(true, I30E), R(true, US71),
     R(true, US287), R(true, US59), R(true, US77),   /* paved last: it wins where they share a hex */
+};
+
+/* Cities over the line that are ruins now. */
+static const float ABROAD_RUINS[][2] = {
+    { 35.47f, -97.52f }, { 36.15f, -95.99f }, { 34.60f, -98.40f }, { 36.40f, -97.88f }, { 34.17f, -97.13f }, { 34.93f, -95.77f }, { 35.75f, -95.37f },
+    { 36.43f, -99.39f }, { 36.68f, -101.48f }, { 35.33f, -96.92f }, { 36.75f, -95.98f }, { 35.51f, -98.97f }, { 35.08f, -106.65f }, { 32.31f, -106.78f },
+    { 35.69f, -105.94f }, { 33.39f, -104.52f }, { 34.40f, -103.20f }, { 35.53f, -108.74f }, { 32.42f, -104.23f }, { 36.73f, -108.20f }, { 32.90f, -105.96f },
+    { 32.27f, -107.76f }, { 34.06f, -106.89f }, { 29.95f, -90.07f }, { 30.45f, -91.15f }, { 32.50f, -93.75f }, { 30.22f, -92.02f }, { 30.23f, -93.20f },
+    { 31.30f, -92.45f }, { 32.51f, -92.10f }, { 29.60f, -90.72f }, { 30.48f, -90.10f }, { 34.75f, -92.29f }, { 36.06f, -94.17f }, { 35.39f, -94.40f },
+    { 35.84f, -90.70f }, { 34.22f, -92.00f }, { 34.50f, -93.05f }, { 33.21f, -92.66f }, { 35.25f, -91.73f }, { 35.28f, -93.13f },
 };
 
 /* ------------------------------------------------------------ helpers */
@@ -159,6 +219,12 @@ static int tile_at(const World *w, Vector3 dir)
 static Terrain waste_land(float lat, float lon, float elev, float relief, bool coast)
 {
     float n = patches(lat, lon, 1.3f, 11), m = patches(lat, lon, 3.2f, 47);
+    if (lon < -103.05f && lat > 31.95f) {                                        /* New Mexico: high all over, so only what stands up is a mountain */
+        if (relief > 330.0f || elev > 2500.0f) return TERRAIN_MOUNTAINS;
+        if (relief > 150.0f) return TERRAIN_HILLS;
+        if (lon < -104.4f + 2.6f * (n - 0.5f) && (lat < 34.2f + (m - 0.5f) || lon < -106.9f + (n - 0.5f))) return m > 0.62f ? TERRAIN_HEATH : TERRAIN_DESERT;
+        return m > 0.66f ? TERRAIN_HEATH : TERRAIN_STEPPE;
+    }
     if (elev > 1650.0f || (relief > 230.0f && elev > 700.0f)) return TERRAIN_MOUNTAINS;
     if (relief > 75.0f) return TERRAIN_HILLS;                                   /* canyons and the caprock's edge */
     if (coast || (elev < 7.0f && m > 0.42f)) return TERRAIN_MARSH;
@@ -177,6 +243,9 @@ void wasteland_dress(World *w)
     if (!w->regional) return;
     w->skin = &WASTE_SKIN;
     int n = w->tileCount;
+    w->abroad = calloc((size_t)n, 1);
+    #pragma omp parallel for schedule(static)
+    for (int t = 0; t < n; t++) w->abroad[t] = !terrain_is_water(w->terrain[t]) && !texas_land(w->lat[t], w->lon[t]);
 
     /* The relief within ~7 km of each hex, and whether the sea is near: spread
      * hex by hex, so fine hexes see the same hills as coarse ones. */
@@ -217,8 +286,9 @@ void wasteland_dress(World *w)
         }
 
     /* Every old city is a ruin, bombed or not (towns sit on them). */
-    for (int i = 0; i < COUNT(TEXAS_PLACES); i++) {
-        const Place *p = &TEXAS_PLACES[i];
+    for (int i = 0; i < COUNT(TEXAS_PLACES) + COUNT(ABROAD_RUINS); i++) {
+        const Place over = i < COUNT(TEXAS_PLACES) ? TEXAS_PLACES[i] : (Place){ "", ABROAD_RUINS[i - COUNT(TEXAS_PLACES)][0], ABROAD_RUINS[i - COUNT(TEXAS_PLACES)][1], PLACE_TOWN };
+        const Place *p = &over;
         int t = tile_at(w, earth_latlon_to_unit(p->lat, p->lon));
         if (t < 0 || terrain_is_water(w->terrain[t])) continue;
         w->terrain[t] = TERRAIN_RUINS;

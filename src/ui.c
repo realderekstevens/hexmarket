@@ -988,7 +988,7 @@ static void side_panel(App *app)
                 ui_control("TravelHere", 0, CTRL_BUTTON, cu.banned >= 0 ? "Customs won't let you pass" : afford ? "Travel here" : "Not enough coin for the journey",
                            &doTravel, 0, 44, !afford || cu.banned >= 0);
             } else {
-                CLAY_TEXT(ui_str(world_is_wasteland(w) ? "No way to ride there. Water and craters are out of bounds." : "No caravan route reaches this tile."), ui_text(FONT_MEDIUM, 16, dim(NORD11, 230)));
+                CLAY_TEXT(ui_str(w->abroad && w->abroad[t] && !fleet_truck(&app->player) ? "Over the state line. They only let traders with a truck across." : world_is_wasteland(w) ? "No way to get there. Water and craters are out of bounds." : "No caravan route reaches this tile."), ui_text_wrap(FONT_MEDIUM, 16, dim(NORD11, 230)));
             }
             if (here && ci >= 0 && !j->active && !app->viewOnly && world_is_wasteland(w)) fill_button(app, ci, "SideFill", 0, &doFill);
             if (here && !j->active && !app->viewOnly) {
@@ -1247,7 +1247,7 @@ static void newgame_layout(App *app)
     if (worlds[0] < 0) { worlds[0] = 0; n = 1; }
     for (int i = 1; i < MAP_COUNT; i++) if (MAPS[i].world == &WORLD_WASTELAND) worlds[n++] = i;
     static bool townPrev, townNext;
-    int towns = WORLD_WASTELAND.cityCount;
+    int towns = WASTE_TEXAS_TOWNS;     /* you begin in Texas */
     if (townPrev) { townPrev = false; app->startCity = (app->startCity + towns - 1) % towns; }
     if (townNext) { townNext = false; app->startCity = (app->startCity + 1) % towns; }
     if (sel < 0) { sel = 0; for (int k = 1; k < n; k++) if (app->mapSelected == worlds[k]) sel = k; }

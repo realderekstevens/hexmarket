@@ -25,7 +25,17 @@ static void fact(const char *label, Clay_String value)
 }
 
 
-static void vehicle_card(App *app, int i, bool *swap)
+enum { DO_SWAP = 1, DO_BRING, DO_PARK, DO_SELL, DO_WHEEL };
+static struct { int what, i; } g_do;
+
+static void card_button(const char *id, int i, const char *label, int what, bool off)
+{
+    static bool hit[8][MAX_VEHICLES];
+    if (hit[what][i]) { hit[what][i] = false; g_do.what = what; g_do.i = i; }
+    ui_control(id, i, CTRL_BUTTON, label, &hit[what][i], 0, 32, off);
+}
+
+static void vehicle_card(App *app, int i)
 {
     Player *p = &app->player;
     const Vehicle *v = &p->vehicles[i];
@@ -39,7 +49,16 @@ static void vehicle_card(App *app, int i, bool *swap)
         CLAY_TEXT(ui_str(MODELS[v->model].name), ui_text(FONT_BOLD, 17, NORD6));
         CLAY_TEXT(ui_str(v->parked ? "In the garage" : v->driver ? "With a hired driver" : "You're driving it"), ui_text(FONT_REGULAR, 14, v->parked ? dim(NORD4, 160) : NORD13));
         bar(200, vehicle_performance(v), cond_color(vehicle_condition(v) * 100));
-        if (v->parked && base_here(&app->world, p)) ui_control("FleetSwap", i, CTRL_BUTTON, fleet_rolling(p) ? "Take this one instead" : "Take this one", swap, 0, 34, false);
+        if (on) {
+            bool home = base_here(&app->world, p);
+            if (v->parked && home) {
+                card_button("FleetSwap", i, fleet_rolling(p) ? "Take this one instead" : "Take this one", DO_SWAP, false);
+                if (fleet_rolling(p)) card_button("FleetBring", i, ui_fmt("Bring it too (%d d a day)", DRIVER_WAGE).chars, DO_BRING, fleet_rolling(p) >= MAX_CONVOY);
+            }
+            if (!v->parked && v->driver) card_button("FleetWheel", i, "Drive this one", DO_WHEEL, false);
+            if (!v->parked && home && fleet_rolling(p) > 1 && p->base.level) card_button("FleetPark", i, fleet_parked(p) < BASES[p->base.level].spaces ? "Park it" : "No room to park it", DO_PARK, fleet_parked(p) >= BASES[p->base.level].spaces);
+            if (fleet_can_sell(&app->world, p, i)) card_button("FleetSell", i, ui_fmt("Sell it (%s)", ui_thousands(dealer_trade_in(v), " d").chars).chars, DO_SELL, false);
+        }
     }
 }
 
@@ -71,7 +90,8 @@ static void part_row(App *app, int slot, int city, const int makers[2], int *act
 
 static void dealer_card(App *app, const Vehicle *v, int k, int *act)
 {
-    static bool trade[DEALER_LOT], parkIt[DEALER_LOT];
+    static bool trade[DEALER_LOT], parkIt[DEALER_LOT], hire[DEALER_LOT];
+    if (hire[k]) { hire[k] = false; *act = 3; }
     if (trade[k]) { trade[k] = false; *act = 1; }
     if (parkIt[k]) { parkIt[k] = false; *act = 2; }
     Player *p = &app->player;
@@ -89,6 +109,10 @@ static void dealer_card(App *app, const Vehicle *v, int k, int *act)
         const char *no = dealer_problem(&app->world, p, v, BUY_TRADE_IN);
         ui_control("DealTrade", k, CTRL_BUTTON, no ? no : net >= 0 ? ui_fmt("Trade yours in, pay %s", ui_thousands(net, " d").chars).chars : ui_fmt("Trade yours in, get %s", ui_thousands(-net, " d").chars).chars,
                    &trade[k], 0, 36, no != NULL);
+        if (lead >= 0) {
+            no = dealer_problem(&app->world, p, v, BUY_DRIVER);
+            ui_control("DealHire", k, CTRL_BUTTON, no ? no : ui_fmt("Buy it and hire a driver (%d d a day)", DRIVER_WAGE).chars, &hire[k], 0, 36, no != NULL);
+        }
         if (base_here(&app->world, p) && p->base.level) {
             no = dealer_problem(&app->world, p, v, BUY_PARK);
             ui_control("DealPark", k, CTRL_BUTTON, no ? no : "Buy it and park it", &parkIt[k], 0, 36, no != NULL);
@@ -100,21 +124,30 @@ void ui_fleet_layout(App *app)
 {
     Player *p = &app->player;
     const World *w = &app->world;
-    static bool swap[MAX_VEHICLES];
-    for (int i = 0; i < MAX_VEHICLES; i++)
-        if (swap[i]) {
-            swap[i] = false;
-            if (fleet_swap(w, p, i)) { g_show = i; app_log(app, "You take the %s.", MODELS[p->vehicles[i].model].name); app_save(app); }
-            else { app_log(app, "Your load won't fit in that. Put something in store first."); sfx_play(SFX_REFUSE, 0.7f, 1.0f); }
+    if (g_do.what) {
+        int i = g_do.i, what = g_do.what;
+        g_do.what = 0;
+        const char *name = i < p->vehicleCount ? MODELS[p->vehicles[i].model].name : "";
+        bool ok = what == DO_SWAP ? fleet_swap(w, p, i) : what == DO_BRING ? fleet_bring(w, p, i) : what == DO_PARK ? fleet_park(w, p, i) : what == DO_SELL ? fleet_sell(w, p, i) : true;
+        if (what == DO_WHEEL) fleet_take_wheel(w, p, i);
+        if (!ok) { app_log(app, "Your load won't fit without it. Put something in store first."); sfx_play(SFX_REFUSE, 0.7f, 1.0f); }
+        else {
+            app_log(app, what == DO_SWAP ? "You take the %s." : what == DO_BRING ? "The %s comes along, with a driver." : what == DO_PARK ? "The %s is in the garage." : what == DO_SELL ? "The %s is sold." : "You take the wheel of the %s.", name);
+            sfx_play(SFX_METAL, 0.6f, 0.9f);
+            app->journey.planTarget = -1;
+            app_save(app);
         }
+    }
     if (IsKeyPressed(KEY_ESCAPE) || app->journey.active) { app->fleetOpen = false; return; }
-    if (g_show < 0 || g_show >= p->vehicleCount || (p->vehicles[g_show].parked && !base_here(w, p))) g_show = fleet_lead(p);
+    if (g_show < 0 || g_show >= p->vehicleCount || false) g_show = fleet_lead(p);
     int city = app_player_city(app), makers[2] = { 0, 0 }, act = -1;
     if (city >= 0) mechanic_makers(w, city, makers);
     Vehicle lot[DEALER_LOT];
     int lots = city >= 0 ? dealer_lot(w, city, p->day, lot) : 0;
     float sw = GetScreenWidth() / app->uiScale, sh = GetScreenHeight() / app->uiScale;
     float cardW = fminf(lots ? 1380 : 1040, sw - 30);
+    static bool atLot;      /* too narrow for everything: the lot takes the parts' place */
+    bool tight = lots && p->vehicleCount > 1 && cardW < 1300;
     CLAY({ .id = CLAY_ID("FleetShade"),
            .floating = { .attachTo = CLAY_ATTACH_TO_ROOT, .zIndex = 20 },
            .layout = { .sizing = { CLAY_SIZING_FIXED(sw), CLAY_SIZING_FIXED(sh) }, .childAlignment = { .x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER } },
@@ -128,15 +161,16 @@ void ui_fleet_layout(App *app)
                     CLAY_TEXT(g_show >= 0 ? ui_str(MODELS[p->vehicles[g_show].model].name) : CLAY_STRING("Nothing to drive"), ui_text(FONT_BOLD, 28, NORD6));
                 }
                 ui_spacer();
+                if (tight) ui_control("FleetLot", 0, CTRL_TOGGLE, atLot ? "Back to the parts" : "The dealer's lot", &atLot, 180, 40, false);
                 ui_control("FleetClose", 0, CTRL_TOGGLE, "Close", &app->fleetOpen, 110, 40, false);
             }
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 16 } }) {
                 if (p->vehicleCount > 1)
                     CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(224), CLAY_SIZING_FIT(0) }, .childGap = 8, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-                        ui_section_title("YOURS");
-                        for (int i = 0; i < p->vehicleCount; i++) vehicle_card(app, i, &swap[i]);
+                        ui_section_title(fleet_rolling(p) > 1 ? ui_fmt("YOUR CONVOY · %d D A DAY", fleet_upkeep(p)).chars : "YOURS");
+                        for (int i = 0; i < p->vehicleCount; i++) vehicle_card(app, i);
                     }
-                if (g_show >= 0) {
+                if (g_show >= 0 && !(tight && atLot)) {
                     const Vehicle *v = &p->vehicles[g_show];
                     const ModelDef *m = &MODELS[v->model];
                     float perf = vehicle_performance(v);
@@ -154,14 +188,14 @@ void ui_fleet_layout(App *app)
                                   ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 150)));
                     }
                 }
-                if (lots)
-                    CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(320), CLAY_SIZING_FIT(0) }, .childGap = 8, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                if (lots && (!tight || atLot))
+                    CLAY({ .layout = { .sizing = { tight ? CLAY_SIZING_GROW(0) : CLAY_SIZING_FIXED(320), CLAY_SIZING_FIT(0) }, .childGap = 8, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
                         ui_section_title("THE DEALER'S LOT");
                         for (int k = 0; k < lots; k++) {
                             int how = 0;
                             dealer_card(app, &lot[k], k, &how);
-                            if (how && dealer_buy(w, p, &lot[k], how == 1 ? BUY_TRADE_IN : BUY_PARK)) {
-                                app_log(app, how == 1 ? "You drive off in a %s." : "The %s is parked at your place.", MODELS[lot[k].model].name);
+                            if (how && dealer_buy(w, p, &lot[k], how == 1 ? BUY_TRADE_IN : how == 3 ? BUY_DRIVER : BUY_PARK)) {
+                                app_log(app, how == 1 ? "You drive off in a %s." : how == 3 ? "The %s falls in behind you, with a hired driver." : "The %s is parked at your place.", MODELS[lot[k].model].name);
                                 sfx_play(SFX_COIN, 0.8f, 0.8f);
                                 app->journey.planTarget = -1;
                                 app_save(app);

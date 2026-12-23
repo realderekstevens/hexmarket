@@ -24,7 +24,7 @@ typedef struct Ship {
 typedef struct Found { int32_t day; int16_t city; } Found;
 
 /* What you know of a scavenging site (scavenge.h). */
-#define MAX_SITES 320
+#define MAX_SITES 640
 typedef struct SiteState { uint8_t seen, used; int32_t day; } SiteState;   /* searches used, and the day of the last */
 
 /* Your place in Austin (base.h). */
@@ -33,6 +33,7 @@ typedef struct Base { int level; Inventory store; } Base;
 /* A vehicle of the wasteland's: a model and its ten parts (fleet.h). */
 #define VEHICLE_PARTS 10
 #define MAX_VEHICLES 7
+#define MAX_CONVOY 4        /* on the road at once */
 #define DRIVER_WAGE 8       /* d a day */
 typedef struct Vehicle {
     uint8_t model;

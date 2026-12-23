@@ -293,7 +293,15 @@ static FILE *open_header(const char *path, SaveHeader *h, SaveHeaderV4 *x)
  * the missing ones are simply zero. */
 /* Wasteland saves from its coarser hexes (level 10) still load: *town is then
  * the city they were made in (or the first, if on the road), else -1. */
-static FILE *open_checked(const char *path, const World *w, int *version, int *goods, int *town)
+/* What a save from before the states around Texas holds: residents of the first
+ * towns, then a traveller for each of the first factions. */
+static int texas_residents(const World *w) { return w->cityCount > WASTE_TEXAS_TOWNS ? w->cities[WASTE_TEXAS_TOWNS].firstNpc : w->npcCount; }
+static int first_traveller(const World *w)
+{
+    for (int i = 0; i < w->npcCount; i++) if (w->npcs[i].traveller) return i;
+    return w->npcCount;
+}
+static FILE *open_checked(const char *path, const World *w, int *version, int *goods, int *town, bool *texas)
 {
     SaveHeader h, want = header_for(w, SAVE_VERSION);
     SaveHeaderV4 x;
@@ -307,6 +315,9 @@ static FILE *open_checked(const char *path, const World *w, int *version, int *g
         *town = 0;
         for (int c = 0; c < w->cityCount; c++) if (!strcmp(w->cities[c].name, x.place)) *town = c;
     }
+    *texas = x.world == WORLD_ID_WASTELAND && world_id(w) == WORLD_ID_WASTELAND && h.version < 18 &&
+             h.npcCount == texas_residents(w) + WASTE_TEXAS_FACTIONS && h.npcCount < w->npcCount;
+    if (*texas) want.npcCount = h.npcCount;
     if (memcmp(&h, &want, sizeof h) != 0 || x.world != world_id(w)) { fclose(f); return NULL; }
     if (version) *version = (int)h.version;
     *goods = h.goodCount;
@@ -357,7 +368,7 @@ bool save_info(const char *path, SaveInfo *out)
 bool save_peek(const char *path, const World *w, Player *p)
 {
     int goods = 0, town = -1;
-    FILE *f = open_checked(path, w, NULL, &goods, &town);
+    FILE *f = open_checked(path, w, NULL, &goods, &town, &(bool){ false });
     if (!f) return false;
     SavedPlayer sp;
     bool ok = read_player(f, goods, &sp);
@@ -374,8 +385,13 @@ bool save_peek(const char *path, const World *w, Player *p)
 bool save_read(const char *path, World *w, Player *p)
 {
     int version = 0, goods = 0, town = -1;
-    FILE *f = open_checked(path, w, &version, &goods, &town);
+    bool texas = false;
+    FILE *f = open_checked(path, w, &version, &goods, &town, &texas);
     if (!f) return false;
+    const int npcs = texas ? texas_residents(w) + WASTE_TEXAS_FACTIONS : w->npcCount;       /* what the file holds */
+    const int cities = texas ? WASTE_TEXAS_TOWNS : w->cityCount, realms = texas ? WASTE_TEXAS_FACTIONS : w->realmCount;
+    const int shift = texas ? first_traveller(w) - texas_residents(w) : 0;      /* travellers come after all the residents */
+#define NPC_NOW(i) ((i) + (texas && (i) >= npcs - WASTE_TEXAS_FACTIONS ? shift : 0))
     SavedPlayer sp;
     SavedNpc *sn = calloc(w->npcCount ? w->npcCount : 1, sizeof(SavedNpc));
     bool ok = read_player(f, goods, &sp);
@@ -397,7 +413,9 @@ bool save_read(const char *path, World *w, Player *p)
             for (int g = 0; ok && g < GOOD_COUNT; g++) ok = ships[i].hold.count[g] >= 0;
         }
     }
-    for (int i = 0; ok && i < w->npcCount; i++) {
+    for (int i = 0; i < w->npcCount; i++) sn[i].stockDay = -1;      /* anyone the file doesn't know is new */
+    for (int k = 0; ok && k < npcs; k++) {
+        int i = NPC_NOW(k);
         int32_t fields[4] = { 0, 0, 0, -1 };   /* v2 has no mood yet: everyone starts neutral */
         ok = read_record(f, fields, version == 2 ? 2 : 4, sn[i].count, goods);
         sn[i].reputation = fields[0];
@@ -409,8 +427,8 @@ bool save_read(const char *path, World *w, Player *p)
     float (*surplus)[GOOD_COUNT] = calloc(w->cityCount ? w->cityCount : 1, sizeof *surplus);
     int32_t supplyHdr[2] = { sp.day, w->cityCount };
     if (ok && version >= 6) {
-        ok = fread(supplyHdr, sizeof supplyHdr, 1, f) == 1 && supplyHdr[1] == w->cityCount;
-        for (int c = 0; ok && c < w->cityCount; c++) {
+        ok = fread(supplyHdr, sizeof supplyHdr, 1, f) == 1 && supplyHdr[1] == cities;
+        for (int c = 0; ok && c < cities; c++) {
             ok = fread(surplus[c], sizeof(float), (size_t)goods, f) == (size_t)goods;
             for (int g = 0; ok && g < goods; g++) ok = isfinite(surplus[c][g]);
         }
@@ -418,7 +436,7 @@ bool save_read(const char *path, World *w, Player *p)
     float minted[WORLD_MAX_REALMS] = { 0 };
     if (ok && version >= 7) {
         int32_t n = 0;
-        ok = fread(&n, sizeof n, 1, f) == 1 && n == w->realmCount;
+        ok = fread(&n, sizeof n, 1, f) == 1 && n == realms;
         for (int r = 0; ok && r < n; r++) ok = fread(&minted[r], sizeof(float), 1, f) == 1 && isfinite(minted[r]) && minted[r] >= 0;
     }
     uint8_t shut[WORLD_MAX_MINES] = { 0 };
@@ -435,7 +453,7 @@ bool save_read(const char *path, World *w, Player *p)
     int32_t mend[WORLD_MAX_REALMS] = { 0 };
     if (ok && version >= 10) {
         int32_t n = 0;
-        ok = fread(&n, sizeof n, 1, f) == 1 && n == w->realmCount && n <= WORLD_MAX_REALMS;
+        ok = fread(&n, sizeof n, 1, f) == 1 && n == realms && n <= WORLD_MAX_REALMS;
         for (int r = 0; ok && r < n; r++) ok = fread(&mend[r], sizeof mend[r], 1, f) == 1 && mend[r] >= 0 && mend[r] <= 10000;
     }
     int32_t tierN = 0, (*tiers)[4] = NULL;
@@ -547,7 +565,7 @@ bool save_read(const char *path, World *w, Player *p)
         for (int i = 0; i < tierN; i++) {
             int o = tiers[i][0];
             Inventory *inv = o == 0 ? &p->inv : (o >= 1 && o <= p->shipCount) ? &p->ships[o - 1].hold
-                           : (o >= 100 && o - 100 < w->npcCount) ? &w->npcs[o - 100].stock : NULL;
+                           : (o >= 100 && o - 100 < npcs) ? &w->npcs[NPC_NOW(o - 100)].stock : NULL;
             if (inv) inv->fine[tiers[i][1]][tiers[i][2]] = tiers[i][3];
         }
     }

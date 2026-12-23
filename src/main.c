@@ -163,12 +163,13 @@ static void update_plan(App *app)
     int t = app->globe.selectedTile;
     if (j->active || t == j->planTarget) return;
     route_free(&j->plan);
+    int out = fleet_truck(&app->player) ? TRAVEL_OUT : 0;      /* other states let trucks over the line */
     j->planTarget = t;
-    j->planOk = t >= 0 && t != app->player.tile && travel_find_route(&app->world, app->player.tile, t, &j->plan);
+    j->planOk = t >= 0 && t != app->player.tile && travel_find_route_ex(&app->world, app->player.tile, t, out, &j->plan);
     /* The wasteland: is there a quicker way (or the only one) through the green? */
     route_free(&j->hotPlan);
     j->hotOk = world_is_wasteland(&app->world) && t >= 0 && t != app->player.tile &&
-               travel_find_route_ex(&app->world, app->player.tile, t, TRAVEL_HOT, &j->hotPlan) &&
+               travel_find_route_ex(&app->world, app->player.tile, t, TRAVEL_HOT | out, &j->hotPlan) &&
                (!j->planOk || j->hotPlan.days < j->plan.days * 0.93f);
     /* Voyages to a town, for each ship lying where the caravan is. */
     const Player *p = &app->player;
@@ -554,9 +555,9 @@ static struct {
     const Npc *style;
     uint32_t seed;
     Figure3D you;
-    Animal3D pack[3];
+    Animal3D pack[MAX_CONVOY];
     int packCount;
-    AnimalKind kinds[3];
+    AnimalKind kinds[MAX_CONVOY];
 } g_trav;
 
 static void traveller_sync(const App *app)
@@ -577,10 +578,10 @@ static void traveller_sync(const App *app)
         g_trav.built = true;
     }
     /* One animal per packhorse or camel you own, up to three: horses first. */
-    AnimalKind want[3];
+    AnimalKind want[MAX_CONVOY];
     int n = 0;
     int lead = fleet_lead(&app->player);
-    for (int k = -1; k < app->player.vehicleCount && n < 3; k++) {      /* yours first, then the drivers' */
+    for (int k = -1; k < app->player.vehicleCount && n < MAX_CONVOY; k++) {      /* yours first, then the drivers' */
         int v = k < 0 ? lead : k;
         if (v < 0 || (k >= 0 && k == lead) || app->player.vehicles[v].parked) continue;
         want[n++] = (AnimalKind)(VEHICLE_BIKE + app->player.vehicles[v].model);
@@ -633,7 +634,7 @@ MapDef MAPS[] = {
       9, WORLD_IMPLICIT, &REGION_TEXAS },
     { "Texas: level 10", "Texas on ~7 km hexes, from the 1-arcminute elevation data, with its 100 largest cities.",
       10, WORLD_IMPLICIT, &REGION_TEXAS },
-    { "Apocalypse Trader Tycoon", "Texas about 25 years after the bombs, on ~1.7 km hexes: craters, hot zones, ruins and the roads that are left. Trade scrap and parts from town to town by dirt bike.",
+    { "Apocalypse Trader Tycoon", "Texas and the states next door about 25 years after the bombs, on ~1.7 km hexes: craters, hot zones, ruins and the roads that are left. Trade scrap and parts from town to town by dirt bike.",
       12, WORLD_IMPLICIT, &REGION_WASTELAND, &WORLD_WASTELAND },
 };
 
@@ -1235,6 +1236,13 @@ int main(void)
         app.player.fuel = fleet_tank(&app.player);
         fleet_fit(&app.world, &app.player);
     }
+    if (getenv("HEXMARKET_CONVOY") && app.screen == SCREEN_GAME)    /* =<model>: another behind you, with a driver */
+        for (const char *c = getenv("HEXMARKET_CONVOY"); *c && fleet_rolling(&app.player) < MAX_CONVOY; c++) {
+            Vehicle v = vehicle_new((VehicleModel)((*c - '0') % VEH_MODELS));
+            v.driver = true;
+            fleet_add(&app.player, v);
+            fleet_fit(&app.world, &app.player);
+        }
     if (getenv("HEXMARKET_FLEET") && app.screen == SCREEN_GAME) app.fleetOpen = true;
     /* HEXMARKET_HOME=<level> opens your place in Austin, bought up to that level. */
     if (getenv("HEXMARKET_HOME") && app.screen == SCREEN_GAME) {

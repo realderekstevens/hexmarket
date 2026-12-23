@@ -81,13 +81,23 @@ int   fleet_add(Player *p, Vehicle v);
 /* Swaps what you drive for vehicle i in the garage. Austin only. */
 bool  fleet_swap(const World *w, Player *p, int i);
 
+/* The convoy: others of yours come along with a hired driver each, for a wage a
+ * day. From the garage; back into it; or sold at a dealer's. The last vehicle
+ * you have on the road can't be parked or sold. */
+bool  fleet_bring(const World *w, Player *p, int i);
+bool  fleet_park(const World *w, Player *p, int i);
+bool  fleet_can_sell(const World *w, const Player *p, int i);
+bool  fleet_sell(const World *w, Player *p, int i);
+/* Change seats: you drive i, and your vehicle gets its driver. */
+void  fleet_take_wheel(const World *w, Player *p, int i);
+
 /* The dealer at a faction's seat: three vehicles, others every two weeks. */
 #define DEALER_LOT 3
 bool  dealer_here(const World *w, int city);
 int   dealer_lot(const World *w, int city, int day, Vehicle out[DEALER_LOT]);
 int   dealer_price(const Vehicle *v);
 int   dealer_trade_in(const Vehicle *v);        /* what yours brings */
-typedef enum BuyHow { BUY_TRADE_IN, BUY_PARK } BuyHow;
+typedef enum BuyHow { BUY_TRADE_IN, BUY_PARK, BUY_DRIVER } BuyHow;     /* ..., or hire someone to drive it behind you */
 /* NULL if it goes, else why not. */
 const char *dealer_problem(const World *w, const Player *p, const Vehicle *v, BuyHow how);
 bool  dealer_buy(const World *w, Player *p, const Vehicle *v, BuyHow how);

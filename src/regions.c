@@ -239,14 +239,19 @@ static const Place CRATERS[] = {
     { "Amarillo Glass",     35.32f, -101.56f, PLACE_CRATER },
     { "El Paso Crater",     31.82f, -106.40f, PLACE_CRATER },
     { "Abilene Hole",       32.42f,  -99.84f, PLACE_CRATER },
+    { "Oklahoma Pity",      35.44f,  -97.42f, PLACE_CRATER },
+    { "Albuglassy",         35.06f, -106.58f, PLACE_CRATER },
+    { "New Orleans Hole",   29.96f,  -90.10f, PLACE_CRATER },
+    { "Shreveport Crater",  32.50f,  -93.68f, PLACE_CRATER },
+    { "Less Rock",          34.84f,  -92.22f, PLACE_CRATER },
 };
 
 const MapRegion REGION_WASTELAND = {
     "Texas, After",
-    "About 25 years after the bombs. Grey hexes are pavement and pale ones dirt road. Green is hot: go around it.",
+    "About 25 years after the bombs, and the states next door, for those with a truck. Grey hexes are pavement and pale ones dirt road. Green is hot: go around it.",
     "Big trading towns", NULL,
-    25.8f, 36.5f, -106.7f, -93.5f,
-    30.6f, -99.9f,
+    25.8f, 37.0f, -109.1f, -89.0f,
+    31.4f, -99.2f,
     CRATERS, (int)(sizeof(CRATERS) / sizeof(CRATERS[0])),
-    texas_land, 20, 2.0f, .startDistK = 1.37f, .cutLand = true, .placesInPlay = true,
+    frontier_land, 20, 2.0f, .startDistK = 1.37f, .cutLand = true, .placesInPlay = true,
 };

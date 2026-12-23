@@ -103,6 +103,8 @@ bool travel_find_route_ex(const World *w, int from, int to, int flags, Route *ou
     if (from < 0 || to < 0 || (own ? w->def->tileDays[w->terrain[to]] : travel_tile_days(w->terrain[to])) < 0) return false;
     bool hotOk = (flags & TRAVEL_HOT) != 0;
     if (!hotOk && w->terrain[to] == TERRAIN_HOT_ZONE) return false;
+    bool outOk = (flags & TRAVEL_OUT) || !w->abroad || w->abroad[from];
+    if (!outOk && w->abroad[to]) return false;
     if (from == to) {
         out->tiles = malloc(sizeof(int));
         out->tiles[0] = from;
@@ -141,6 +143,7 @@ bool travel_find_route_ex(const World *w, int from, int to, int flags, Route *ou
             if (closed[nb]) continue;
             if ((flags & TRAVEL_LAND_ONLY) && terrain_is_water(w->terrain[nb])) continue;
             if (!hotOk && w->terrain[nb] == TERRAIN_HOT_ZONE) continue;
+            if (!outOk && w->abroad[nb]) continue;
             float cost = (flags & TRAVEL_NO_ROADS) ? travel_step_days(w, w->terrain[nb]) : travel_tile_step(w, nb);
             if (cost < 0) continue;
             if (w->terrain[nb] == TERRAIN_HOT_ZONE) cost *= TRAVEL_HOT_SHY;    /* only where it saves real time */

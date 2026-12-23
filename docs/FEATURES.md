@@ -372,7 +372,7 @@ Everything the game does today, in the order it was built. The [README](../READM
   and woods, heath on the sandy northern plain, coastal marsh and fens, and
   boreal forest with bogs, in patches from smooth noise.
 
-## Apocalypse Trader Tycoon (in progress)
+## Apocalypse Trader Tycoon
 
 A third world beside the Hanse and Earth: Texas about 25 years after the
 bombs, on 203,599 hexes of ~1.7 km (level 12; `src/wasteland.c`, `src/world_wasteland.c`).
@@ -418,3 +418,12 @@ bombs, on 203,599 hexes of ~1.7 km (level 12; `src/wasteland.c`, `src/world_wast
   down but never strands you. Every town has a mechanic stocking two makers;
   parts you find can be fitted anywhere, and tape holds for a while. Dealers at
   the faction seats take yours in part exchange.
+- **The convoy** (`src/fleet.c`): up to four of your vehicles on the road at
+  once, the others with hired drivers at 8 d a day each. Their loads, grids and
+  tanks add up, and the slowest sets the pace. Bring them from the garage or
+  hire a driver at the dealer's when you buy.
+- **The states next door**: Oklahoma, New Mexico, Louisiana and Arkansas, with
+  four more factions, 22 towns, five craters and twice the scavenging sites.
+  The line is closed until you own a truck, and always open on the way home.
+  The map is 452,810 hexes. Older saves carry on in the same town; which sites
+  you'd seen starts afresh.

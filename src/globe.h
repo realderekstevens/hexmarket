@@ -73,7 +73,7 @@ typedef struct Globe {
     int hoverTile;          /* -1 when the pointer is off the globe */
     bool cursorHeld;        /* screenshots: the mouse is held at a position, count it on screen */
 #define GLOBE_MAX_CITY_HITS 64
-    Rectangle siteHit[320];  /* and of each scavenging site's marker */
+    Rectangle siteHit[640];  /* and of each scavenging site's marker */
     Rectangle cityHit[GLOBE_MAX_CITY_HITS];  /* screen area of each town's dot and name, last frame (0 = not shown) */
     int selectedTile;       /* -1 when nothing selected */
     bool selectionChanged;  /* set for one frame after a click selects */

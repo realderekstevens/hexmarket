@@ -28,10 +28,11 @@ bool  travel_find_route(const World *w, int from, int to, Route *out);
 #define TRAVEL_ROAD_FACTOR 0.5f
 /* Days to enter a tile, its road included. */
 float travel_tile_step(const World *w, int tile);
-enum { TRAVEL_NO_ROADS = 1, TRAVEL_LAND_ONLY = 2, TRAVEL_HOT = 4 };
+enum { TRAVEL_NO_ROADS = 1, TRAVEL_LAND_ONLY = 2, TRAVEL_HOT = 4, TRAVEL_OUT = 8 };
 #define TRAVEL_HOT_SHY 2.0f     /* a hot hex counts for this many when choosing the way */
 /* travel_find_route with flags: ignore roads, or keep off the water (for
- * laying roads). Hot zones are only crossed with TRAVEL_HOT. */
+ * laying roads). Hot zones are only crossed with TRAVEL_HOT, and the Texas
+ * line with TRAVEL_OUT (or if you're already over it). */
 bool  travel_find_route_ex(const World *w, int from, int to, int flags, Route *out);
 /* Lay the world's roads (WorldDef.roads) over the land. */
 void  travel_build_roads(World *w);

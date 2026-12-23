@@ -275,6 +275,7 @@ static void world_populate(World *w, const WorldDef *def, uint32_t seed)
         if (terrain_is_water(w->terrain[i])) continue;
         float best = def->realmReachDeg;
         for (int c = 0; c < w->cityCount; c++) {
+            if (w->abroad && w->abroad[i] != w->abroad[w->cities[c].tile]) continue;    /* the state line holds */
             float a = angle_deg(w->tiles[i].center, w->tiles[w->cities[c].tile].center);
             if (a < best) { best = a; w->realm[i] = (int8_t)w->cities[c].realm; }
         }
@@ -827,7 +828,7 @@ void world_free(World *w)
     free(w->grid);
     free(w->tiles); free(w->terrain); free(w->lat); free(w->lon);
     free(w->elevation); free(w->precip); free(w->realm); free(w->city); free(w->river); free(w->estuary);
-    free(w->coast); free(w->borders); free(w->npcs); free(w->sites);
+    free(w->coast); free(w->borders); free(w->npcs); free(w->sites); free(w->abroad);
     people_free(w);
     shipping_free(w);
     for (int i = 0; i < w->roadPathCount; i++) free(w->roadPaths[i].tiles);

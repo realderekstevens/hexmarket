@@ -61,6 +61,8 @@ typedef enum WorldDetail {
 
 #define WORLD_MAX_REALMS 16
 #define WORLD_MAX_CITIES 64
+#define WASTE_TEXAS_TOWNS 24    /* the wasteland's first towns are Texas's, ... */
+#define WASTE_TEXAS_FACTIONS 6  /* and its first factions; saves before version 18 have only these */
 
 typedef struct Realm {
     const char *name;
@@ -227,6 +229,7 @@ struct World {
 
     Npc *npcs;
     int npcCount;
+    unsigned char *abroad;  /* the wasteland: 1 = over the Texas line (TRAVEL_OUT), else NULL */
     struct Site *sites; int siteCount;        /* places to scavenge (scavenge.h) */
     struct Person *people;  /* the townspeople, town by town (people.h); not saved */
     int peopleCount;

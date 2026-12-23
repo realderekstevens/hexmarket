@@ -248,6 +248,74 @@ bool fleet_swap(const World *w, Player *p, int i)
     return true;
 }
 
+bool fleet_bring(const World *w, Player *p, int i)
+{
+    if (!base_here(w, p) || i < 0 || i >= p->vehicleCount || !p->vehicles[i].parked || fleet_rolling(p) >= MAX_CONVOY) return false;
+    p->vehicles[i].driver = fleet_lead(p) >= 0;
+    unpark(p, i);
+    fleet_fit(w, p);
+    return true;
+}
+
+/* Somebody of the road party is always you. */
+static void take_seat(Player *p)
+{
+    int lead = fleet_lead(p);
+    if (lead >= 0) p->vehicles[lead].driver = false;
+}
+
+bool fleet_park(const World *w, Player *p, int i)
+{
+    if (!base_here(w, p) || i < 0 || i >= p->vehicleCount || p->vehicles[i].parked || fleet_rolling(p) < 2 ||
+        fleet_parked(p) >= BASES[p->base.level].spaces) return false;
+    static Player t;
+    t = *p;
+    park(&t, i);
+    if (!fleet_load_fits(&t)) return false;
+    *p = t;
+    take_seat(p);
+    fleet_fit(w, p);
+    return true;
+}
+
+static void drop(Player *p, int i)
+{
+    for (int k = i; k + 1 < p->vehicleCount; k++) p->vehicles[k] = p->vehicles[k + 1];
+    p->vehicleCount--;
+}
+
+bool fleet_can_sell(const World *w, const Player *p, int i)
+{
+    int city = p->tile >= 0 ? w->city[p->tile] : -1;
+    if (!dealer_here(w, city) || i < 0 || i >= p->vehicleCount) return false;
+    if (p->vehicles[i].parked) return base_here(w, p);
+    if (fleet_rolling(p) < 2) return false;
+    static Player t;
+    t = *p;
+    drop(&t, i);
+    return fleet_load_fits(&t);
+}
+
+bool fleet_sell(const World *w, Player *p, int i)
+{
+    if (!fleet_can_sell(w, p, i)) return false;
+    inv_receive(&p->inv, dealer_trade_in(&p->vehicles[i]), GOOD_SILVER_DOLLAR);
+    drop(p, i);
+    take_seat(p);
+    p->fuel = fminf(p->fuel, fleet_tank(p));
+    fleet_fit(w, p);
+    return true;
+}
+
+void fleet_take_wheel(const World *w, Player *p, int i)
+{
+    int lead = fleet_lead(p);
+    if (i < 0 || i >= p->vehicleCount || p->vehicles[i].parked || i == lead) return;
+    if (lead >= 0) p->vehicles[lead].driver = true;
+    p->vehicles[i].driver = false;
+    fleet_fit(w, p);
+}
+
 /* ------------------------------------------------------------ dealers */
 
 bool dealer_here(const World *w, int city) { return world_is_wasteland(w) && city >= 0 && w->cities[city].capital; }
@@ -276,6 +344,9 @@ const char *dealer_problem(const World *w, const Player *p, const Vehicle *v, Bu
         t.vehicles[lead] = *v;
         t.vehicles[lead].driver = false;
         if (!fleet_load_fits(&t)) return "Your load won't fit in it";
+    } else if (how == BUY_DRIVER) {
+        if (fleet_rolling(p) >= MAX_CONVOY) return "Your convoy's long enough";
+        if (p->vehicleCount >= MAX_VEHICLES) return "You own enough";
     } else {
         if (!base_here(w, p) || !p->base.level) return "Nowhere to park it";
         if (fleet_parked(p) >= BASES[p->base.level].spaces) return "Your place is full";
@@ -295,6 +366,7 @@ bool dealer_buy(const World *w, Player *p, const Vehicle *v, BuyHow how)
         p->fuel = fminf(p->fuel, fleet_tank(p));
     } else {
         bought.parked = how == BUY_PARK;
+        bought.driver = how == BUY_DRIVER && lead >= 0;
         fleet_add(p, bought);
     }
     if (cost > 0 && !inv_pay(&p->inv, cost)) return false;

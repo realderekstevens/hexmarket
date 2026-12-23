@@ -9,6 +9,7 @@
 #include "scavenge.h"
 #include "base.h"
 #include "fleet.h"
+#include "raymath.h"
 #include "supply.h"
 #include "travel.h"
 #include "workshop.h"
@@ -34,7 +35,7 @@ int main(int argc, char **argv)
     static World w;
     CHECK(world_build_regional(&w, &WORLD_WASTELAND, 1.0f, 1300u), "the wasteland builds");
     if (failures) return 1;
-    CHECK(world_is_wasteland(&w) && w.island && w.realmCount == 6 && w.cityCount == 24, "6 factions, 24 towns");
+    CHECK(world_is_wasteland(&w) && w.island && w.realmCount == 10 && w.cityCount == 46, "10 factions, 46 towns");
 
     /* The map: every terrain it uses has a cost, and the landmarks are there. */
     int kinds[TERRAIN_COUNT] = { 0 };
@@ -56,7 +57,7 @@ int main(int argc, char **argv)
               fabsf(w.lat[city->tile] - city->lat) + fabsf(w.lon[city->tile] - city->lon) < 0.5f, "%s is where it should be", city->name);
         for (int e = 0; e < c; e++) CHECK(w.cities[e].tile != city->tile, "%s and %s share a hex", city->name, w.cities[e].name);
         Route r;
-        bool ok = travel_find_route(&w, w.cities[austin].tile, city->tile, &r);
+        bool ok = travel_find_route_ex(&w, w.cities[austin].tile, city->tile, TRAVEL_OUT, &r);
         CHECK(ok, "you can ride from Austin to %s", city->name);
         if (!ok) continue;
         for (int i = 1; i < r.count; i++) {
@@ -151,7 +152,8 @@ int main(int argc, char **argv)
         #pragma omp parallel for schedule(dynamic)
         for (int e = 0; e < w.cityCount; e++) {
             Route r;
-            if (e == c || !travel_find_route(&w, w.cities[c].tile, w.cities[e].tile, &r)) continue;
+            if (e == c || Vector3Distance(w.tiles[w.cities[c].tile].center, w.tiles[w.cities[e].tile].center) / w.radius * 6371 > 430) continue;     /* beyond any tank */
+            if (!travel_find_route_ex(&w, w.cities[c].tile, w.cities[e].tile, TRAVEL_OUT, &r)) continue;
             RidePlan rp = ride_plan(&w, &rider, &r);
             #pragma omp critical
             if (!rp.pushed && (rp.gas < best || (rp.gas == best && e < near))) { best = rp.gas; near = e; }
@@ -163,7 +165,7 @@ int main(int argc, char **argv)
         if (prices && near >= 0) printf("  %-15s pump %2d d, %.1f gal to %s\n", w.cities[c].name, pump, best, w.cities[near].name);
     }
     Route far;
-    CHECK(travel_find_route(&w, rider.tile, w.cities[town(&w, "Dalheart")].tile, &far), "Austin to Dalheart");
+    CHECK(travel_find_route_ex(&w, rider.tile, w.cities[town(&w, "Dalheart")].tile, TRAVEL_OUT, &far), "Austin to Dalheart");
     RidePlan full = ride_plan(&w, &rider, &far);
     CHECK(full.pushed > 0 && full.pushFrom > 40 && full.days > far.days * 1.5f, "Dalheart is beyond one tank: push from hex %d", full.pushFrom);
     rider.inv.count[GOOD_GASOLINE] = 12;
@@ -203,19 +205,19 @@ int main(int argc, char **argv)
         if (ring) hot = t;
     }
     Route in, out;
-    CHECK(hot >= 0 && !travel_find_route(&w, rider.tile, hot, &in), "nobody rides into the green by accident");
-    CHECK(travel_find_route_ex(&w, rider.tile, hot, TRAVEL_HOT, &in), "but you can on purpose");
+    CHECK(hot >= 0 && !travel_find_route_ex(&w, rider.tile, hot, TRAVEL_OUT, &in), "nobody rides into the green by accident");
+    CHECK(travel_find_route_ex(&w, rider.tile, hot, TRAVEL_HOT | TRAVEL_OUT, &in), "but you can on purpose");
     RidePlan inPlan = ride_plan(&w, &rider, &in);
     CHECK(inPlan.hot >= 4 && inPlan.iodine >= 1 && inPlan.iodine <= 4, "in and out: %d hot hexes, %d boxes", inPlan.hot, inPlan.iodine);
-    CHECK(travel_find_route_ex(&w, hot, rider.tile, TRAVEL_HOT, &out) && ride_plan(&w, &rider, &out).iodine == 0, "coming out needs none");
+    CHECK(travel_find_route_ex(&w, hot, rider.tile, TRAVEL_HOT | TRAVEL_OUT, &out) && ride_plan(&w, &rider, &out).iodine == 0, "coming out needs none");
     route_free(&in); route_free(&out);
     int cuts = 0;
     #pragma omp parallel for schedule(dynamic)
     for (int a = 0; a < w.cityCount; a++)
         for (int b = 0; b < a; b++) {
             Route safe, green;
-            if (!travel_find_route(&w, w.cities[a].tile, w.cities[b].tile, &safe)) continue;
-            if (travel_find_route_ex(&w, w.cities[a].tile, w.cities[b].tile, TRAVEL_HOT, &green)) {
+            if (!travel_find_route_ex(&w, w.cities[a].tile, w.cities[b].tile, TRAVEL_OUT, &safe)) continue;
+            if (travel_find_route_ex(&w, w.cities[a].tile, w.cities[b].tile, TRAVEL_HOT | TRAVEL_OUT, &green)) {
                 #pragma omp critical
                 {
                 CHECK(green.days < safe.days + 0.02f, "the green way is never the longer one");
@@ -231,14 +233,35 @@ int main(int argc, char **argv)
         }
     CHECK(cuts > 0, "some rides are shorter through the green (%d)", cuts);
 
+    /* The state line: closed without a truck, open with one, and always open from outside. */
+    int abroad = 0, santa = town(&w, "Santa Fade");
+    for (int c = 0; c < w.cityCount; c++) {
+        CHECK((w.abroad[w.cities[c].tile] != 0) == (c >= WASTE_TEXAS_TOWNS), "%s is on its side of the line", w.cities[c].name);
+        CHECK((w.cities[c].realm >= WASTE_TEXAS_FACTIONS) == (c >= WASTE_TEXAS_TOWNS), "%s has a faction from there", w.cities[c].name);
+        abroad += c >= WASTE_TEXAS_TOWNS;
+    }
+    CHECK(abroad >= 20, "%d towns over the line", abroad);
+    Route line;
+    CHECK(!travel_find_route_ex(&w, w.cities[austin].tile, w.cities[santa].tile, 0, &line), "no bikes over the line");
+    CHECK(travel_find_route_ex(&w, w.cities[santa].tile, w.cities[austin].tile, 0, &line), "but you can always come home");
+    route_free(&line);
+    #pragma omp parallel for schedule(dynamic)
+    for (int c = 0; c < WASTE_TEXAS_TOWNS; c++) {
+        Route in;
+        bool ok = travel_find_route_ex(&w, w.cities[austin].tile, w.cities[c].tile, 0, &in);
+        #pragma omp critical
+        CHECK(ok, "%s can be reached without leaving Texas", w.cities[c].name);
+        if (ok) route_free(&in);
+    }
+
     /* Scavenging: sites everywhere, all reachable, and a dump near every town. */
     int kinds2[SITE_KIND_COUNT] = { 0 }, hotSites = 0;
-    CHECK(w.siteCount > 180 && w.siteCount <= MAX_SITES, "%d sites", w.siteCount);
+    CHECK(w.siteCount > 400 && w.siteCount <= MAX_SITES, "%d sites", w.siteCount);
     int blocked = 0;
     #pragma omp parallel for schedule(dynamic) reduction(+:blocked)
     for (int i = 0; i < w.siteCount; i++) {
         Route r;
-        if (!travel_find_route_ex(&w, w.cities[austin].tile, w.sites[i].tile, w.sites[i].hot ? TRAVEL_HOT : 0, &r)) blocked++;
+        if (!travel_find_route_ex(&w, w.cities[austin].tile, w.sites[i].tile, TRAVEL_OUT | (w.sites[i].hot ? TRAVEL_HOT : 0), &r)) blocked++;
         else route_free(&r);
     }
     CHECK(blocked == 0, "%d sites can't be reached", blocked);
@@ -254,7 +277,7 @@ int main(int argc, char **argv)
         int d = -1;
         for (int i = 0; i < w.siteCount; i++) if (w.sites[i].town == c) d = i;
         Route go;
-        CHECK(d >= 0 && travel_find_route(&w, w.cities[c].tile, w.sites[d].tile, &go), "%s has a dump", w.cities[c].name);
+        CHECK(d >= 0 && travel_find_route_ex(&w, w.cities[c].tile, w.sites[d].tile, TRAVEL_OUT, &go), "%s has a dump", w.cities[c].name);
         RidePlan rp = ride_plan(&w, &rider, &go);
         CHECK(!rp.pushed && rp.gas < RIDE_TANK / 2, "%s's dump is there and back on a tank", w.cities[c].name);
         route_free(&go);
@@ -424,11 +447,23 @@ int main(int argc, char **argv)
     dr.inv.count[GOOD_SCRAP] = 1;
     CHECK(fleet_swap(&w, &dr, 1) && fleet_lead(&dr) == 1 && dr.vehicles[0].fuel == 10 && dr.fuel == 0 && inv_capacity(&dr.inv) == 80, "swapped, and the gas stays in the truck");
     CHECK(fleet_swap(&w, &dr, 0) && dr.fuel == 10, "and back");
+    /* The convoy: a second vehicle with a hired driver. */
+    float gas1 = fleet_gas(&dr);
+    int up1 = fleet_upkeep(&dr), cap1 = inv_capacity(&dr.inv);
+    CHECK(fleet_bring(&w, &dr, 1) && fleet_rolling(&dr) == 2 && fleet_lead(&dr) == 0 && dr.vehicles[1].driver, "the bike comes along behind");
+    CHECK(fleet_upkeep(&dr) == up1 + DRIVER_WAGE + MODELS[VEH_XR400].upkeep && inv_capacity(&dr.inv) == cap1 + 60 && fleet_gas(&dr) > gas1 && dr.pack.binCount == 2, "it costs a wage and gas, and carries its share");
+    fleet_take_wheel(&w, &dr, 1);
+    CHECK(fleet_lead(&dr) == 1 && dr.vehicles[0].driver, "you can change seats");
+    fleet_take_wheel(&w, &dr, 0);
+    CHECK(fleet_park(&w, &dr, 1) && fleet_rolling(&dr) == 1 && !fleet_park(&w, &dr, 0), "back in the garage, but never your last one");
+    CHECK(!dealer_problem(&w, &dr, &pickup, BUY_DRIVER) && dealer_buy(&w, &dr, &pickup, BUY_DRIVER) && fleet_rolling(&dr) == 2, "or buy one and hire a driver on the spot");
+    int purseWas = inv_purse(&dr.inv);
+    CHECK(fleet_sell(&w, &dr, 2) && inv_purse(&dr.inv) == purseWas + dealer_trade_in(&pickup) && dr.vehicleCount == 2 && !fleet_sell(&w, &dr, 0), "sold again, at a loss");
     /* A better vehicle earns its keep: a load of tires to Dalheart. */
     twin = dr;
     twin.vehicleCount = 1; twin.vehicles[0] = sound; twin.fuel = RIDE_TANK; twin.inv.count[GOOD_SCRAP] = 0;
     dr.fuel = fleet_tank(&dr);
-    CHECK(travel_find_route(&w, dr.tile, w.cities[town(&w, "Dalheart")].tile, &far), "Austin to Dalheart again");
+    CHECK(travel_find_route_ex(&w, dr.tile, w.cities[town(&w, "Dalheart")].tile, TRAVEL_OUT, &far), "Austin to Dalheart again");
     RidePlan byBike = ride_plan(&w, &twin, &far), byTruck = ride_plan(&w, &dr, &far);
     route_free(&far);
     CHECK(byBike.pushed > 0 && byTruck.gas > byBike.gas && byTruck.pushed < byBike.pushed * 3 / 4 && byTruck.days < byBike.days, "the pickup drinks more but goes further (%.1f and %.1f gal)", byBike.gas, byTruck.gas);

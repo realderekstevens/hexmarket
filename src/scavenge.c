@@ -162,9 +162,9 @@ void scavenge_build(World *w)
         if (n) add_site(w, pick[next(&rng) % (uint32_t)n], SITE_DUMP, c, next(&rng));
     }
     for (int k = SITE_DUMP + 1; k < SITE_KIND_COUNT; k++) {
-        int n = 0;
+        int n = 0, count = KINDS[k].count * 2;     /* the table's for Texas; next door has as many again */
         for (int t = 0; t < w->tileCount; t++) if (reach[t] && suits(w, t, KINDS[k].ground)) pick[n++] = t;
-        for (int made = 0, tries = 0; n && made < KINDS[k].count && tries < KINDS[k].count * 60 && w->siteCount < MAX_SITES; tries++) {
+        for (int made = 0, tries = 0; n && made < count && tries < count * 60 && w->siteCount < MAX_SITES; tries++) {
             int t = pick[next(&rng) % (uint32_t)n];
             if (crowded(w, t, KINDS[k].ground == IN_OPEN ? 14 : 6, 5)) continue;
             add_site(w, t, (SiteKind)k, -1, next(&rng));

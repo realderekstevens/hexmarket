@@ -860,7 +860,7 @@ void globe_update(Globe *g, const World *w, bool pointerBlocked, float dt)
             g->hoverTile = w->cities[c].tile;
             if (w->grid) g->hoverCell = geogrid_locate(w->grid, w->tiles[g->hoverTile].center);
         }
-        for (int i = 0; !onTown && i < w->siteCount && i < 320; i++) {
+        for (int i = 0; !onTown && i < w->siteCount && i < 640; i++) {
             if (g->siteHit[i].width <= 0 || !CheckCollisionPointRec(mouse, g->siteHit[i])) continue;
             g->hoverTile = w->sites[i].tile;
             if (w->grid) g->hoverCell = geogrid_locate(w->grid, w->tiles[g->hoverTile].center);
@@ -1065,7 +1065,7 @@ void globe_draw_sites(Globe *g, const World *w, const unsigned char *state, Font
     float alt = g->distance / w->radius - 1.0f;
     float k = Clamp(0.05f / fmaxf(alt, 1e-4f), 0.45f, 1.0f) * s;     /* smaller from afar */
     Rectangle screen = { -20, -20, GetScreenWidth() + 40.0f, GetScreenHeight() + 40.0f };
-    for (int i = 0; i < w->siteCount && i < 320; i++) {
+    for (int i = 0; i < w->siteCount && i < 640; i++) {
         g->siteHit[i] = (Rectangle){ 0 };
         if (!state[i]) continue;
         const Site *site = &w->sites[i];

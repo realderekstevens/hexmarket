@@ -10,7 +10,8 @@
 #define B(t, p) { TAG_##t, p }
 #define END_BIAS { -1, 0 }
 
-enum { W_COOP, W_GULF, W_PINEY, W_WIND, W_RIO, W_PERMIAN, W_COUNT };
+enum { W_COOP, W_GULF, W_PINEY, W_WIND, W_RIO, W_PERMIAN,
+       W_SOONER, W_DESERT, W_BAYOU, W_OZARK, W_COUNT };     /* the last four over the line */
 
 /* look: a portrait style (looks.c, in Earth's realm order). Then the toll,
  * d per 40 miles (TRAVEL_TOLL_KM) of pavement. */
@@ -33,6 +34,18 @@ static const RealmDef FACTIONS[W_COUNT] = {
     [W_PERMIAN] = { "Permian Riders", { 214, 110, 90, 255 },
         { B(DRINK, 25), B(FOOD, 20), B(BOOK, 10) },
         { "Slim", "Dusty", "Roxanne", "Tex", "Juanita", "Hoss", "Billie", "Rusty", "Faye", "Cash", "Maybelle", "Diego" }, R_FRANCE, 5, 0 },
+    [W_SOONER] = { "Sooner Salvage", { 222, 150, 90, 255 },
+        { B(FOOD, 20), B(DRINK, 20), B(CLOTH, 15) },
+        { "Woody", "Reba", "Garth", "Wilma", "Otto", "Vince", "Lottie", "Merle", "Patty", "Troy", "Oleta", "Dewey" }, R_ENGLAND, 4, 0 },
+    [W_DESERT] = { "High Desert Union", { 104, 186, 196, 255 },
+        { B(FUEL, 30), B(FOOD, 25), B(DRINK, 25) },
+        { "Consuelo", "Walt", "Ansel", "Georgia", "Benito", "Jesse", "Pilar", "Ezra", "Saul", "Lupe", "Orlando", "Mesa" }, R_ITALY, 5, 0 },
+    [W_BAYOU] = { "Bayou Parishes", { 128, 168, 104, 255 },
+        { B(CAR_PART, 25), B(ELECTRONICS, 25), B(METAL, 15) },
+        { "Beauregard", "Clothilde", "Remy", "Evangeline", "Antoine", "Zelda", "Hippolyte", "Fleur", "Alcide", "Mirelle", "Gaston", "Delphine" }, R_FRANCE, 4, 0 },
+    [W_OZARK] = { "Ozark Hollers", { 198, 122, 146, 255 },
+        { B(ELECTRONICS, 25), B(FUEL, 20), B(LUXURY, 20) },
+        { "Jedediah", "Maude", "Silas", "Clementine", "Abner", "Tulip", "Virgil", "Hazel", "Homer", "Iva", "Orval", "Bess" }, R_HRE, 3, 0 },
 };
 
 /* No populations yet: the townspeople's classes are the Hanse's, not these. */
@@ -61,6 +74,29 @@ static const CityDef TOWNS[] = {
     { "Saint Angelo",   31.46f, -100.44f, W_PERMIAN },
     { "Fort Stocked",   30.89f, -102.88f, W_PERMIAN },          /* Fort Stockton */
     { "Marfa Lights",   30.31f, -104.02f, W_PERMIAN },
+    /* Over the line. New towns go last: saves count on the order of the first 24. */
+    { "Tulsa Crude",    36.15f,  -95.99f, W_SOONER, true },     /* Tulsa */
+    { "Lawless",        34.60f,  -98.40f, W_SOONER },           /* Lawton */
+    { "Ardless",        34.17f,  -97.13f, W_SOONER },           /* Ardmore */
+    { "Enid Still",     36.40f,  -97.88f, W_SOONER },
+    { "McAlarmed",      34.93f,  -95.77f, W_SOONER },           /* McAlester */
+    { "Gumption",       36.68f, -101.48f, W_SOONER },           /* Guymon */
+    { "Santa Fade",     35.69f, -105.94f, W_DESERT, true },     /* Santa Fe */
+    { "Still Roswell",  33.39f, -104.52f, W_DESERT },
+    { "Last Cruces",    32.31f, -106.78f, W_DESERT },           /* Las Cruces */
+    { "Gallop",         35.53f, -108.74f, W_DESERT },           /* Gallup */
+    { "Cloven",         34.40f, -103.20f, W_DESERT },           /* Clovis */
+    { "Carlsbroke",     32.42f, -104.23f, W_DESERT },           /* Carlsbad */
+    { "Baton Rust",     30.45f,  -91.15f, W_BAYOU, true },      /* Baton Rouge */
+    { "Laughayette",    30.22f,  -92.02f, W_BAYOU },            /* Lafayette */
+    { "Lake Char",      30.23f,  -93.20f, W_BAYOU },            /* Lake Charles */
+    { "Moanroe",        32.51f,  -92.10f, W_BAYOU },            /* Monroe */
+    { "Alexandrust",    31.30f,  -92.45f, W_BAYOU },            /* Alexandria */
+    { "Fadeville",      36.06f,  -94.17f, W_OZARK, true },      /* Fayetteville */
+    { "Fort Smithereens", 35.39f, -94.40f, W_OZARK },           /* Fort Smith */
+    { "Too Hot Springs", 34.50f, -93.05f, W_OZARK },            /* Hot Springs */
+    { "Jonesborrow",    35.84f,  -90.70f, W_OZARK },            /* Jonesboro */
+    { "Pine Bluffing",  34.22f,  -92.00f, W_OZARK },            /* Pine Bluff */
 };
 
 /* The crews tax gas on the way out; the Wind Company keeps its panels. */
@@ -92,8 +128,8 @@ const WorldDef WORLD_WASTELAND = {
     .shipOnlySea = true,
     .exports = EXPORTS, .exportCount = (int)(sizeof EXPORTS / sizeof EXPORTS[0]),
     .level = 12,
-    .box = { 25.0f, 37.3f, -107.5f, -92.7f },
-    .keep = texas_land, .seaRing = 20, .dress = wasteland_dress,
+    .box = { 25.0f, 37.7f, -109.8f, -88.0f },
+    .keep = frontier_land, .seaRing = 20, .dress = wasteland_dress,
     .tileDays = TILE_DAYS,
     .tradeBook = TRADES_WASTELAND,
     .outfit = { { GOOD_SPARK_PLUGS, 3 }, { GOOD_CANNED_FOOD, 2 } },

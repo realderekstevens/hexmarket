@@ -556,7 +556,7 @@ void npc_plan_legs(const struct World *w, Npc *n)
     for (int i = 0; i < n->itinCount; i++) {
         Route route;
         int a = w->cities[n->itin[i]].tile, b = w->cities[n->itin[(i + 1) % n->itinCount]].tile;
-        n->legDays[i] = travel_find_route(w, a, b, &route) ? (int)(route.days + 0.5f) : 30;
+        n->legDays[i] = travel_find_route_ex(w, a, b, TRAVEL_OUT, &route) ? (int)(route.days + 0.5f) : 30;
         if (n->legDays[i] < 1) n->legDays[i] = 1;
         route_free(&route);
     }
