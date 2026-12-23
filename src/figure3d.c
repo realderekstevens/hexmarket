@@ -787,6 +787,412 @@ static void draw_face(const Figure3D *f, Matrix head, const FaceShape *fs, float
     DrawMesh(f->mouth[mouth], g_material, MatrixMultiply(m, head));
 }
 
+/* ------------------------------------------------------------ the wasteland's wardrobe */
+
+typedef enum { WH_BARE, WH_BANDANA, WH_BALLCAP, WH_COWBOY, WH_BEANIE, WH_GOGGLES, WH_HARDHAT, WH_PADDED } WasteHat;
+
+static bool waste_figure(const Npc *n) { return n->book == TRADES_WASTELAND; }
+static bool waste_player(const Npc *n) { return n->city < 0 && !n->traveller; }     /* the map's figure of you */
+
+static Color one_of(const Color *list, int n, uint32_t s, uint32_t salt) { return list[hsh(s, salt) % (uint32_t)n]; }
+
+static WasteHat waste_hat_of(const Npc *n)
+{
+    static const WasteHat USUAL[PROF_COUNT][3] = {
+        [PROF_MERCHANT] = { WH_COWBOY, WH_GOGGLES, WH_BALLCAP },   [PROF_BLACKSMITH] = { WH_BALLCAP, WH_BANDANA, WH_GOGGLES },
+        [PROF_WEAVER] = { WH_BANDANA, WH_BEANIE, WH_BARE },        [PROF_FARMER] = { WH_COWBOY, WH_COWBOY, WH_BALLCAP },
+        [PROF_INNKEEPER] = { WH_BARE, WH_BANDANA, WH_BALLCAP },    [PROF_APOTHECARY] = { WH_BARE, WH_GOGGLES, WH_BEANIE },
+        [PROF_PRIEST] = { WH_COWBOY, WH_BARE, WH_COWBOY },         [PROF_SCRIBE] = { WH_BEANIE, WH_BARE, WH_BALLCAP },
+        [PROF_SOLDIER] = { WH_PADDED, WH_PADDED, WH_HARDHAT },     [PROF_JEWELLER] = { WH_COWBOY, WH_BARE, WH_BARE },
+        [PROF_HORSE_TRADER] = { WH_BALLCAP, WH_BANDANA, WH_GOGGLES },
+    };
+    if (waste_player(n)) return WH_GOGGLES;
+    return USUAL[n->profession % PROF_COUNT][hsh(n->seed, 60) % 3];
+}
+
+/* On top of a bare head with its hair; everything clears the hair (1.12 x the skull). */
+static void waste_hat(Builder *b, WasteHat hat, Color cloth, float rx, float ry, uint32_t s, float *top)
+{
+    const float Y = HEAD_Y, rz = 0.112f, brow = Y + 0.062f;
+    const Color dark = { 44, 42, 46, 255 }, lens = { 214, 142, 58, 255 }, strap = { 74, 54, 42, 255 };
+    Color shadow = ColorBrightness(cloth, -0.25f);
+    float r = rx * 1.18f, d = rz * 1.18f;
+    switch (hat) {
+    case WH_BANDANA:    /* tied at the back */
+        ellipsoid_band(b, (Vector3){ 0, Y + 0.01f, -0.006f }, r, ry * 1.14f, d, 14, 4, 0.4f, PI / 2, cloth);
+        prism(b, (Vector3){ 0, brow - 0.012f, -0.006f }, 0.03f, r * 0.96f, d * 0.96f, r * 0.94f, d * 0.94f, 14, 0, shadow);
+        for (int e = -1; e <= 1; e += 2) {
+            b->m = MatrixMultiply(MatrixRotateZ(e * 0.35f), MatrixTranslate(e * 0.02f, brow - 0.04f, -d - 0.012f));
+            box(b, (Vector3){ 0 }, (Vector3){ 0.03f, 0.1f, 0.012f }, cloth);
+            b->m = MatrixIdentity();
+        }
+        *top = Y + ry * 1.15f;
+        break;
+    case WH_BALLCAP:
+        ellipsoid_band(b, (Vector3){ 0, Y + 0.012f, -0.006f }, r, ry * 1.18f, d, 14, 4, 0.36f, PI / 2, cloth);
+        cut(b, CUT_FRONT, 0.03f, 1);
+        prism(b, (Vector3){ 0, brow - 0.006f, 0.05f }, 0.014f, rx * 0.95f, 0.16f, rx * 0.95f, 0.16f, 14, 0, shadow);
+        cut(b, CUT_NONE, 0, 0);
+        box(b, (Vector3){ 0, brow + 0.05f, d * 0.93f }, (Vector3){ 0.05f, 0.035f, 0.012f }, (Color){ 222, 210, 184, 255 });     /* somebody's old logo */
+        *top = Y + ry * 1.19f;
+        break;
+    case WH_COWBOY:     /* a brim turned up at the sides, a creased crown */
+        prism(b, (Vector3){ 0, brow, 0 }, 0.013f, rx * 2.0f, rz * 2.05f, rx * 2.05f, rz * 2.1f, 18, 0, shadow);
+        for (int e = -1; e <= 1; e += 2) {
+            b->m = MatrixMultiply(MatrixRotateZ(e * 0.7f), MatrixTranslate(e * rx * 2.0f, brow + 0.022f, 0));
+            box(b, (Vector3){ 0 }, (Vector3){ 0.06f, 0.013f, rz * 2.3f }, shadow);
+            b->m = MatrixIdentity();
+        }
+        prism(b, (Vector3){ 0, brow + 0.008f, 0 }, 0.12f, r, d, rx * 0.92f, rz * 0.98f, 14, 0, cloth);
+        prism(b, (Vector3){ 0, brow + 0.012f, 0 }, 0.024f, r * 1.02f, d * 1.02f, r * 1.0f, d * 1.0f, 14, 0, strap);
+        for (int e = -1; e <= 1; e += 2) ellipsoid(b, (Vector3){ e * rx * 0.45f, brow + 0.125f, 0 }, rx * 0.46f, 0.024f, rz * 0.9f, 8, 4, cloth);
+        *top = brow + 0.15f;
+        break;
+    case WH_BEANIE:
+        ellipsoid_band(b, (Vector3){ 0, Y + 0.015f, -0.006f }, r, ry * 1.22f, d, 14, 5, 0.35f, PI / 2, cloth);
+        prism(b, (Vector3){ 0, brow - 0.015f, -0.006f }, 0.045f, r * 1.0f, d * 1.0f, r * 1.0f, d * 1.0f, 14, 0, shadow);
+        *top = Y + ry * 1.23f;
+        break;
+    case WH_GOGGLES:    /* pushed up on the forehead */
+        prism(b, (Vector3){ 0, brow + 0.004f, -0.004f }, 0.022f, rx * 1.1f, rz * 1.1f, rx * 1.08f, rz * 1.08f, 14, 0, strap);
+        for (int e = -1; e <= 1; e += 2) {
+            b->m = MatrixMultiply(MatrixRotateX(PI / 2), MatrixTranslate(e * 0.037f, brow + 0.016f, rz * 0.92f));
+            prism(b, (Vector3){ 0 }, 0.035f, 0.034f, 0.028f, 0.034f, 0.028f, 10, 0, dark);
+            prism(b, (Vector3){ 0, 0.03f, 0 }, 0.009f, 0.026f, 0.02f, 0.026f, 0.02f, 10, 0, lens);
+            b->m = MatrixIdentity();
+        }
+        break;
+    case WH_HARDHAT:
+        ellipsoid_band(b, (Vector3){ 0, Y + 0.025f, 0 }, r * 1.06f, ry * 1.22f, d * 1.08f, 14, 5, 0.25f, PI / 2, cloth);
+        prism(b, (Vector3){ 0, brow - 0.006f, 0.014f }, 0.013f, r * 1.22f, d * 1.32f, r * 1.2f, d * 1.3f, 14, 0, cloth);
+        box(b, (Vector3){ 0, Y + ry * 1.2f + 0.022f, 0 }, (Vector3){ 0.03f, 0.018f, 0.16f }, shadow);
+        *top = Y + ry * 1.22f + 0.035f;
+        break;
+    case WH_PADDED:     /* a football helmet, bars and all */
+        cut(b, CUT_FACE, rz * 0.35f, brow);
+        ellipsoid_band(b, (Vector3){ 0, Y + 0.01f, -0.008f }, rx * 1.34f, ry * 1.27f, rz * 1.32f, 16, 8, -0.62f, PI / 2, cloth);
+        b->inward = true;
+        ellipsoid_band(b, (Vector3){ 0, Y + 0.01f, -0.008f }, rx * 1.31f, ry * 1.24f, rz * 1.29f, 16, 8, -0.62f, PI / 2, dark);
+        b->inward = false;
+        cut(b, CUT_FRONT, -0.01f, 1);   /* the brow, a clean edge over the opening */
+        prism(b, (Vector3){ 0, brow - 0.012f, -0.008f }, 0.045f, rx * 1.36f, rz * 1.34f, rx * 1.26f, rz * 1.24f, 16, 0, ColorBrightness(cloth, -0.12f));
+        cut(b, CUT_NONE, 0, 0);
+        for (int k = 0; k < 9; k++) {   /* a stripe over the top */
+            float a = 0.62f + (PI - 0.62f - 0.3f) * ((float)k + 0.5f) / 9;
+            b->m = MatrixMultiply(MatrixRotateX(PI / 2 - a), MatrixTranslate(0, Y + 0.01f + sinf(a) * ry * 1.27f, -0.008f + cosf(a) * rz * 1.32f));
+            box(b, (Vector3){ 0 }, (Vector3){ 0.04f, 0.012f, 0.05f }, (Color){ 220, 212, 190, 255 });
+        }
+        b->m = MatrixIdentity();
+        cut(b, CUT_NONE, 0, 0);
+        for (int k = 0; k < 2; k++) {
+            float y = Y - 0.045f - 0.045f * (float)k;
+            box(b, (Vector3){ 0, y, rz * 1.5f }, (Vector3){ 0.17f, 0.012f, 0.012f }, (Color){ 176, 176, 180, 255 });
+            for (int e = -1; e <= 1; e += 2) box(b, (Vector3){ e * 0.112f, y, rz * 0.93f }, (Vector3){ 0.012f, 0.012f, 0.14f }, (Color){ 176, 176, 180, 255 });
+        }
+        *top = Y + ry * 1.28f;
+        break;
+    default: break;
+    }
+    (void)s;
+}
+
+static void waste_prop(Builder *b, const Npc *n, const PortraitColors *c)
+{
+    Vector3 hand = { 0, -ARM_LEN - 0.02f, 0.02f };
+    const Color wood = { 126, 92, 60, 255 }, steel = { 150, 152, 156, 255 }, dark = { 48, 46, 50, 255 }, rust = { 142, 84, 52, 255 };
+    if (waste_player(n)) return;
+    switch (n->profession) {
+    case PROF_MERCHANT:         /* a clipboard */
+        box(b, (Vector3){ 0.01f, hand.y + 0.03f, hand.z + 0.07f }, (Vector3){ 0.012f, 0.24f, 0.18f }, wood);
+        box(b, (Vector3){ -0.002f, hand.y + 0.02f, hand.z + 0.07f }, (Vector3){ 0.012f, 0.2f, 0.15f }, c->linen);
+        box(b, (Vector3){ 0, hand.y + 0.145f, hand.z + 0.07f }, (Vector3){ 0.026f, 0.02f, 0.06f }, steel);
+        break;
+    case PROF_BLACKSMITH:       /* a wrench */
+        box(b, (Vector3){ 0, hand.y + 0.1f, hand.z }, (Vector3){ 0.02f, 0.34f, 0.034f }, steel);
+        for (int e = -1; e <= 1; e += 2) box(b, (Vector3){ 0, hand.y + 0.29f, hand.z + e * 0.03f }, (Vector3){ 0.026f, 0.07f, 0.026f }, steel);
+        break;
+    case PROF_FARMER:           /* a pitchfork */
+        prism(b, (Vector3){ 0, -ARM_LEN - 0.55f, 0.03f }, 1.35f, 0.016f, 0.016f, 0.016f, 0.016f, 8, 0, wood);
+        box(b, (Vector3){ 0, -ARM_LEN + 0.8f, 0.03f }, (Vector3){ 0.17f, 0.018f, 0.014f }, rust);
+        for (int k = -1; k <= 1; k++) box(b, (Vector3){ k * 0.076f, -ARM_LEN + 0.9f, 0.03f }, (Vector3){ 0.013f, 0.2f, 0.013f }, rust);
+        break;
+    case PROF_INNKEEPER:        /* a bottle of something */
+        prism(b, (Vector3){ 0, hand.y - 0.1f, hand.z + 0.03f }, 0.15f, 0.036f, 0.036f, 0.034f, 0.034f, 10, 0, (Color){ 150, 92, 40, 255 });
+        prism(b, (Vector3){ 0, hand.y + 0.05f, hand.z + 0.03f }, 0.09f, 0.014f, 0.014f, 0.013f, 0.013f, 8, 0, (Color){ 150, 92, 40, 255 });
+        break;
+    case PROF_SCRIBE:           /* a two-way radio */
+        box(b, (Vector3){ 0, hand.y + 0.02f, hand.z + 0.04f }, (Vector3){ 0.05f, 0.17f, 0.07f }, dark);
+        box(b, (Vector3){ -0.027f, hand.y + 0.05f, hand.z + 0.04f }, (Vector3){ 0.004f, 0.05f, 0.05f }, (Color){ 122, 172, 92, 255 });
+        prism(b, (Vector3){ 0, hand.y + 0.1f, hand.z + 0.06f }, 0.34f, 0.006f, 0.006f, 0.004f, 0.004f, 6, 0, steel);
+        break;
+    case PROF_SOLDIER:          /* a bat with nails in */
+        prism(b, (Vector3){ 0, hand.y - 0.08f, hand.z }, 0.78f, 0.017f, 0.017f, 0.036f, 0.036f, 8, 0, wood);
+        for (int k = 0; k < 6; k++) {
+            float y = hand.y + 0.42f + 0.045f * (float)k;
+            box(b, (Vector3){ 0, y, hand.z }, k % 2 ? (Vector3){ 0.14f, 0.007f, 0.007f } : (Vector3){ 0.007f, 0.007f, 0.14f }, steel);
+        }
+        break;
+    case PROF_JEWELLER:         /* a tin lunch box */
+        box(b, (Vector3){ 0, hand.y - 0.09f, hand.z + 0.02f }, (Vector3){ 0.09f, 0.15f, 0.22f }, (Color){ 162, 60, 52, 255 });
+        box(b, (Vector3){ 0, hand.y - 0.06f, hand.z + 0.02f }, (Vector3){ 0.094f, 0.02f, 0.224f }, steel);
+        box(b, (Vector3){ 0, hand.y + 0.005f, hand.z + 0.02f }, (Vector3){ 0.02f, 0.02f, 0.1f }, dark);
+        break;
+    case PROF_HORSE_TRADER:     /* a tire iron, the four-way sort */
+        box(b, (Vector3){ 0, hand.y + 0.06f, hand.z }, (Vector3){ 0.02f, 0.44f, 0.02f }, rust);
+        box(b, (Vector3){ 0, hand.y + 0.12f, hand.z }, (Vector3){ 0.02f, 0.02f, 0.4f }, rust);
+        break;
+    default: build_prop(b, n->profession, c); break;     /* a bottle, a bolt of cloth and a book haven't changed */
+    }
+}
+
+/* A straight-edged panel lying on the front of the body, `off` out from it. */
+static void panel(Builder *b, const Ring *prof, int n, float cx, float half, float lo, float hi, float off, Color col)
+{
+    enum { COLS = 6 };
+    float ys[20];
+    int ny = 0;
+    ys[ny++] = lo;
+    for (int i = 0; i < n && ny < 19; i++) if (prof[i].y > lo + 0.004f && prof[i].y < hi - 0.004f) ys[ny++] = prof[i].y;
+    ys[ny++] = hi;
+    for (int j = 0; j + 1 < ny; j++)
+        for (int i = 0; i < COLS; i++) {
+            Vector3 v[4];
+            for (int k = 0; k < 4; k++) {
+                float y = ys[j + (k == 2 || k == 3)], x = cx + half * (2.0f * (float)(i + (k == 1 || k == 2)) / COLS - 1), rx, rz;
+                profile_at(prof, n, y, &rx, &rz);
+                float u = x / (rx + off);
+                v[k] = (Vector3){ x, y, (rz + off) * sqrtf(fmaxf(0, 1 - u * u)) };
+            }
+            quad(b, v[0], v[1], v[2], v[3], (Vector3){ 0, (ys[j] + ys[j + 1]) * 0.5f, -0.5f }, col);
+        }
+}
+
+/* Jackets to the hip (or a duster to the knee), open over a shirt; jeans and boots. */
+static void build_waste_figure(Builder *b, Figure3D *f, const Npc *n, PortraitParts p, PortraitColors c)
+{
+    static const Color DENIM[] = { { 70, 88, 112, 255 }, { 56, 68, 88, 255 }, { 92, 104, 118, 255 }, { 84, 76, 62, 255 }, { 62, 60, 58, 255 } };
+    static const Color COATS[] = { { 112, 82, 56, 255 }, { 88, 92, 66, 255 }, { 124, 70, 50, 255 }, { 78, 80, 84, 255 }, { 140, 118, 82, 255 }, { 82, 98, 106, 255 } };
+    static const Color SHIRTS[] = { { 186, 172, 146, 255 }, { 152, 78, 62, 255 }, { 120, 132, 116, 255 }, { 88, 84, 88, 255 }, { 176, 138, 84, 255 } };
+    static const Color HATS[] = { { 150, 120, 82, 255 }, { 92, 74, 58, 255 }, { 72, 72, 76, 255 }, { 142, 62, 50, 255 }, { 86, 104, 88, 255 } };
+    const Color boot = { 58, 44, 36, 255 }, leather = { 92, 64, 44, 255 }, steel = { 150, 152, 156, 255 }, rubber = { 46, 45, 48, 255 };
+    uint32_t s = n->seed;
+    int prof = n->profession;
+    bool you = waste_player(n), duster = !you && (prof == PROF_MERCHANT || prof == PROF_PRIEST || prof == PROF_APOTHECARY);
+    Color jeans = one_of(DENIM, 5, s, 61), coat = one_of(COATS, 6, s, 62), shirt = one_of(SHIRTS, 5, s, 63), hatC = one_of(HATS, 5, s, 64);
+    WasteHat hat = waste_hat_of(n);
+    if (you) { coat = (Color){ 104, 62, 42, 255 }; shirt = (Color){ 196, 184, 158, 255 }; jeans = DENIM[0]; }
+    else switch (prof) {
+    case PROF_BLACKSMITH:   coat = jeans = one_of((Color[]){ { 72, 84, 102, 255 }, { 96, 90, 76, 255 } }, 2, s, 65); break;    /* coveralls */
+    case PROF_FARMER:       coat = one_of((Color[]){ { 156, 74, 60, 255 }, { 96, 118, 100, 255 }, { 176, 150, 104, 255 } }, 3, s, 65); jeans = DENIM[hsh(s, 66) % 2]; break;
+    case PROF_INNKEEPER:    coat = shirt; break;
+    case PROF_APOTHECARY:   coat = (Color){ 196, 190, 174, 255 }; break;
+    case PROF_PRIEST:       coat = shirt = (Color){ 50, 47, 52, 255 }; hatC = (Color){ 44, 42, 46, 255 }; break;
+    case PROF_SOLDIER:      coat = (Color){ 84, 88, 68, 255 }; hatC = hat == WH_HARDHAT ? (Color){ 214, 162, 54, 255 } : mix(c.realm, rubber, 0.35f); break;
+    case PROF_JEWELLER:     coat = one_of((Color[]){ { 108, 54, 74, 255 }, { 62, 84, 104, 255 }, { 118, 96, 50, 255 } }, 3, s, 65); break;
+    default: break;
+    }
+    float bulk = 1.0f + ((int)(hsh(s, 30) % 5) - 2) * 0.04f;
+
+    Ring ring[16];
+    int rn = 0;
+    static const float BODY[][3] = {
+        { 0.80f, 0.205f, 0.16f }, { 0.97f, 0.195f, 0.15f }, { 1.12f, 0.208f, 0.153f }, { 1.27f, 0.22f, 0.15f }, { 1.35f, 0.215f, 0.144f },
+        { 1.40f, 0.19f, 0.128f }, { 1.435f, 0.12f, 0.095f }, { 1.46f, 0.07f, 0.068f },
+    };
+    if (duster) ring[rn++] = (Ring){ 0.42f, 0.26f, 0.215f, ColorBrightness(coat, -0.2f) };
+    for (int i = 0; i < 8; i++) ring[rn++] = (Ring){ BODY[i][0], BODY[i][1] * (BODY[i][0] < 1.25f ? bulk : 1), BODY[i][2] * (BODY[i][0] < 1.25f ? bulk : 1), i || duster ? coat : ColorBrightness(coat, -0.2f) };
+    loft(b, 0, 0, ring, rn, BODY_SIDES, true, true);
+#define PATCH(y, x, w, h, ...) box(b, (Vector3){ (x), (y), front_z(ring, rn, (y), 0.0f) * sqrtf(fmaxf(0, 1 - ((x) / 0.215f) * ((x) / 0.215f))) + 0.008f }, (Vector3){ (w), (h), 0.014f }, (__VA_ARGS__))
+#define STRIP(lo, hi, half, off, ...) panel(b, ring, rn, 0, (half), (lo), (hi), (off) + 0.004f, (__VA_ARGS__))
+
+    bool open = you || prof == PROF_MERCHANT || prof == PROF_WEAVER || prof == PROF_APOTHECARY || prof == PROF_SCRIBE || prof == PROF_JEWELLER || prof == PROF_HORSE_TRADER;
+    if (open) {
+        STRIP(duster ? 0.86f : 0.82f, 1.43f, 0.062f, 0.005f, shirt);
+        for (int e = -1; e <= 1; e += 2) {      /* lapels */
+            b->m = MatrixMultiply(MatrixRotateZ(e * -0.16f), MatrixTranslate(e * 0.076f, 1.29f, front_z(ring, rn, 1.29f, 0.0f) * 0.945f + 0.008f));
+            box(b, (Vector3){ 0 }, (Vector3){ 0.042f, 0.2f, 0.018f }, ColorBrightness(coat, -0.22f));
+            b->m = MatrixIdentity();
+        }
+    }
+    if (!duster) {      /* a belt */
+        shell(b, ring, rn, 0.87f, 0.915f, 0.007f, BODY_SIDES, leather);
+        box(b, (Vector3){ 0, 0.892f, front_z(ring, rn, 0.892f, 0.012f) }, (Vector3){ 0.055f, 0.042f, 0.012f }, steel);
+    }
+    float rx, rz;
+    if (you) {
+        shell(b, ring, rn, 1.405f, 1.475f, 0.022f, BODY_SIDES, (Color){ 164, 52, 44, 255 });      /* a red bandana at the neck */
+        STRIP(1.33f, 1.41f, 0.05f, 0.016f, ((Color){ 164, 52, 44, 255 }));
+        cut(b, CUT_BACK, -0.05f, 0);
+        shell(b, ring, rn, 0.96f, 1.36f, 0.1f, 8, (Color){ 104, 100, 72, 255 });                  /* and a pack on the back */
+        cut(b, CUT_NONE, 0, 0);
+    } else switch (prof) {
+    case PROF_MERCHANT:         /* a scarf in the faction's colour */
+        shell(b, ring, rn, 1.40f, 1.475f, 0.026f, BODY_SIDES, mix(c.realm, coat, 0.25f));
+        box(b, (Vector3){ 0.07f, 1.26f, front_z(ring, rn, 1.26f, 0.014f) }, (Vector3){ 0.06f, 0.26f, 0.018f }, mix(c.realm, coat, 0.35f));
+        break;
+    case PROF_BLACKSMITH:       /* a zip, a rag and grease */
+        STRIP(0.92f, 1.43f, 0.008f, 0.006f, steel);
+        PATCH(1.27f, 0.1f, 0.07f, 0.045f, (Color){ 214, 200, 170, 255 });
+        PATCH(1.09f, -0.09f, 0.08f, 0.06f, rubber);
+        profile_at(ring, rn, 0.84f, &rx, &rz);
+        box(b, (Vector3){ rx, 0.79f, 0.05f }, (Vector3){ 0.03f, 0.17f, 0.09f }, (Color){ 164, 60, 48, 255 });
+        break;
+    case PROF_WEAVER:           /* more patch than jacket */
+        for (int k = 0; k < 6; k++) PATCH(0.98f + 0.075f * (float)k, (k % 2 ? -1 : 1) * (0.105f + 0.02f * (float)(hsh(s, 70 + (uint32_t)k) % 3)), 0.075f, 0.065f, one_of(SHIRTS, 5, s, 80 + (uint32_t)k));
+        break;
+    case PROF_FARMER:           /* dungarees over a work shirt */
+        shell(b, ring, rn, 0.80f, 1.0f, 0.009f, BODY_SIDES, jeans);
+        STRIP(0.95f, 1.24f, 0.105f, 0.012f, jeans);
+        for (int e = -1; e <= 1; e += 2) {
+            panel(b, ring, rn, e * 0.085f, 0.018f, 1.2f, 1.41f, 0.017f, jeans);
+            box(b, (Vector3){ e * 0.085f, 1.215f, front_z(ring, rn, 1.215f, 0.01f) }, (Vector3){ 0.026f, 0.026f, 0.014f }, c.gold);
+        }
+        PATCH(1.12f, 0, 0.09f, 0.06f, ColorBrightness(jeans, -0.18f));
+        break;
+    case PROF_INNKEEPER:        /* a vest, and a cloth over the shoulder */
+        STRIP(0.55f, 0.95f, 0.15f, 0.013f, c.linen);
+        cut(b, CUT_BACK, 0.03f, 0);
+        shell(b, ring, rn, 0.93f, 1.40f, 0.008f, BODY_SIDES, leather);
+        cut(b, CUT_NONE, 0, 0);
+        for (int e = -1; e <= 1; e += 2) box(b, (Vector3){ e * 0.125f, 1.14f, front_z(ring, rn, 1.14f, -0.02f) }, (Vector3){ 0.075f, 0.42f, 0.026f }, leather);
+        box(b, (Vector3){ 0.14f, 1.33f, 0.09f }, (Vector3){ 0.07f, 0.22f, 0.12f }, c.linen);
+        break;
+    case PROF_APOTHECARY:       /* a stained white coat with a red cross, and a tube round the neck */
+        PATCH(1.24f, 0.13f, 0.02f, 0.065f, (Color){ 176, 48, 44, 255 });
+        PATCH(1.24f, 0.13f, 0.065f, 0.02f, (Color){ 176, 48, 44, 255 });
+        PATCH(1.0f, -0.12f, 0.06f, 0.05f, (Color){ 150, 128, 92, 255 });
+        shell(b, ring, rn, 1.425f, 1.45f, 0.022f, BODY_SIDES, rubber);
+        for (int e = -1; e <= 1; e += 2) box(b, (Vector3){ e * 0.055f, 1.32f, front_z(ring, rn, 1.32f, 0.016f) }, (Vector3){ 0.012f, 0.22f, 0.012f }, rubber);
+        break;
+    case PROF_PRIEST:           /* a white collar, and a cross cut from a road sign */
+        shell(b, ring, rn, 1.425f, 1.46f, 0.012f, BODY_SIDES, c.linen);
+        PATCH(1.18f, 0, 0.026f, 0.15f, (Color){ 206, 164, 60, 255 });
+        PATCH(1.21f, 0, 0.095f, 0.026f, (Color){ 206, 164, 60, 255 });
+        break;
+    case PROF_SCRIBE:           /* a tool belt of odds and ends, headphones at the neck */
+        shell(b, ring, rn, 1.425f, 1.45f, 0.028f, BODY_SIDES, rubber);
+        for (int e = -1; e <= 1; e += 2) ellipsoid(b, (Vector3){ e * 0.105f, 1.42f, 0.085f }, 0.036f, 0.044f, 0.03f, 8, 5, (Color){ 186, 92, 48, 255 });
+        PATCH(1.2f, 0.12f, 0.055f, 0.075f, ColorBrightness(coat, -0.25f));
+        PATCH(1.25f, 0.12f, 0.01f, 0.07f, (Color){ 214, 200, 90, 255 });
+        break;
+    case PROF_SOLDIER:          /* a vest of road signs and tire-tread shoulders */
+        shell(b, ring, rn, 0.98f, 1.34f, 0.014f, BODY_SIDES, rubber);
+        PATCH(1.17f, 0, 0.2f, 0.2f, (Color){ 206, 164, 60, 255 });
+        b->m = MatrixMultiply(MatrixRotateZ(0.5f), MatrixTranslate(0, 1.17f, front_z(ring, rn, 1.17f, 0.018f)));
+        box(b, (Vector3){ 0 }, (Vector3){ 0.03f, 0.2f, 0.012f }, rubber);
+        b->m = MatrixIdentity();
+        for (int e = -1; e <= 1; e += 2)
+            for (int k = 0; k < 3; k++) {
+                b->m = MatrixMultiply(MatrixRotateZ(e * -(0.25f + 0.35f * (float)k)), MatrixTranslate(e * (0.17f + 0.045f * (float)k), 1.425f - 0.03f * (float)k, 0));
+                box(b, (Vector3){ 0 }, (Vector3){ 0.07f, 0.035f, 0.17f }, k % 2 ? ColorBrightness(rubber, 0.12f) : rubber);
+                b->m = MatrixIdentity();
+            }
+        break;
+    case PROF_JEWELLER:         /* gold, all of it at once */
+        for (int k = 0; k < 3; k++) STRIP(1.17f + 0.06f * (float)k, 1.186f + 0.06f * (float)k, 0.07f + 0.015f * (float)k, 0.014f, c.gold);
+        PATCH(1.14f, 0, 0.05f, 0.05f, c.gold);
+        break;
+    case PROF_HORSE_TRADER:     /* a tire slung across the chest */
+        for (int k = 0; k < 18; k++) {
+            float a = 2 * PI * (float)k / 18;
+            b->m = MatrixMultiply(MatrixRotateZ(a), MatrixMultiply(MatrixTranslate(cosf(a) * 0.235f, sinf(a) * 0.3f, 0), MatrixMultiply(MatrixRotateY(PI / 2 - 0.62f), MatrixTranslate(0, 1.13f, 0.02f))));
+            box(b, (Vector3){ 0 }, (Vector3){ 0.06f, 0.1f, 0.075f }, k % 2 ? rubber : ColorBrightness(rubber, 0.1f));
+        }
+        b->m = MatrixIdentity();
+        break;
+    default: break;
+    }
+#undef PATCH
+#undef STRIP
+    f->part[FIG_BODY] = finish(b, &f->triangles);
+    f->used[FIG_BODY] = true;
+
+    float top = 0;
+    p.headwear = HW_NONE;
+    build_head(b, &p, &c, s, &top);
+    waste_hat(b, hat, hatC, 0.107f, 0.132f, s, &top);
+    f->part[FIG_HEAD] = finish(b, &f->triangles);
+    f->used[FIG_HEAD] = true;
+    build_face(b, f, &p, &c);
+    f->pivot[FIG_HEAD] = (Vector3){ 0, NECK_Y, 0 };
+    f->height = top;
+
+    bool rolled = !you && (prof == PROF_BLACKSMITH || prof == PROF_INNKEEPER || prof == PROF_FARMER || prof == PROF_HORSE_TRADER);
+    bool gloves = you || prof == PROF_SOLDIER || prof == PROF_BLACKSMITH;
+    for (int side = 0; side < 2; side++) {
+        float x = side ? -ARM_X : ARM_X;
+        b->m = MatrixMultiply(MatrixRotateZ(side ? -0.16f : 0.16f), MatrixTranslate(x, SHOULDER_Y, 0));
+        Color sleeve = ColorBrightness(coat, -0.05f), fore = rolled ? c.skin : sleeve, hand = gloves ? leather : c.skin;
+        ellipsoid(b, (Vector3){ 0 }, 0.068f, 0.064f, 0.072f, 12, 6, sleeve);
+        loft(b, 0, 0, (Ring[]){ { 0.0f, 0.064f, 0.064f, sleeve }, { -0.27f, 0.056f, 0.058f, sleeve }, { -0.31f, 0.056f, 0.058f, sleeve } }, 3, LIMB_SIDES, false, true);
+        loft(b, 0, 0, (Ring[]){ { -0.30f, rolled ? 0.042f : 0.054f, rolled ? 0.044f : 0.056f, fore }, { -0.48f, rolled ? 0.034f : 0.047f, rolled ? 0.036f : 0.049f, fore },
+                                { -0.535f, rolled ? 0.031f : 0.046f, rolled ? 0.032f : 0.048f, fore } }, 3, LIMB_SIDES, true, true);
+        if (hsh(s, 90 + (uint32_t)side) % 3 == 0 && !rolled) box(b, (Vector3){ 0, -0.3f, 0.055f }, (Vector3){ 0.06f, 0.07f, 0.014f }, ColorBrightness(coat, -0.3f));   /* an elbow patch, of sorts */
+        ellipsoid(b, (Vector3){ 0, -0.585f, 0.008f }, 0.032f, 0.05f, 0.042f, 8, 5, hand);
+        ellipsoid(b, (Vector3){ side ? 0.012f : -0.012f, -0.57f, 0.036f }, 0.014f, 0.028f, 0.014f, 6, 3, hand);
+        if (side == 1) waste_prop(b, n, &c);
+        b->m = MatrixIdentity();
+        int part = side ? FIG_ARM_R : FIG_ARM_L;
+        f->part[part] = finish(b, &f->triangles);
+        f->used[part] = true;
+        f->pivot[part] = (Vector3){ x, SHOULDER_Y, 0 };
+    }
+    for (int side = 0; side < 2; side++) {
+        float x = side ? -0.092f : 0.092f;
+        loft(b, x, 0, (Ring[]){ { HIP_Y, 0.095f, 0.1f, jeans }, { 0.55f, 0.074f, 0.078f, jeans }, { 0.47f, 0.068f, 0.072f, jeans },
+                                { 0.27f, 0.062f, 0.066f, jeans } }, 4, LIMB_SIDES, true, true);
+        if ((int)(hsh(s, 95) % 3) == side || you) box(b, (Vector3){ x, 0.5f, 0.072f }, (Vector3){ 0.075f, 0.09f, 0.014f }, ColorBrightness(jeans, -0.25f));   /* a knee gone */
+        loft(b, x, 0, (Ring[]){ { 0.29f, 0.066f, 0.07f, boot }, { 0.10f, 0.054f, 0.06f, boot }, { 0.02f, 0.056f, 0.064f, boot } }, 3, LIMB_SIDES, true, true);
+        ellipsoid_band(b, (Vector3){ x, 0.02f, 0.045f }, 0.056f, 0.065f, 0.115f, 10, 5, -0.3f, PI / 2, boot);
+        int part = side ? FIG_LEG_R : FIG_LEG_L;
+        f->part[part] = finish(b, &f->triangles);
+        f->used[part] = true;
+        f->pivot[part] = (Vector3){ x, HIP_Y, 0 };
+    }
+}
+
+/* Behind a wasteland trader: a stall knocked up from roofing tin, planks,
+ * road signs and a string of bulbs. */
+static Mesh build_waste_backdrop(Color realm, uint32_t seed)
+{
+    static Builder b;
+    b.tris = 0; b.m = MatrixIdentity(); b.cut = CUT_NONE; b.inward = false;
+    const float Z = -1.3f;
+    static const Color TIN[] = { { 118, 104, 94, 255 }, { 132, 86, 60, 255 }, { 104, 108, 108, 255 }, { 124, 96, 74, 255 }, { 92, 84, 80, 255 } };
+    const Color plank = { 92, 70, 52, 255 }, dark = { 44, 40, 40, 255 }, bulb = { 250, 214, 130, 255 };
+    for (int i = -5; i <= 5; i++) {     /* sheets, each a little out of true, with their ribs */
+        Color c = ColorBrightness(TIN[hsh(seed, (uint32_t)(i + 40)) % 5], -0.18f);
+        float lean = ((float)(hsh(seed, (uint32_t)(i + 60)) % 100) / 100.0f - 0.5f) * 0.03f;
+        b.m = MatrixMultiply(MatrixRotateZ(lean), MatrixTranslate((float)i * 0.78f, 1.8f, Z + ((i & 1) ? 0.02f : 0.0f)));
+        box(&b, (Vector3){ 0 }, (Vector3){ 0.84f, 4.0f, 0.03f }, c);
+        for (int k = -4; k <= 4; k++) box(&b, (Vector3){ (float)k * 0.092f, 0, 0.02f }, (Vector3){ 0.03f, 4.0f, 0.03f }, ColorBrightness(c, -0.12f));
+        b.m = MatrixIdentity();
+    }
+    box(&b, (Vector3){ 0, 1.12f, Z + 0.08f }, (Vector3){ 10, 0.14f, 0.05f }, plank);
+    box(&b, (Vector3){ 0, 2.16f, Z + 0.08f }, (Vector3){ 10, 0.1f, 0.05f }, plank);
+    float side = hsh(seed, 71) % 2 ? 1.0f : -1.0f;
+    /* a warning sign on its corner, and a square one in the faction's colour */
+    b.m = MatrixMultiply(MatrixRotateZ(PI / 4 + 0.06f), MatrixTranslate(side * 0.62f, 1.74f, Z + 0.1f));
+    box(&b, (Vector3){ 0 }, (Vector3){ 0.36f, 0.36f, 0.02f }, dark);
+    box(&b, (Vector3){ 0, 0, 0.008f }, (Vector3){ 0.325f, 0.325f, 0.02f }, (Color){ 196, 152, 52, 255 });
+    b.m = MatrixMultiply(MatrixRotateZ(0.06f), MatrixTranslate(side * 0.62f, 1.74f, Z + 0.12f));
+    box(&b, (Vector3){ 0, 0.03f, 0.008f }, (Vector3){ 0.035f, 0.17f, 0.02f }, dark);
+    box(&b, (Vector3){ 0, -0.1f, 0.008f }, (Vector3){ 0.035f, 0.035f, 0.02f }, dark);
+    b.m = MatrixMultiply(MatrixRotateZ(-0.07f), MatrixTranslate(-side * 0.64f, 1.66f, Z + 0.1f));
+    box(&b, (Vector3){ 0 }, (Vector3){ 0.42f, 0.28f, 0.02f }, (Color){ 206, 198, 180, 255 });
+    box(&b, (Vector3){ 0, 0, 0.008f }, (Vector3){ 0.385f, 0.245f, 0.02f }, ColorBrightness(mix(realm, dark, 0.3f), -0.1f));
+    box(&b, (Vector3){ 0, 0.03f, 0.016f }, (Vector3){ 0.26f, 0.03f, 0.02f }, (Color){ 206, 198, 180, 255 });
+    box(&b, (Vector3){ -0.03f, -0.04f, 0.016f }, (Vector3){ 0.2f, 0.03f, 0.02f }, (Color){ 206, 198, 180, 255 });
+    b.m = MatrixIdentity();
+    for (int i = -9; i <= 9; i++) {     /* bulbs on a sagging wire */
+        float x = (float)i * 0.23f, u = fmodf(fabsf(x), 1.38f) / 1.38f, y = 2.08f - 0.16f * 4 * u * (1 - u);
+        box(&b, (Vector3){ x, y + 0.03f, Z + 0.16f }, (Vector3){ 0.24f, 0.008f, 0.008f }, dark);
+        ellipsoid(&b, (Vector3){ x, y, Z + 0.16f }, 0.018f, 0.026f, 0.018f, 6, 4, hsh(seed, (uint32_t)(i + 90)) % 5 ? bulb : dark);
+    }
+    int unused = 0;
+    return finish(&b, &unused);
+}
+
 Figure3D figure3d_build(const World *w, int npcIndex)
 {
     return figure3d_build_npc(&w->npcs[npcIndex]);
@@ -803,6 +1209,8 @@ Figure3D figure3d_build_npc(const Npc *n)
     b.tris = 0;
     b.m = MatrixIdentity();
     b.cut = CUT_NONE;
+
+    if (waste_figure(n)) { build_waste_figure(&b, &f, n, p, c); return f; }     /* its own clothes, whatever art the old worlds have */
 
     Color cloth = prof == PROF_SOLDIER ? ColorBrightness(c.steel, -0.25f) : c.cloth;   /* soldiers: mail under the tabard */
     Color hose = ColorBrightness(c.cloth, -0.35f), shoe = { 62, 46, 38, 255 };
@@ -1259,7 +1667,8 @@ Texture2D figure3d_portrait(const World *w, int npcIndex, int pxW, int pxH, Expr
         g_pFig = figure3d_build(w, npcIndex);
         PortraitColors pc = portrait_colors(&w->npcs[npcIndex]);
         if (g_pBackUsed) UnloadMesh(g_pBack);
-        g_pBack = build_backdrop(pc.realm, pc.linen);
+        const Npc *pn = &w->npcs[npcIndex];
+        g_pBack = waste_figure(pn) ? build_waste_backdrop(pn->city >= 0 ? w->realms[w->cities[pn->city].realm].color : pc.realm, pn->seed) : build_backdrop(pc.realm, pc.linen);
         g_pBackUsed = true;
         g_pNpc = npcIndex;
         g_pWorld = w;
@@ -1453,7 +1862,7 @@ Texture2D figure3d_thumb(const World *w, int npcIndex, int size)
     const Npc *n = &w->npcs[npcIndex];
     Figure3D f = figure3d_build(w, npcIndex);
     PortraitColors pc = portrait_colors(n);
-    Color plaster = ColorBrightness(ColorLerp(pc.linen, pc.realm, 0.2f), -0.34f);
+    Color plaster = waste_figure(n) ? (Color){ 92, 76, 66, 255 } : ColorBrightness(ColorLerp(pc.linen, pc.realm, 0.2f), -0.34f);
     float top = fmaxf(f.height, 1.82f) + 0.06f, span = 0.54f;
     Camera3D cam = { .up = { 0, 1, 0 }, .fovy = 24, .projection = CAMERA_PERSPECTIVE };
     cam.target = (Vector3){ 0, top - span * 0.5f, 0 };

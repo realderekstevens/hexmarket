@@ -63,6 +63,7 @@ void ui_apply_raygui_style(float s);
 /* ui_market.c */
 void cutscene_layout(App *app);   /* ui_scene.c: the stage and its text box */
 void ui_market_layout(App *app);
+const UiImage *trader_thumb3d(const App *app, int npcIndex);   /* a 3D face for a stall or the town screen */
 bool ui_market_blocks_pointer(App *app);
 void ui_market_overlay(App *app);   /* the dragged tile, after Clay draws */
 

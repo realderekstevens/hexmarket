@@ -571,7 +571,8 @@ static void traveller_sync(const App *app)
         g_trav.packCount = 0;
     }
     if (!g_trav.built) {
-        Npc you = { .profession = PROF_MERCHANT, .seed = w->seed ^ 0x5EEDCAFEu, .look = style ? style->look : 0, .moodDay = -1 };
+        Npc you = { .profession = PROF_MERCHANT, .seed = w->seed ^ 0x5EEDCAFEu, .look = style ? style->look : 0, .moodDay = -1, .city = -1,
+                    .book = style ? style->book : 0 };   /* no home town: that's how the wasteland's wardrobe knows you */
         g_trav.you = figure3d_build_npc(&you);
         g_trav.style = style;
         g_trav.seed = w->seed;

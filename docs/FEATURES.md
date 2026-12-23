@@ -427,3 +427,8 @@ bombs, with the four states around it, on 452,810 hexes of ~1.7 km (level 12; `s
   The line is closed until you own a truck, and always open on the way home.
   The map is 452,810 hexes. Older saves carry on in the same town; which sites
   you'd seen starts afresh.
+- **Wasteland clothes** (`src/figure3d.c`): every trade has its own outfit,
+  from dusters, dungarees and patched jackets to a guard in a football helmet
+  and a vest made of road signs. Stalls are roofing tin, warning signs and a
+  string of bulbs. You wear a leather jacket, goggles and a red bandana. The
+  wasteland always uses the 3D traders; the pixel portraits are medieval.

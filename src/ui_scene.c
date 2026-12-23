@@ -63,9 +63,11 @@ static Figure3D build_char(const App *app, int who)
 {
     const World *w = &app->world;
     int look = w->npcCount > 0 ? w->npcs[0].look : 0;
-    Npc n = { .profession = PROF_MERCHANT, .look = (uint8_t)look, .moodDay = -1 };
+    Npc n = { .profession = PROF_MERCHANT, .look = (uint8_t)look, .moodDay = -1,
+              .book = w->npcCount > 0 ? w->npcs[0].book : 0 };
     if (who == SCENE_MAX_CHARS) {   /* you, as on the map */
         n.seed = w->seed ^ 0x5EEDCAFEu;
+        n.city = -1;
         return figure3d_build_npc(&n);
     }
     const SceneChar *c = &g_book.chars[who];

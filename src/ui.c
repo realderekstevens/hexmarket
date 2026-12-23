@@ -1512,7 +1512,7 @@ static void town_trader(App *app, int ni, int ci)
            .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = CLAY_PADDING_ALL(12), .childGap = 12 },
            .backgroundColor = cca(NORD1, here ? 255 : 150), .cornerRadius = CLAY_CORNER_RADIUS(10) }) {
         CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(PORTRAIT_THUMB), CLAY_SIZING_FIXED(PORTRAIT_THUMB) } },
-               .image = { .imageData = (void *)portrait_thumb(w, ni) }, .backgroundColor = { 255, 255, 255, here ? 255 : 110 },
+               .image = { .imageData = (void *)(world_is_wasteland(w) ? trader_thumb3d(app, ni) : portrait_thumb(w, ni)) }, .backgroundColor = { 255, 255, 255, here ? 255 : 110 },
                .border = { .color = cca(w->realms[n->realm].color, 200), .width = CLAY_BORDER_OUTSIDE(1) } }) {}
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 3, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 8, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
@@ -1592,6 +1592,7 @@ static void town_layout(App *app)
     if (fill) { fill = false; app_fill_tank(app); }
     if (enter) { enter = false; app->townOpen = false; app_open_market(app, ci); return; }
     float sw = GetScreenWidth() / app->uiScale, sh = GetScreenHeight() / app->uiScale;
+    bool tight = world_is_wasteland(w) && sw < 1500;   /* five buttons: the faction goes over the name instead */
 
     CLAY({ .id = CLAY_ID("TownShade"),
            .floating = { .attachTo = CLAY_ATTACH_TO_ROOT, .zIndex = 20 },
@@ -1604,22 +1605,22 @@ static void town_layout(App *app)
             /* Header: name, realm, size; the market and the way out. */
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 16, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
                 CLAY({ .layout = { .childGap = 4, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
-                    ui_section_title(city->capital ? (world_is_wasteland(&app->world) ? "FACTION SEAT" : "CAPITAL CITY") : "TOWN");
+                    ui_section_title(tight ? ui_fmt("%s", TextToUpper(realm->name)).chars : city->capital ? (world_is_wasteland(w) ? "FACTION SEAT" : "CAPITAL CITY") : "TOWN");
                     CLAY_TEXT(ui_str(city->name), ui_text(FONT_BOLD, 32, NORD6));
                 }
-                CLAY({ .layout = { .padding = { 12, 12, 6, 6 }, .childGap = 8, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
+                if (!tight) CLAY({ .layout = { .padding = { 12, 12, 6, 6 }, .childGap = 8, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
                        .backgroundColor = cca(realm->color, 40), .cornerRadius = CLAY_CORNER_RADIUS(8) }) {
                     CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10) } },
                            .backgroundColor = cc(realm->color), .cornerRadius = CLAY_CORNER_RADIUS(5) }) {}
                     CLAY_TEXT(ui_str(realm->name), ui_text(FONT_MEDIUM, 15, realm->color));
                 }
                 ui_spacer();
-                if (here && world_is_wasteland(w)) fill_button(app, ci, "TownFill", 230, &fill);
+                if (here && world_is_wasteland(w)) fill_button(app, ci, "TownFill", tight ? 170 : 230, &fill);
                 else CLAY_TEXT(here ? ui_str(world_is_wasteland(&app->world) ? "You're here." : "Your caravan is here.") : CLAY_STRING("You're looking from afar."),
                           ui_text(FONT_REGULAR, 16, here ? NORD13 : dim(NORD4, 160)));
                 if (here && ci == base_city(w)) ui_control("TownHome", 0, CTRL_TOGGLE, app->player.base.level ? "Your place" : "Lockup for sale", &app->homeOpen, 170, 40, false);
                 if (here && world_is_wasteland(w)) ui_control("TownFleet", 0, CTRL_TOGGLE, dealer_here(w, ci) ? "Mechanic and dealer" : "Mechanic", &app->fleetOpen, 190, 40, false);
-                ui_control("TownMarket", 0, CTRL_BUTTON, here ? "Enter market" : "Market (travel here first)", &enter, 220, 40, !here);
+                ui_control("TownMarket", 0, CTRL_BUTTON, here ? "Enter market" : "Market (travel here first)", &enter, tight && here ? 160 : 220, 40, !here);
                 ui_control("TownClose", 0, CTRL_TOGGLE, "Close", &app->townOpen, 120, 40, false);
             }
             ui_divider();
@@ -2064,7 +2065,7 @@ static void options_layout(App *app)
             ui_control("OptFps", 0, CTRL_CHECKBOX, "Show frames per second in the top bar", &showFps, 0, 34, false);
             ui_control("OptFull", 0, CTRL_CHECKBOX, "Borderless fullscreen (F11)", &fullscreen, 0, 34, false);
             ui_control("OptIntro", 0, CTRL_CHECKBOX, "Play the raylib / Clay / raygui intro at startup", &intro, 0, 34, false);
-            ui_control("Opt3d", 0, CTRL_CHECKBOX, "3D traders in the market (off: pixel portraits)", &traders3d, 0, 34, false);
+            ui_control("Opt3d", 0, CTRL_CHECKBOX, "3D traders in the market (off: pixel portraits, medieval worlds only)", &traders3d, 0, 34, false);
 
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(8) } } }) {}
             ui_control("OptBack", 0, CTRL_BUTTON, "Save and go back", &doBack, 0, 52, false);

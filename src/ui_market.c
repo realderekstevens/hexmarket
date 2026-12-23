@@ -1194,7 +1194,7 @@ static void portrait(App *app, Npc *n)
             return;
         }
     }
-    if (app->settings.traders3d) {   /* the 3D trader, rendered to fit the slot exactly */
+    if (app->settings.traders3d || world_is_wasteland(&app->world)) {   /* the 3D trader, rendered to fit the slot exactly */
         static UiImage img3d;
         int pw = (int)(w * app->uiScale), ph = (int)(h * app->uiScale);
         img3d.tex = figure3d_portrait(&app->world, npcIndex, pw, ph, e, reacting ? (float)since : -1.0f, (float)GetTime());
@@ -1427,6 +1427,16 @@ static void middle_column(App *app, Npc *n, Deal *d)
 /* ------------------------------------------------------------ trader stalls */
 
 /* One trader in today's line: done (seen already), at your stall now, or waiting. */
+/* One still per trader in view, upside down like any render texture. */
+const UiImage *trader_thumb3d(const App *app, int npcIndex)
+{
+    static UiImage thumbs3d[64];
+    UiImage *t = &thumbs3d[npcIndex % 64];
+    t->tex = figure3d_thumb(&app->world, npcIndex, (int)(PORTRAIT_THUMB * app->uiScale + 0.5f));
+    t->src = (Rectangle){ 0, 0, (float)t->tex.width, -(float)t->tex.height };
+    return t;
+}
+
 static void stall(App *app, int npcIndex, bool done)
 {
     World *w = &app->world;
@@ -1440,13 +1450,7 @@ static void stall(App *app, int npcIndex, bool done)
            .backgroundColor = cc(selected ? NORD2 : dim(NORD1, done ? 60 : 120)), .cornerRadius = CLAY_CORNER_RADIUS(10),
            .border = { .color = cca(NORD8, selected ? 255 : 0), .width = CLAY_BORDER_OUTSIDE(selected ? 2 : 0) } }) {
         const UiImage *thumb = portrait_thumb(w, npcIndex);
-        if (app->settings.traders3d) {   /* one still per stall in view, upside down like any render texture */
-            static UiImage thumbs3d[64];
-            UiImage *t = &thumbs3d[npcIndex % 64];
-            t->tex = figure3d_thumb(w, npcIndex, (int)(PORTRAIT_THUMB * app->uiScale + 0.5f));
-            t->src = (Rectangle){ 0, 0, (float)t->tex.width, -(float)t->tex.height };
-            thumb = t;
-        }
+        if (app->settings.traders3d || world_is_wasteland(w)) thumb = trader_thumb3d(app, npcIndex);
         CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(PORTRAIT_THUMB), CLAY_SIZING_FIXED(PORTRAIT_THUMB) } },
                .image = { .imageData = (void *)thumb }, .backgroundColor = { 255, 255, 255, done ? 90 : 255 },
                .border = { .color = cca(realm->color, done ? 80 : 200), .width = CLAY_BORDER_OUTSIDE(1) } }) {}
