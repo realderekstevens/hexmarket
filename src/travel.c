@@ -101,6 +101,8 @@ bool travel_find_route_ex(const World *w, int from, int to, int flags, Route *ou
     memset(out, 0, sizeof(*out));
     bool own = w->def && w->def->tileDays;      /* a world with its own going */
     if (from < 0 || to < 0 || (own ? w->def->tileDays[w->terrain[to]] : travel_tile_days(w->terrain[to])) < 0) return false;
+    bool hotOk = (flags & TRAVEL_HOT) != 0;
+    if (!hotOk && w->terrain[to] == TERRAIN_HOT_ZONE) return false;
     if (from == to) {
         out->tiles = malloc(sizeof(int));
         out->tiles[0] = from;
@@ -138,8 +140,10 @@ bool travel_find_route_ex(const World *w, int from, int to, int flags, Route *ou
             int nb = t->neighbors[k];
             if (closed[nb]) continue;
             if ((flags & TRAVEL_LAND_ONLY) && terrain_is_water(w->terrain[nb])) continue;
+            if (!hotOk && w->terrain[nb] == TERRAIN_HOT_ZONE) continue;
             float cost = (flags & TRAVEL_NO_ROADS) ? travel_step_days(w, w->terrain[nb]) : travel_tile_step(w, nb);
             if (cost < 0) continue;
+            if (w->terrain[nb] == TERRAIN_HOT_ZONE) cost *= TRAVEL_HOT_SHY;    /* only where it saves real time */
             float ng = g[cur] + cost;
             if (ng < g[nb]) {
                 g[nb] = ng;
@@ -158,6 +162,10 @@ bool travel_find_route_ex(const World *w, int from, int to, int flags, Route *ou
         int i = len - 1;
         for (int c = to; c != -1; c = prev[c]) out->tiles[i--] = c;
         out->days = g[to];
+        if (hotOk) {    /* the true days, without the shyness */
+            out->days = 0;
+            for (int k = 1; k < len; k++) out->days += travel_tile_step(w, out->tiles[k]);
+        }
     }
     free(g); free(prev); free(closed); free(heap.items);
     return found;
@@ -197,17 +205,23 @@ void travel_build_roads(World *w)
     }
 }
 
+static bool tolled(const World *w, int t)
+{
+    return w->road ? w->road[t] != 0 : w->terrain[t] == TERRAIN_HIGHWAY;
+}
+
 int travel_route_tolls(const World *w, const Route *r)
 {
-    if (!w->road || !w->def || r->count < 2) return 0;
+    if ((!w->road && !world_is_wasteland(w)) || !w->def || r->count < 2) return 0;
     int count[WORLD_MAX_REALMS] = { 0 };
     for (int k = 1; k < r->count; k++) {
         int t = r->tiles[k];
-        if (w->road[t] && w->realm[t] >= 0 && w->realm[t] < WORLD_MAX_REALMS) count[w->realm[t]]++;
+        if (tolled(w, t) && w->realm[t] >= 0 && w->realm[t] < WORLD_MAX_REALMS) count[w->realm[t]]++;
     }
     int toll = 0;
     for (int i = 0; i < w->realmCount && i < w->def->realmCount; i++)
-        if (count[i]) toll += (count[i] * w->def->realms[i].toll + 9) / 10;
+        if (count[i] && !w->road) toll += (int)ceilf(count[i] * world_tile_km(w) / TRAVEL_TOLL_KM * (float)w->def->realms[i].toll);
+        else if (count[i]) toll += (count[i] * w->def->realms[i].toll + 9) / 10;
     return toll;
 }
 

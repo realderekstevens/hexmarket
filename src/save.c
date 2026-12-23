@@ -1,5 +1,6 @@
 /* save.c - versioned binary save files. */
 #include "save.h"
+#include "ride.h"
 #include "vessel.h"
 
 #include <math.h>
@@ -222,6 +223,7 @@ bool save_write_version(const char *path, const World *w, const Player *p, int v
                 ok = fwrite(rec, sizeof rec, 1, f) == 1;
             }
     }
+    if (ok && version >= 13) ok = fwrite(&p->fuel, sizeof p->fuel, 1, f) == 1;
     ok = (fclose(f) == 0) && ok;
     if (!ok) { remove(tmp); return false; }
 #ifdef _WIN32
@@ -250,7 +252,9 @@ static FILE *open_header(const char *path, SaveHeader *h, SaveHeaderV4 *x)
 /* Opens a save for this world. Saves made before goods were added hold fewer
  * goods (the header says how many); goods are only ever added at the end, so
  * the missing ones are simply zero. */
-static FILE *open_checked(const char *path, const World *w, int *version, int *goods)
+/* Wasteland saves from its coarser hexes (level 10) still load: *town is then
+ * the city they were made in (or the first, if on the road), else -1. */
+static FILE *open_checked(const char *path, const World *w, int *version, int *goods, int *town)
 {
     SaveHeader h, want = header_for(w, SAVE_VERSION);
     SaveHeaderV4 x;
@@ -258,6 +262,12 @@ static FILE *open_checked(const char *path, const World *w, int *version, int *g
     if (!f) return NULL;
     want.version = h.version;
     want.goodCount = h.goodCount;
+    *town = -1;
+    if (h.tileCount != want.tileCount && x.world == WORLD_ID_WASTELAND && world_id(w) == WORLD_ID_WASTELAND) {
+        want.tileCount = h.tileCount;
+        *town = 0;
+        for (int c = 0; c < w->cityCount; c++) if (!strcmp(w->cities[c].name, x.place)) *town = c;
+    }
     if (memcmp(&h, &want, sizeof h) != 0 || x.world != world_id(w)) { fclose(f); return NULL; }
     if (version) *version = (int)h.version;
     *goods = h.goodCount;
@@ -307,11 +317,13 @@ bool save_info(const char *path, SaveInfo *out)
 
 bool save_peek(const char *path, const World *w, Player *p)
 {
-    int goods = 0;
-    FILE *f = open_checked(path, w, NULL, &goods);
+    int goods = 0, town = -1;
+    FILE *f = open_checked(path, w, NULL, &goods, &town);
     if (!f) return false;
     SavedPlayer sp;
-    bool ok = read_player(f, goods, &sp) && valid_player(w, &sp);
+    bool ok = read_player(f, goods, &sp);
+    if (ok && town >= 0) sp.tile = w->cities[town].tile;
+    ok = ok && valid_player(w, &sp);
     fclose(f);
     if (!ok) return false;
     p->day = sp.day;
@@ -322,12 +334,14 @@ bool save_peek(const char *path, const World *w, Player *p)
 
 bool save_read(const char *path, World *w, Player *p)
 {
-    int version = 0, goods = 0;
-    FILE *f = open_checked(path, w, &version, &goods);
+    int version = 0, goods = 0, town = -1;
+    FILE *f = open_checked(path, w, &version, &goods, &town);
     if (!f) return false;
     SavedPlayer sp;
     SavedNpc *sn = calloc(w->npcCount ? w->npcCount : 1, sizeof(SavedNpc));
-    bool ok = read_player(f, goods, &sp) && valid_player(w, &sp);
+    bool ok = read_player(f, goods, &sp);
+    if (ok && town >= 0) sp.tile = w->cities[town].tile;
+    ok = ok && valid_player(w, &sp);
     Ship ships[MAX_SHIPS];
     memset(ships, 0, sizeof ships);
     int32_t shipCount = 0;
@@ -404,8 +418,11 @@ bool save_read(const char *path, World *w, Player *p)
             if (ok) found[rec[0]][rec[1]] = (Found){ rec[2], (int16_t)rec[3] };
         }
     }
+    float fuel = RIDE_TANK;     /* older saves: a full tank */
+    if (ok && version >= 13) ok = fread(&fuel, sizeof fuel, 1, f) == 1 && isfinite(fuel) && fuel >= 0 && fuel <= RIDE_TANK;
     fclose(f);
     if (ok) {
+        p->fuel = fuel;
         memcpy(p->found, found, sizeof found);
         for (int r = 0; r < w->realmCount; r++) w->realms[r].minted = minted[r];
         for (int r = 0; r < w->realmCount; r++) w->realms[r].mendDays = mend[r];

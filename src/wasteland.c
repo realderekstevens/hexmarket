@@ -3,6 +3,7 @@
  * craters ringed by hot zones and scorched ground, ruined cities, and roads
  * that are whole hexes (the hex IS the road; nothing is drawn over it). */
 #include <math.h>
+#include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
 #include "wasteland.h"
@@ -177,17 +178,30 @@ void wasteland_dress(World *w)
     w->skin = &WASTE_SKIN;
     int n = w->tileCount;
 
-    for (int t = 0; t < n; t++) {
-        if (terrain_is_water(w->terrain[t])) continue;
-        float lo = w->elevation[t], hi = lo;
-        bool coast = false;
-        for (int k = 0; k < w->tiles[t].cornerCount; k++) {
-            int nb = w->tiles[t].neighbors[k];
-            if (terrain_is_water(w->terrain[nb])) { coast |= w->terrain[nb] != TERRAIN_LAKE; continue; }
-            lo = fminf(lo, w->elevation[nb]); hi = fmaxf(hi, w->elevation[nb]);
+    /* The relief within ~7 km of each hex, and whether the sea is near: spread
+     * hex by hex, so fine hexes see the same hills as coarse ones. */
+    int reach = (int)roundf(6.9f / world_tile_km(w));
+    if (reach < 1) reach = 1;
+    float *lo = malloc(sizeof(float) * (size_t)n * 4), *hi = lo + n, *lo2 = hi + n, *hi2 = lo2 + n;
+    unsigned char *sea = calloc((size_t)n * 2, 1), *sea2 = sea + n;
+    for (int t = 0; t < n; t++) lo[t] = hi[t] = w->elevation[t];
+    for (int pass = 0; pass < reach; pass++) {
+        for (int t = 0; t < n; t++) {
+            lo2[t] = lo[t]; hi2[t] = hi[t]; sea2[t] = sea[t];
+            if (terrain_is_water(w->terrain[t])) continue;
+            for (int k = 0; k < w->tiles[t].cornerCount; k++) {
+                int nb = w->tiles[t].neighbors[k];
+                if (terrain_is_water(w->terrain[nb])) { if (w->terrain[nb] != TERRAIN_LAKE) sea2[t] = 1; continue; }
+                lo2[t] = fminf(lo2[t], lo[nb]); hi2[t] = fmaxf(hi2[t], hi[nb]);
+                if (sea[nb] && pass < (reach + 1) / 2) sea2[t] = 1;
+            }
         }
-        w->terrain[t] = waste_land(w->lat[t], w->lon[t], w->elevation[t], hi - lo, coast);
+        memcpy(lo, lo2, sizeof(float) * (size_t)n); memcpy(hi, hi2, sizeof(float) * (size_t)n); memcpy(sea, sea2, (size_t)n);
     }
+    for (int t = 0; t < n; t++)
+        if (!terrain_is_water(w->terrain[t])) w->terrain[t] = waste_land(w->lat[t], w->lon[t], w->elevation[t], hi[t] - lo[t], sea[t]);
+    free(lo);
+    free(sea);
 
     /* Roads: every hex the line passes through. */
     float step = 0.2f * world_tile_spacing(w) / w->radius;
@@ -206,7 +220,19 @@ void wasteland_dress(World *w)
     for (int i = 0; i < COUNT(TEXAS_PLACES); i++) {
         const Place *p = &TEXAS_PLACES[i];
         int t = tile_at(w, earth_latlon_to_unit(p->lat, p->lon));
-        if (t >= 0 && !terrain_is_water(w->terrain[t])) w->terrain[t] = TERRAIN_RUINS;
+        if (t < 0 || terrain_is_water(w->terrain[t])) continue;
+        w->terrain[t] = TERRAIN_RUINS;
+        /* On fine hexes a city is a sprawl of blocks, with the roads running through. */
+        int block[128], count = 1;
+        block[0] = t;
+        for (int b = 0; b < count; b++)
+            for (int k = 0; k < w->tiles[block[b]].cornerCount; k++) {
+                int nb = w->tiles[block[b]].neighbors[k];
+                Terrain tt = w->terrain[nb];
+                if (count >= 128 || tt == TERRAIN_RUINS || terrain_is_water(tt)) continue;
+                if (km_between(w->lat[nb], w->lon[nb], p->lat, p->lon) > 2.6f + 2.2f * lattice(nb, i, 5)) continue;
+                if (tt != TERRAIN_HIGHWAY && tt != TERRAIN_DIRT_ROAD) { w->terrain[nb] = TERRAIN_RUINS; block[count++] = nb; }
+            }
     }
 
     /* The bombs, with ragged edges. Roads survive the scorched ring, not the hot zone. */

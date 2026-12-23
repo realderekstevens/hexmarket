@@ -12,26 +12,27 @@
 
 enum { W_COOP, W_GULF, W_PINEY, W_WIND, W_RIO, W_PERMIAN, W_COUNT };
 
-/* look: a portrait style (looks.c, in Earth's realm order). */
+/* look: a portrait style (looks.c, in Earth's realm order). Then the toll,
+ * d per 40 miles (TRAVEL_TOLL_KM) of pavement. */
 static const RealmDef FACTIONS[W_COUNT] = {
     [W_COOP] = { "Hill Country Co-op", { 163, 190, 120, 255 },
         { B(CAR_PART, 15), B(FUEL, 20), B(MEDICINE, 10) },
-        { "Dale", "Marisol", "Wyatt", "June", "Travis", "Opal", "Hector", "Loretta", "Beau", "Ximena", "Clint", "Dolly" }, R_ENGLAND, 0, 0 },
+        { "Dale", "Marisol", "Wyatt", "June", "Travis", "Opal", "Hector", "Loretta", "Beau", "Ximena", "Clint", "Dolly" }, R_ENGLAND, 3, 0 },
     [W_GULF] = { "Gulf Crews", { 94, 178, 172, 255 },
         { B(FOOD, 20), B(DRINK, 20), B(CLOTH, 10) },
-        { "Thibaut", "Linh", "Marcus", "Celeste", "Duc", "Renee", "Boone", "Odette", "Tran", "Gus", "Mabel", "Otis" }, R_FRANCE, 0, 0 },
+        { "Thibaut", "Linh", "Marcus", "Celeste", "Duc", "Renee", "Boone", "Odette", "Tran", "Gus", "Mabel", "Otis" }, R_FRANCE, 4, 0 },
     [W_PINEY] = { "Piney Woods Outfit", { 176, 142, 200, 255 },
         { B(ELECTRONICS, 20), B(MEDICINE, 15), B(LUXURY, 10) },
-        { "Earl", "Nadine", "Cletus", "Ruby", "Jasper", "Hattie", "Leon", "Birdie", "Amos", "Pearl", "Royce", "Willa" }, R_HRE, 0, 0 },
+        { "Earl", "Nadine", "Cletus", "Ruby", "Jasper", "Hattie", "Leon", "Birdie", "Amos", "Pearl", "Royce", "Willa" }, R_HRE, 3, 0 },
     [W_WIND] = { "Panhandle Wind Company", { 129, 172, 214, 255 },
         { B(FOOD, 20), B(DRINK, 15), B(CAR_PART, 15) },
-        { "Gale", "Buster", "Norma", "Dwight", "Wendy", "Floyd", "Rosa", "Harlan", "Skye", "Vernon", "Tammy", "Cruz" }, R_ENGLAND, 0, 0 },
+        { "Gale", "Buster", "Norma", "Dwight", "Wendy", "Floyd", "Rosa", "Harlan", "Skye", "Vernon", "Tammy", "Cruz" }, R_ENGLAND, 4, 0 },
     [W_RIO] = { "Rio Traders", { 235, 180, 100, 255 },
         { B(ELECTRONICS, 15), B(METAL, 20), B(FUEL, 15) },
-        { "Joaquin", "Luz", "Chuy", "Esperanza", "Memo", "Paloma", "Rafael", "Graciela", "Beto", "Ines", "Tavo", "Carmen" }, R_ITALY, 0, 0 },
+        { "Joaquin", "Luz", "Chuy", "Esperanza", "Memo", "Paloma", "Rafael", "Graciela", "Beto", "Ines", "Tavo", "Carmen" }, R_ITALY, 3, 0 },
     [W_PERMIAN] = { "Permian Riders", { 214, 110, 90, 255 },
         { B(DRINK, 25), B(FOOD, 20), B(BOOK, 10) },
-        { "Slim", "Dusty", "Roxanne", "Tex", "Juanita", "Hoss", "Billie", "Rusty", "Faye", "Cash", "Maybelle", "Diego" }, R_FRANCE, 0, 0 },
+        { "Slim", "Dusty", "Roxanne", "Tex", "Juanita", "Hoss", "Billie", "Rusty", "Faye", "Cash", "Maybelle", "Diego" }, R_FRANCE, 5, 0 },
 };
 
 /* No populations yet: the townspeople's classes are the Hanse's, not these. */
@@ -68,16 +69,16 @@ static const ExportDef EXPORTS[] = {
     { W_WIND, GOOD_SOLAR,    LAW_EXPORT_BANNED },
 };
 
-/* Days per level-5 tile by dirt bike (a level 10 hex is 1/32 of that): about
- * 30 hexes, 200 km, a day on pavement. Hot zones and craters have no way
- * through yet. */
+/* Days per level-5 tile by dirt bike (a level 12 hex is 1/128 of that):
+ * about 200 km a day on pavement. Hot zones are only entered on purpose
+ * (TRAVEL_HOT, with iodine: ride.h); craters not at all. */
 static const float TILE_DAYS[TERRAIN_COUNT] = {
     [TERRAIN_DEEP_SEA] = -1, [TERRAIN_SEA] = -1, [TERRAIN_SHALLOWS] = -1, [TERRAIN_SEA_ICE] = -1, [TERRAIN_LAKE] = -1,
     [TERRAIN_HIGHWAY] = 1.05f, [TERRAIN_DIRT_ROAD] = 1.35f, [TERRAIN_RUINS] = 1.6f,
     [TERRAIN_PLAINS] = 2.0f, [TERRAIN_STEPPE] = 2.0f, [TERRAIN_HEATH] = 2.4f, [TERRAIN_SCORCHED] = 2.4f,
     [TERRAIN_DESERT] = 2.6f, [TERRAIN_FOREST] = 3.0f, [TERRAIN_HILLS] = 3.2f, [TERRAIN_MARSH] = 4.5f, [TERRAIN_MOUNTAINS] = 5.0f,
     [TERRAIN_JUNGLE] = 3.0f, [TERRAIN_TUNDRA] = 3.0f, [TERRAIN_SNOW] = -1,
-    [TERRAIN_HOT_ZONE] = -1, [TERRAIN_CRATER] = -1,
+    [TERRAIN_HOT_ZONE] = 1.8f, [TERRAIN_CRATER] = -1,
 };
 
 const WorldDef WORLD_WASTELAND = {
@@ -90,9 +91,9 @@ const WorldDef WORLD_WASTELAND = {
     .startDay = 60, .startYear = 2071,      /* 1 March */
     .shipOnlySea = true,
     .exports = EXPORTS, .exportCount = (int)(sizeof EXPORTS / sizeof EXPORTS[0]),
-    .level = 10,
+    .level = 12,
     .box = { 25.0f, 37.3f, -107.5f, -92.7f },
-    .keep = texas_land, .seaRing = 5, .dress = wasteland_dress,
+    .keep = texas_land, .seaRing = 20, .dress = wasteland_dress,
     .tileDays = TILE_DAYS,
     .tradeBook = TRADES_WASTELAND,
     .outfit = { { GOOD_DIRT_BIKE, 1 }, { GOOD_SPARK_PLUGS, 3 }, { GOOD_CANNED_FOOD, 2 } },

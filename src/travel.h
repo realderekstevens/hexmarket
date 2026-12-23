@@ -28,14 +28,17 @@ bool  travel_find_route(const World *w, int from, int to, Route *out);
 #define TRAVEL_ROAD_FACTOR 0.5f
 /* Days to enter a tile, its road included. */
 float travel_tile_step(const World *w, int tile);
-enum { TRAVEL_NO_ROADS = 1, TRAVEL_LAND_ONLY = 2 };
+enum { TRAVEL_NO_ROADS = 1, TRAVEL_LAND_ONLY = 2, TRAVEL_HOT = 4 };
+#define TRAVEL_HOT_SHY 2.0f     /* a hot hex counts for this many when choosing the way */
 /* travel_find_route with flags: ignore roads, or keep off the water (for
- * laying roads). */
+ * laying roads). Hot zones are only crossed with TRAVEL_HOT. */
 bool  travel_find_route_ex(const World *w, int from, int to, int flags, Route *out);
 /* Lay the world's roads (WorldDef.roads) over the land. */
 void  travel_build_roads(World *w);
-/* Tolls for a route: each realm's toll for the road tiles in its lands
- * (per 10 tiles, rounded up). */
+/* Tolls for a route: each realm's toll for the road tiles (in the wasteland, the
+ * paved hexes) in its lands
+ * (per 10 tiles, rounded up; in the wasteland per TRAVEL_TOLL_KM). */
+#define TRAVEL_TOLL_KM 64.4f    /* 40 miles */
 int   travel_route_tolls(const World *w, const Route *r);
 /* A day of upkeep: each road tile drifts toward its realm's road care. */
 #define TRAVEL_ROAD_DRIFT_DAYS 240.0f

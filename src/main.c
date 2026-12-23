@@ -146,6 +146,8 @@ void app_open_cargo(App *app, int ship)
 static void journey_free(Journey *j)
 {
     route_free(&j->plan);
+    route_free(&j->hotPlan);
+    j->hotOk = false;
     route_free(&j->trip);
     for (int i = 0; i < MAX_SHIPS; i++) { route_free(&j->shipPlan[i]); j->shipPlanOk[i] = false; }
 }
@@ -158,6 +160,11 @@ static void update_plan(App *app)
     route_free(&j->plan);
     j->planTarget = t;
     j->planOk = t >= 0 && t != app->player.tile && travel_find_route(&app->world, app->player.tile, t, &j->plan);
+    /* The wasteland: is there a quicker way (or the only one) through the green? */
+    route_free(&j->hotPlan);
+    j->hotOk = world_is_wasteland(&app->world) && t >= 0 && t != app->player.tile &&
+               travel_find_route_ex(&app->world, app->player.tile, t, TRAVEL_HOT, &j->hotPlan) &&
+               (!j->planOk || j->hotPlan.days < j->plan.days * 0.93f);
     /* Voyages to a town, for each ship lying where the caravan is. */
     const Player *p = &app->player;
     for (int i = 0; i < MAX_SHIPS; i++) {
@@ -173,7 +180,17 @@ static float trip_step_days(const App *app, int tile)
     const World *w = &app->world;
     int s = app->journey.ship;
     if (s >= 0 && s < app->player.shipCount) return voyage_step_days(w, (VesselType)app->player.ships[s].type, tile);
+    if (world_is_wasteland(w)) { RideState r = ride_state(&app->player); return ride_step(w, &r, tile); }
     return travel_tile_step(w, tile);
+}
+
+/* Is the next hex pushed or walked? */
+static bool trip_pushing(const App *app, int tile)
+{
+    if (!world_is_wasteland(&app->world)) return false;
+    RideState r = ride_state(&app->player);
+    ride_step(&app->world, &r, tile);
+    return r.pushing;
 }
 
 Customs app_customs(const App *app, int dest, int ship)
@@ -245,23 +262,44 @@ void app_start_journey(App *app)
     Journey *j = &app->journey;
     if (j->active || !j->planOk || j->plan.count < 2) return;
     int perDay = inv_upkeep_per_day(&app->player.inv);
+    bool waste = world_is_wasteland(&app->world);
+    RidePlan ride = { 0 };
+    if (waste) {
+        ride = ride_plan(&app->world, &app->player, &j->plan);
+        j->plan.days = ride.days;
+        if (app->player.inv.count[GOOD_IODINE] < ride.iodine) {
+            app_log(app, "You need %d box%s of iodine pills to ride through the green.", ride.iodine, ride.iodine == 1 ? "" : "es");
+            return;
+        }
+    }
     int cost = travel_provisions(j->plan.days, perDay);
-    if (inv_purse(&app->player.inv) < cost) {
+    if (!waste && inv_purse(&app->player.inv) < cost) {
         app_log(app, "You can't afford %d d of provisions for that journey.", cost);
         return;
     }
     int tolls = travel_route_tolls(&app->world, &j->plan);
-    if (inv_purse(&app->player.inv) < cost + tolls) {
+    if (!waste && inv_purse(&app->player.inv) < cost + tolls) {
         app_log(app, "You can't afford %d d of provisions and %d d of road tolls.", cost, tolls);
         return;
     }
-    if (!clear_customs(app, j->plan.tiles[j->plan.count - 1], -1, cost + tolls)) return;
-    if (tolls > 0) {
+    if (!clear_customs(app, j->plan.tiles[j->plan.count - 1], -1, waste ? 0 : cost + tolls)) return;
+    if (waste && ride.iodine > 0) {
+        inv_take_any(&app->player.inv, GOOD_IODINE, ride.iodine, NULL);
+        app_log(app, "You take %d box%s of iodine pills for the green.", ride.iodine, ride.iodine == 1 ? "" : "es");
+    }
+    if (tolls > inv_purse(&app->player.inv)) {      /* only in the wasteland: nobody is stranded for want of a toll */
+        inv_pay(&app->player.inv, inv_purse(&app->player.inv));
+        app_log(app, "You can't cover the %d d in tolls. The crews take what you've got and wave you on.", tolls);
+    } else if (tolls > 0) {
         inv_pay(&app->player.inv, tolls);
         app_log(app, "Paid %d d in road tolls for the way ahead.", tolls);
     }
     j->trip = j->plan;
     memset(&j->plan, 0, sizeof(j->plan));
+    route_free(&j->hotPlan);
+    j->hotOk = false;
+    j->gasStart = app->player.fuel + app->player.inv.count[GOOD_GASOLINE] * RIDE_CAN;
+    j->pushing = false;
     j->planOk = false;
     j->planTarget = -1;
     j->active = true;
@@ -279,6 +317,31 @@ void app_start_journey(App *app)
     const char *who = world_is_wasteland(&app->world) ? "You ride" : "The caravan sets";
     if (city >= 0) app_log(app, "%s out for %s, %s away.", who, app->world.cities[city].name, travel_days_text(j->trip.days));
     else app_log(app, "%s out into the %s, %s away.", who, TextToLower(world_terrain_name(&app->world, app->world.terrain[dest])), travel_days_text(j->trip.days));
+}
+
+void app_start_hot_journey(App *app)
+{
+    Journey *j = &app->journey;
+    if (j->active || !j->hotOk || j->hotPlan.count < 2) return;
+    /* Swap it in for the safe way; if the start is refused, plan afresh. */
+    route_free(&j->plan);
+    j->plan = j->hotPlan;
+    memset(&j->hotPlan, 0, sizeof j->hotPlan);
+    j->hotOk = false;
+    j->planOk = true;
+    app_start_journey(app);
+    if (!j->active) j->planTarget = -1;
+}
+
+void app_fill_tank(App *app)
+{
+    int city = app_player_city(app);
+    if (app->journey.active || city < 0 || !world_is_wasteland(&app->world)) return;
+    float gallons;
+    int cost = ride_fill_cost(&app->world, &app->player, city, &gallons);
+    if (!ride_fill(&app->world, &app->player, city)) return;
+    app_log(app, "%.1f gallons at the pump in %s for %d d.", gallons, app->world.cities[city].name, cost);
+    app_save(app);
 }
 
 /* Ships in the port where the caravan is get their crews paid (as far as
@@ -325,8 +388,11 @@ void app_rest_day(App *app)
     if (app->journey.active) return;
     int cost = inv_upkeep_per_day(&app->player.inv);
     if (inv_purse(&app->player.inv) < cost) {
-        app_log(app, "You can't afford a day's provisions.");
-        return;
+        if (!world_is_wasteland(&app->world)) {
+            app_log(app, "You can't afford a day's provisions.");
+            return;
+        }
+        cost = inv_purse(&app->player.inv);     /* a hungry day, but the wasteland never strands you */
     }
     inv_pay(&app->player.inv, cost);
     app->player.day++;
@@ -368,12 +434,24 @@ static void update_journey(App *app, float dt)
     /* Regional maps have small tiles: at least a steady walk per tile, so the
      * trader and pack animals are seen to travel rather than blink there. */
     if (w->regional && !sailing && secondsPerTile < 0.2f) secondsPerTile = 0.2f;
+    bool waste = world_is_wasteland(w);
+    j->pushing = waste && trip_pushing(app, j->trip.tiles[j->index + 1]);
+    if (waste) secondsPerTile = world_tile_km(w) * (j->pushing ? 0.095f : 0.042f);     /* the same pace over the ground on any hexes */
     j->progress += dt / secondsPerTile;
     while (j->progress >= 1.0f && j->active) {
         j->progress -= 1.0f;
         j->index++;
         app->player.tile = j->trip.tiles[j->index];
         j->daysSpent += cost;
+        if (waste) {    /* burn the gas for that hex */
+            RideState r = ride_state(&app->player);
+            int cans = r.cans;
+            bool dry = r.bike && r.fuel > 0;
+            ride_step(w, &r, app->player.tile);
+            app->player.fuel = r.fuel;
+            inv_take_any(&app->player.inv, GOOD_GASOLINE, cans - r.cans, NULL);
+            if (r.pushing && dry) app_log(app, "The tank's dry. You get off and push.");
+        }
         app->player.day = j->startDay + (int)roundf(j->daysSpent);
         /* Pay provisions as the days pass. */
         int owed = travel_provisions(j->daysSpent, j->perDay) - j->paid;
@@ -386,11 +464,15 @@ static void update_journey(App *app, float dt)
         }
         if (j->index >= j->trip.count - 1) {
             j->active = false;
+            j->pushing = false;
             j->progress = 0;
             int city = w->city[app->player.tile];
             if (ship && city >= 0)
                 app_log(app, "The %s made port in %s on day %d after %.0f days: wages %d d, provisions %d d.", ship_name(ship),
                         w->cities[city].name, app->player.day, ceilf(j->daysSpent), j->wagesPaid, j->paid);
+            else if (city >= 0 && waste)
+                app_log(app, "You make %s on day %d: %.1f gallons, %d d for food and a bed.", w->cities[city].name, app->player.day,
+                        j->gasStart - app->player.fuel - app->player.inv.count[GOOD_GASOLINE] * RIDE_CAN, j->paid);
             else if (city >= 0) app_log(app, "Arrived in %s on day %d after %.0f days; provisions cost %d d.", w->cities[city].name, app->player.day, j->daysSpent, j->paid);
             if (city >= 0) app->townOpen = true;   /* arriving, you see the town first */
             else app_log(app, "%s in the %s on day %d.", world_is_wasteland(w) ? "You pull up" : "The caravan halts",
@@ -441,6 +523,7 @@ static void traveller_sync(const App *app)
     /* One animal per packhorse or camel you own, up to three: horses first. */
     AnimalKind want[3];
     int n = 0;
+    if (app->player.inv.count[GOOD_DIRT_BIKE] > 0) want[n++] = VEHICLE_BIKE;
     for (int i = 0; i < app->player.inv.count[GOOD_PACKHORSE] && n < 3; i++) want[n++] = ANIMAL_HORSE;
     for (int i = 0; i < app->player.inv.count[GOOD_CAMEL] && n < 3; i++) want[n++] = ANIMAL_CAMEL;
     bool same = n == g_trav.packCount;
@@ -463,7 +546,7 @@ static void traveller_draw(App *app)
     if (j->active && j->index < j->trip.count - 1)
         heading = Vector3Subtract(w->tiles[j->trip.tiles[j->index + 1]].center, w->tiles[j->trip.tiles[j->index]].center);
     globe_draw_traveller(&app->globe, w, &g_trav.you, g_trav.pack, g_trav.packCount, app_caravan_position(app), heading,
-                         j->active, (float)GetTime(), app->uiScale);
+                         j->active, j->pushing, (float)GetTime(), app->uiScale);
 }
 
 /* ------------------------------------------------------------ maps */
@@ -489,8 +572,8 @@ MapDef MAPS[] = {
       9, WORLD_IMPLICIT, &REGION_TEXAS },
     { "Texas: level 10", "Texas on ~7 km hexes, from the 1-arcminute elevation data, with its 100 largest cities.",
       10, WORLD_IMPLICIT, &REGION_TEXAS },
-    { "Apocalypse Trader Tycoon", "Texas about 25 years after the bombs, on ~7 km hexes: craters, hot zones, ruins and the roads that are left. Trade scrap and parts from town to town by dirt bike.",
-      10, WORLD_IMPLICIT, &REGION_WASTELAND, &WORLD_WASTELAND },
+    { "Apocalypse Trader Tycoon", "Texas about 25 years after the bombs, on ~1.7 km hexes: craters, hot zones, ruins and the roads that are left. Trade scrap and parts from town to town by dirt bike.",
+      12, WORLD_IMPLICIT, &REGION_WASTELAND, &WORLD_WASTELAND },
 };
 
 static const float TEXT_SCALES[3] = { 1.0f, 1.18f, 1.3f };
@@ -830,7 +913,7 @@ void app_new_game(App *app)
     const char *start = w->def && w->def->start ? w->def->start : "Constantinople";
 
     /* Start with a packhorse, some coin and a little wool to sell. */
-    app->player = (Player){ .day = 1, .tile = -1 };
+    app->player = (Player){ .day = 1, .tile = -1, .fuel = RIDE_TANK };
     if (w->def && w->def->outfit[0].count) {
         for (int i = 0; i < 4; i++) app->player.inv.count[w->def->outfit[i].good] += w->def->outfit[i].count;
     } else {
@@ -1135,6 +1218,8 @@ int main(void)
             ui_market_offer(&app);
         }
     }
+    /* HEXMARKET_FUEL=<gallons> sets what's in the tank. */
+    if (getenv("HEXMARKET_FUEL")) app.player.fuel = Clamp((float)atof(getenv("HEXMARKET_FUEL")), 0, RIDE_TANK);
     /* HEXMARKET_TRAVEL=1 sets out towards the selected tile straight away. */
     if (getenv("HEXMARKET_TRAVEL")) { update_plan(&app); app_start_journey(&app); }
     /* HEXMARKET_SAIL=<ship> sails the voyage to the selected town (testing). */
@@ -1257,7 +1342,19 @@ int main(void)
             globe_draw_route(&app.globe, &app.world, app.journey.trip.tiles, app.journey.trip.count, app.journey.index,
                              app_caravan_position(&app), app.uiScale, NORD13);
         else {
-            if (app.journey.planOk)
+            /* Where the gas runs out, the route turns red. */
+            RidePlan ride = { .pushFrom = -1 };
+            if (app.journey.planOk && world_is_wasteland(&app.world)) ride = ride_plan(&app.world, &app.player, &app.journey.plan);
+            if (app.journey.hotOk)
+                globe_draw_route(&app.globe, &app.world, app.journey.hotPlan.tiles, app.journey.hotPlan.count, 0,
+                                 app.world.tiles[app.player.tile].center, app.uiScale, NORD14);
+            if (ride.pushFrom > 0) {
+                const Route *r = &app.journey.plan;
+                int last = r->tiles[ride.pushFrom - 1];
+                globe_draw_route(&app.globe, &app.world, r->tiles, ride.pushFrom, 0, app.world.tiles[app.player.tile].center, app.uiScale, NORD6);
+                globe_draw_route(&app.globe, &app.world, r->tiles, r->count, ride.pushFrom - 1,
+                                 Vector3Scale(app.world.tiles[last].center, globe_tile_lift(&app.world, last)), app.uiScale, NORD11);
+            } else if (app.journey.planOk)
                 globe_draw_route(&app.globe, &app.world, app.journey.plan.tiles, app.journey.plan.count, 0,
                                  app.world.tiles[app.player.tile].center, app.uiScale, NORD6);
             for (int i = 0; i < MAX_SHIPS; i++)   /* voyages in sea blue */

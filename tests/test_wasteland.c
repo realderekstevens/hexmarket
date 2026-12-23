@@ -4,6 +4,7 @@
 #include "earth.h"
 #include "law.h"
 #include "npc.h"
+#include "ride.h"
 #include "save.h"
 #include "supply.h"
 #include "travel.h"
@@ -135,15 +136,114 @@ int main(int argc, char **argv)
     CHECK(law_export_duty(&w, w.cities[town(&w, "Corpse Christi")].realm, GOOD_GASOLINE) == 20, "gas pays the Gulf Crews");
     CHECK(law_export_duty(&w, w.cities[town(&w, "Dustbock")].realm, GOOD_SOLAR) == LAW_EXPORT_BANNED, "solar panels stay home");
 
+    /* Riding: gas by the hex, more off the road. */
+    CHECK(ride_gas_km(TERRAIN_HIGHWAY) < ride_gas_km(TERRAIN_DIRT_ROAD) && ride_gas_km(TERRAIN_DIRT_ROAD) < ride_gas_km(TERRAIN_PLAINS) &&
+          ride_gas_km(TERRAIN_PLAINS) < ride_gas_km(TERRAIN_HILLS) && ride_gas_km(TERRAIN_HILLS) < ride_gas_km(TERRAIN_MOUNTAINS), "rougher ground burns more gas");
+    CHECK(ride_gas_km(TERRAIN_MOUNTAINS) < 3 * ride_gas_km(TERRAIN_HIGHWAY), "but not wildly more");
+    Player rider = { .day = 60, .tile = w.cities[austin].tile, .fuel = RIDE_TANK };
+    rider.inv.count[GOOD_DIRT_BIKE] = 1;
+    for (int c = 0; c < w.cityCount; c++) {     /* every town has another within a tank of it */
+        float best = 1e9f; int near = -1;
+        #pragma omp parallel for schedule(dynamic)
+        for (int e = 0; e < w.cityCount; e++) {
+            Route r;
+            if (e == c || !travel_find_route(&w, w.cities[c].tile, w.cities[e].tile, &r)) continue;
+            RidePlan rp = ride_plan(&w, &rider, &r);
+            #pragma omp critical
+            if (!rp.pushed && (rp.gas < best || (rp.gas == best && e < near))) { best = rp.gas; near = e; }
+            route_free(&r);
+        }
+        CHECK(near >= 0, "%s has a town within a tank", w.cities[c].name);
+        int pump = ride_pump_price(&w, c);
+        CHECK(pump >= 5 && pump <= 25, "gas in %s is %d d", w.cities[c].name, pump);
+        if (prices && near >= 0) printf("  %-15s pump %2d d, %.1f gal to %s\n", w.cities[c].name, pump, best, w.cities[near].name);
+    }
+    Route far;
+    CHECK(travel_find_route(&w, rider.tile, w.cities[town(&w, "Dalheart")].tile, &far), "Austin to Dalheart");
+    RidePlan full = ride_plan(&w, &rider, &far);
+    CHECK(full.pushed > 0 && full.pushFrom > 40 && full.days > far.days * 1.5f, "Dalheart is beyond one tank: push from hex %d", full.pushFrom);
+    rider.inv.count[GOOD_GASOLINE] = 12;
+    RidePlan canned = ride_plan(&w, &rider, &far);
+    CHECK(!canned.pushed && canned.cans > 0 && canned.cans <= 12 && fabsf(canned.days - far.days) < 0.05f, "cans get you there (%d of them)", canned.cans);
+    /* Stepping it hex by hex comes to what the plan said. */
+    RideState st = ride_state(&rider);
+    float days = 0;
+    for (int i = 1; i < far.count; i++) days += ride_step(&w, &st, far.tiles[i]);
+    CHECK(fabsf(days - canned.days) < 0.01f && 12 - st.cans == canned.cans &&
+          fabsf(RIDE_TANK + canned.cans * RIDE_CAN - st.fuel - canned.gas) < 0.01f, "the ride burns what was planned");
+    rider.inv.count[GOOD_GASOLINE] = 0;
+    rider.inv.count[GOOD_DIRT_BIKE] = 0;
+    RidePlan walk = ride_plan(&w, &rider, &far);
+    CHECK(walk.pushed == far.count - 1 && walk.gas == 0 && walk.days > full.days, "without a bike you walk");
+    rider.inv.count[GOOD_DIRT_BIKE] = 1;
+    int tolls = travel_route_tolls(&w, &far);
+    CHECK(tolls > 0 && tolls < 80, "tolls to Dalheart: %d d", tolls);
+    route_free(&far);
+
+    /* The pump. */
+    rider.fuel = 1.0f;
+    inv_receive(&rider.inv, 24, GOOD_BATTERY);
+    float gal = 0;
+    int cost = ride_fill_cost(&w, &rider, austin, &gal);
+    CHECK(cost == 24 && gal > 0 && gal < 4 && ride_fill(&w, &rider, austin) && inv_purse(&rider.inv) == 0 && rider.fuel > 1.0f, "a short purse buys some gas");
+    CHECK(!ride_fill(&w, &rider, austin), "an empty one buys none");
+    inv_receive(&rider.inv, 600, GOOD_SILVER_DOLLAR);
+    CHECK(ride_fill(&w, &rider, austin) && fabsf(rider.fuel - RIDE_TANK) < 0.01f && !ride_fill(&w, &rider, austin), "a full one fills up, once");
+
+    /* Hot zones: only on purpose, with iodine, and never a trap. */
+    int hot = -1;
+    for (int t = 0; t < w.tileCount && hot < 0; t++) {
+        bool ring = w.terrain[t] == TERRAIN_HOT_ZONE;
+        for (int k = 0; ring && k < w.tiles[t].cornerCount; k++) ring = w.terrain[w.tiles[t].neighbors[k]] == TERRAIN_HOT_ZONE;
+        if (ring) hot = t;
+    }
+    Route in, out;
+    CHECK(hot >= 0 && !travel_find_route(&w, rider.tile, hot, &in), "nobody rides into the green by accident");
+    CHECK(travel_find_route_ex(&w, rider.tile, hot, TRAVEL_HOT, &in), "but you can on purpose");
+    RidePlan inPlan = ride_plan(&w, &rider, &in);
+    CHECK(inPlan.hot >= 4 && inPlan.iodine >= 1 && inPlan.iodine <= 4, "in and out: %d hot hexes, %d boxes", inPlan.hot, inPlan.iodine);
+    CHECK(travel_find_route_ex(&w, hot, rider.tile, TRAVEL_HOT, &out) && ride_plan(&w, &rider, &out).iodine == 0, "coming out needs none");
+    route_free(&in); route_free(&out);
+    int cuts = 0;
+    #pragma omp parallel for schedule(dynamic)
+    for (int a = 0; a < w.cityCount; a++)
+        for (int b = 0; b < a; b++) {
+            Route safe, green;
+            if (!travel_find_route(&w, w.cities[a].tile, w.cities[b].tile, &safe)) continue;
+            if (travel_find_route_ex(&w, w.cities[a].tile, w.cities[b].tile, TRAVEL_HOT, &green)) {
+                #pragma omp critical
+                {
+                CHECK(green.days < safe.days + 0.02f, "the green way is never the longer one");
+                if (green.days < safe.days * 0.93f) {
+                    cuts++;
+                    if (prices) printf("  %s to %s: %.1f days, %.1f through the green (%d iodine)\n", w.cities[a].name, w.cities[b].name,
+                                       safe.days, green.days, ride_plan(&w, &rider, &green).iodine);
+                }
+                }
+                route_free(&green);
+            }
+            route_free(&safe);
+        }
+    CHECK(cuts > 0, "some rides are shorter through the green (%d)", cuts);
+
     /* A save comes back, and stays out of the other worlds. */
     const char *path = "test_save_wasteland.dat";
-    Player p = { .day = 790, .tile = w.cities[austin].tile }, back = { 0 };
+    Player p = { .day = 790, .tile = w.cities[austin].tile, .fuel = 2.25f }, back = { 0 };
     p.inv.count[GOOD_DIRT_BIKE] = 1;
     inv_add_tier(&p.inv, GOOD_GUITAR, TIER_MYTHIC, 1);
     CHECK(save_write(path, &w, &p) && save_read(path, &w, &back) && back.day == 790 && back.tile == p.tile &&
           back.inv.count[GOOD_DIRT_BIKE] == 1 && inv_tier(&back.inv, GOOD_GUITAR, TIER_MYTHIC) == 1, "a save round-trips, mythic guitar and all");
     SaveInfo info;
     CHECK(save_info(path, &info) && info.world == WORLD_ID_WASTELAND && !strcmp(info.place, "Austin"), "and says where it was");
+    CHECK(back.fuel == 2.25f, "with the gas in the tank");
+    {   /* a save from the coarser hexes: same town, everything kept */
+        FILE *f = NULL;
+        CHECK(save_write(path, &w, &p) && (f = fopen(path, "r+b")) != NULL, "a save to coarsen");
+        if (f) { int32_t few = 13132; fseek(f, 12, SEEK_SET); fwrite(&few, sizeof few, 1, f); fclose(f); }
+        Player moved = { 0 };
+        CHECK(save_read(path, &w, &moved) && moved.tile == p.tile && moved.inv.count[GOOD_DIRT_BIKE] == 1 && moved.fuel == 2.25f, "a level 10 save loads, in the same town");
+    }
+    CHECK(save_write_version(path, &w, &p, 12) && save_read(path, &w, &back) && back.fuel == RIDE_TANK, "a save from before gas starts with a full tank");
     remove(path);
 
     world_free(&w);

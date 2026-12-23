@@ -10,6 +10,7 @@
 #include "goods.h"
 #include "trade.h"
 #include "travel.h"
+#include "ride.h"
 #include "player.h"
 #include "haggle.h"
 
@@ -45,6 +46,10 @@ typedef struct Journey {
     Route plan;             /* preview from the caravan to the selected tile */
     int planTarget;         /* tile the plan was computed for, -1 = none */
     bool planOk;
+    Route hotPlan;          /* the wasteland: the way through the hot zones, if that's shorter */
+    bool hotOk;
+    bool pushing;           /* the hex being crossed is pushed or walked */
+    float gasStart;         /* gas in the tank and cans at departure */
 
     bool active;            /* caravan is on the move */
     Route trip;
@@ -170,6 +175,8 @@ void app_start_voyage(App *app, int ship);  /* sail the planned voyage aboard th
 /* Customs on setting out from the caravan's town for tile `dest`, aboard
  * `ship` (-1 = by land: the caravan only). */
 struct Customs app_customs(const App *app, int dest, int ship);
+void app_start_hot_journey(App *app);       /* the planned way through the green, taking iodine */
+void app_fill_tank(App *app);               /* at this town's pump */
 void app_rest_day(App *app);
 void app_buy_ship(App *app, int city, int type);    /* at the town's shipyard (VesselType) */
 void app_sell_ship(App *app, int index);            /* to the yard where she lies */                /* wait a day where you are, paying provisions */

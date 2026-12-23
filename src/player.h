@@ -25,6 +25,7 @@ typedef struct Player {
     Inventory inv;          /* goods and coins */
     int day;
     int tile;               /* where the caravan is */
+    float fuel;             /* the wasteland: gallons in the bike's tank (ride.h) */
     Ship ships[MAX_SHIPS];
     int shipCount;
     Found found[GOOD_COUNT][TIER_COUNT];

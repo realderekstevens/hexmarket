@@ -375,7 +375,7 @@ Everything the game does today, in the order it was built. The [README](../READM
 ## Apocalypse Trader Tycoon (in progress)
 
 A third world beside the Hanse and Earth: Texas about 25 years after the
-bombs, on ~7 km hexes (`src/wasteland.c`, `src/world_wasteland.c`).
+bombs, on 203,599 hexes of ~1.7 km (level 12; `src/wasteland.c`, `src/world_wasteland.c`).
 
 - **The map**: its own land types and colours, eight craters ringed by hot
   zones and scorched ground, ruined cities, and roads that are whole hexes.
@@ -386,6 +386,13 @@ bombs, on ~7 km hexes (`src/wasteland.c`, `src/world_wasteland.c`).
   Money is loose rounds, batteries and silver dollars.
 - **Eleven trades**: mechanics, medics, radio techs, collectors, bike
   dealers and the rest, with their own workshops, stock and tastes.
-- **Riding**: pavement is quickest, then dirt, plains, hills and mountains.
-  Hot zones and craters have no way through yet.
+- **Riding** (`src/ride.c`): pavement is quickest and easiest on gas, then
+  dirt, plains, hills and mountains. The tank holds 5 gallons, 3 in the bike
+  and 2 strapped to its side; cans in your pack are poured in as it runs dry.
+  Every town has a pump, and another town within a tank.
+- **Out of gas**: you push, at a quarter of the pace. The map shows where in
+  red before you leave. No gas, bike or money ever strands you.
+- **Hot zones**: rides go round them. Where cutting through saves real time
+  you can, for a box of iodine pills per 25 hot miles. Craters are closed.
+- **Tolls**: each faction charges per 40 miles of pavement. Dirt is free.
 - Begin in Austin or any other town.

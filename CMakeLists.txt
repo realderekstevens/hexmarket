@@ -41,6 +41,7 @@ add_library(hexcore STATIC
   src/npc.c
   src/trade.c
   src/travel.c
+  src/ride.c
   src/vessel.c
   src/supply.c
   src/shipping.c

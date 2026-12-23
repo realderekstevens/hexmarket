@@ -907,3 +907,8 @@ bool world_caravan_boats(const World *w)
 {
     return !(w->def && w->def->shipOnlySea);
 }
+
+float world_tile_km(const World *w)
+{
+    return world_tile_spacing(w) / w->radius * 6371.0f;
+}

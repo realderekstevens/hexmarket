@@ -275,6 +275,8 @@ Terrain world_terrain_at(Vector3 dir, float cellDeg, uint32_t hash, float *lat, 
 
 /* Average distance between neighbouring tile centres (same units as radius). */
 float world_tile_spacing(const World *w);
+/* The same in kilometres. */
+float world_tile_km(const World *w);
 /* A regional world (def->level > 0): the implicit grid, its box stored as
  * tiles, then the definition's realms, cities and traders on them. */
 bool world_build_regional(World *w, const WorldDef *def, float radius, uint32_t seed);

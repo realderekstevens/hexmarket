@@ -248,5 +248,5 @@ const MapRegion REGION_WASTELAND = {
     25.8f, 36.5f, -106.7f, -93.5f,
     30.6f, -99.9f,
     CRATERS, (int)(sizeof(CRATERS) / sizeof(CRATERS[0])),
-    texas_land, 5, 2.0f, .startDistK = 1.37f, .cutLand = true, .placesInPlay = true,
+    texas_land, 20, 2.0f, .startDistK = 1.37f, .cutLand = true, .placesInPlay = true,
 };

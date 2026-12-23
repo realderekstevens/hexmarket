@@ -112,8 +112,8 @@ void globe_draw_caravan(Globe *g, const World *w, Vector3 pos, float uiScale);
  * figure would be too small to see, the diamond marker is drawn instead. */
 struct Figure3D;
 struct Animal3D;
-void globe_draw_traveller(Globe *g, const World *w, const struct Figure3D *fig, const struct Animal3D *pack, int packCount,
-                          Vector3 pos, Vector3 heading, bool walking, float time, float uiScale);
+void globe_draw_traveller(Globe *g, const World *w, const struct Figure3D *fig, const struct Animal3D *pack, int packCount,   /* a bike first in the pack is ridden, or pushed */
+                          Vector3 pos, Vector3 heading, bool walking, bool pushing, float time, float uiScale);
 /* Ease the camera towards looking down at dir. */
 /* Select a stored tile from code (also sets the grid cell on grid maps). */
 void globe_select_tile(Globe *g, const World *w, int tile);

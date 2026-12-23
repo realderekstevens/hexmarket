@@ -87,7 +87,7 @@ static Color tile_color(const World *w, int i, const GlobeOptions *o)
 float globe_tile_lift(const World *w, int t)
 {
     if (!w->island || t < 0) return 1.0f;
-    float tile = world_tile_spacing(w) / w->radius;
+    float tile = fmaxf(world_tile_spacing(w) / w->radius, 0.00054f);     /* below level 11 the hills keep their height */
     bool water = terrain_is_water(w->terrain[t]) && w->terrain[t] != TERRAIN_LAKE;
     if (water) return 1.0f;
     float e = fmaxf(w->elevation[t], 0.0f);
@@ -1056,6 +1056,7 @@ void globe_draw_route(Globe *g, const World *w, const int *tiles, int count, int
 {
     if (!tiles || count < 2 || startIndex >= count - 1) return;
     Vector3 prev = from;
+    Vector2 last = { -1e6f, -1e6f };     /* fine hexes from afar: dots keep their distance */
     for (int i = startIndex + 1; i < count; i++) {
         Vector3 next = Vector3Scale(w->tiles[tiles[i]].center, globe_tile_lift(w, tiles[i]));
         for (int k = 0; k < 4; k++) {
@@ -1064,6 +1065,8 @@ void globe_draw_route(Globe *g, const World *w, const int *tiles, int count, int
             Vector3 p = w->island ? mid : Vector3Scale(Vector3Normalize(mid), w->radius * 1.002f);
             Vector2 sp; float a;
             if (!project_facing(g, p, &sp, &a)) continue;
+            if (w->island && Vector2Distance(sp, last) < 10.0f * s) continue;
+            last = sp;
             DrawCircleV(sp, 4.6f * s, (Color){ 46, 52, 64, (unsigned char)(220 * a) });
             DrawCircleV(sp, 3.0f * s, (Color){ c.r, c.g, c.b, (unsigned char)(255 * a) });
         }
@@ -1092,17 +1095,17 @@ void globe_draw_caravan(Globe *g, const World *w, Vector3 pos, float s)
 }
 
 void globe_draw_traveller(Globe *g, const World *w, const Figure3D *fig, const Animal3D *pack, int packCount,
-                          Vector3 pos, Vector3 heading, bool walking, float time, float s)
+                          Vector3 pos, Vector3 heading, bool walking, bool pushing, float time, float s)
 {
     Vector3 up = Vector3Normalize(pos);
     Vector3 camDir = Vector3Normalize(g->camera.position);
     float camDist = Vector3Length(g->camera.position);
     if (Vector3DotProduct(up, camDir) < w->radius / camDist + 0.002f) return;   /* beyond the horizon */
-    Vector3 foot = Vector3Scale(up, w->radius);
+    Vector3 foot = Vector3Scale(up, fmaxf(w->radius, Vector3Length(pos)));   /* on the relief */
     /* Far larger than life (about a tile tall), and leaning back toward the
      * camera like a cardboard standee: the map is seen from high above, and
      * an upright figure would show little more than its hat. */
-    float k = world_tile_spacing(w) * 1.0f / 1.8f;
+    float k = fmaxf(world_tile_spacing(w), w->regional ? 0.00054f * w->radius : 0) / 1.8f;     /* two hexes tall on the finest */
     Vector3 toCam = Vector3Normalize(Vector3Subtract(g->camera.position, foot));
     Vector3 screenUp = Vector3Subtract(up, Vector3Scale(toCam, Vector3DotProduct(up, toCam)));   /* upright on screen */
     if (Vector3LengthSqr(screenUp) < 1e-12f) screenUp = g->camera.up;
@@ -1126,7 +1129,16 @@ void globe_draw_traveller(Globe *g, const World *w, const Figure3D *fig, const A
     figure3d_set_sun(Vector3Add(Vector3Add(Vector3Scale(up, 0.9f), Vector3Scale(camDir, 0.6f)), Vector3Scale(camRight, -0.35f)));
     BeginMode3D(g->camera);
     FigurePose pose = { .time = time, .walk = walking ? 1.0f : 0.0f, .face = figure3d_face(EXPR_PLEASED) };
-    figure3d_draw(fig, m, pose);
+    if (packCount > 0 && pack[0].wheels) {
+        /* Riding: up on the pegs. Pushing or parked: on foot beside the bike. */
+        bool riding = walking && !pushing;
+        if (riding) pose.walk = 0;
+        figure3d_draw(fig, MatrixMultiply(riding ? MatrixTranslate(0, 0.38f, -0.12f) : MatrixTranslate(0.62f, 0, 0.1f), m), pose);
+        Matrix park = walking ? MatrixIdentity() : MatrixMultiply(MatrixRotateY(PI / 2), MatrixTranslate(-0.6f, 0, 0));
+        figure3d_draw_animal(&pack[0], MatrixMultiply(park, m), time, riding ? 1.0f : walking ? 0.2f : 0.0f);
+        pack++;
+        packCount--;
+    } else figure3d_draw(fig, m, pose);
     for (int i = 0; i < packCount; i++) {
         /* Walking: in a line behind. Standing: side-on beside you, so they
          * show their profile and packs rather than a face-on blob. */
@@ -1188,7 +1200,10 @@ void globe_follow(Globe *g, Vector3 dir, float dt)
     float dy = targetYaw - g->yaw;
     while (dy > PI) dy -= 2 * PI;
     while (dy < -PI) dy += 2 * PI;
-    float k = 1.0f - expf(-1.5f * dt);
+    /* Gentle near the middle of the view, quicker as you near its edge. */
+    float alt = fmaxf(1e-4f, g->distance / Vector3Length(dir) - 1.0f);
+    float off = sqrtf(dy * dy * cosf(targetPitch) * cosf(targetPitch) + (targetPitch - g->pitch) * (targetPitch - g->pitch));
+    float k = 1.0f - expf(-(1.5f + 9.0f * fminf(1.0f, off / (0.35f * alt))) * dt);
     g->yaw += dy * k;
     g->pitch += (targetPitch - g->pitch) * k;
     g->yawVel = g->pitchVel = 0;

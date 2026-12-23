@@ -407,8 +407,10 @@ static void top_bar(App *app)
         CLAY({ .layout = { .childGap = 12, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
             CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(26) } },
                    .backgroundColor = cc(NORD8), .cornerRadius = CLAY_CORNER_RADIUS(3) }) {}
-            CLAY_TEXT(CLAY_STRING("HEXMARKET"), CLAY_TEXT_CONFIG({ .fontId = FONT_BOLD, .fontSize = 22, .letterSpacing = 4, .textColor = cc(NORD6) }));
-            CLAY_TEXT(ui_str(w->name), ui_text(FONT_REGULAR, 16, dim(NORD4, 140)));
+            bool roomy = app->viewOnly || GetScreenWidth() / app->uiScale > 1650;    /* a narrow window needs the room */
+            if (roomy) CLAY_TEXT(CLAY_STRING("HEXMARKET"), CLAY_TEXT_CONFIG({ .fontId = FONT_BOLD, .fontSize = 22, .letterSpacing = 4, .textColor = cc(NORD6) }));
+            if (roomy)
+                CLAY_TEXT(ui_str(w->name), ui_text(FONT_REGULAR, 16, dim(NORD4, 140)));
         }
         ui_spacer();
 
@@ -426,13 +428,18 @@ static void top_bar(App *app)
         } else {
         int city = app_player_city(app);
         bool atSea = app->journey.active && app->journey.ship >= 0;
-        stat_chip("Location", ui_str(city >= 0 ? w->cities[city].name : (atSea ? "At sea" : "On the road")), NORD8);
+        stat_chip("Location", ui_str(city >= 0 ? w->cities[city].name : (atSea ? "At sea" : app->journey.pushing ? "Pushing" : world_is_wasteland(w) && app->journey.active ? "Riding" : "On the road")), NORD8);
         stat_chip("Purse", ui_thousands(purse_worth(w, coin_place(w, app->player.tile), inv), " d"), NORD13);
         if (app->settings.showFps) stat_chip("FPS", ui_fmt("%d", GetFPS()), GetFPS() >= 50 ? NORD14 : NORD13);
         char date[24];
         world_date_text(w, app->player.day, false, date, sizeof date);
         if (date[0]) stat_chip("Date", ui_fmt("%s · %.3s", date, weekday_name(world_weekday(app->player.day))), NORD6);
         else stat_chip("Day", ui_fmt("%d · %.3s", app->player.day, weekday_name(world_weekday(app->player.day))), NORD6);
+        if (world_is_wasteland(w)) {
+            int cans = inv->count[GOOD_GASOLINE];
+            stat_chip("Gas", cans ? ui_fmt("%.1f + %d", app->player.fuel, cans) : ui_fmt("%.1f / %.0f", app->player.fuel, RIDE_TANK),
+                      app->player.fuel < 1.0f ? NORD11 : app->player.fuel < 2.0f ? NORD13 : NORD14);
+        }
         stat_chip("Load", ui_fmt("%.0f / %d", inv_weight(inv), inv_capacity(inv)), NORD14);
         if (app->player.shipCount) stat_chip("Ships", ui_fmt("%d", app->player.shipCount), NORD9);
         ui_control("CollectionToggle", 0, CTRL_TOGGLE, "Collection", &app->collectionOpen, 130, 40, false);
@@ -710,11 +717,64 @@ static void town_panel(App *app)
     }
 }
 
+static void fill_button(App *app, int ci, const char *id, float width, bool *hit)
+{
+    float gallons;
+    int cost = ride_fill_cost(&app->world, &app->player, ci, &gallons);
+    bool full = app->player.fuel > RIDE_TANK - 0.05f;
+    ui_control(id, 0, CTRL_BUTTON, full ? "Tank's full" : cost <= 0 ? "No money for gas" : ui_fmt("Buy %.1f gal of gas (%d d)", gallons, cost).chars,
+               hit, width, width > 0 ? 40 : 44, full || cost <= 0);
+}
+
+/* A ride across the wasteland: how long, how much gas, whether you'll be
+ * pushing, and the way through the hot zones when there is a quicker one. */
+static void ride_section(App *app, int t, bool *travel, bool *hot)
+{
+    const World *w = &app->world;
+    const Player *p = &app->player;
+    const Journey *j = &app->journey;
+    int perDay = inv_upkeep_per_day(&p->inv), purse = inv_purse(&p->inv);
+    Customs cu = app_customs(app, t, -1);
+    char cuText[200];
+    int here = app_player_city(app);
+    law_customs_text(w, here >= 0 ? w->cities[here].realm : -1, cu, cuText, sizeof cuText);
+    bool stopped = cu.banned >= 0 || purse < cu.duty;
+    const char *stop = cu.banned >= 0 ? "Customs won't let you pass" : "Can't pay the customs duty";
+    if (j->planOk) {
+        RidePlan r = ride_plan(w, p, &j->plan);
+        float have = p->fuel + p->inv.count[GOOD_GASOLINE] * RIDE_CAN;
+        info_row("Ride", ui_fmt("%s, %.0f miles", travel_days_text(r.days), r.miles), BLANK, false);
+        if (p->inv.count[GOOD_DIRT_BIKE] > 0) info_row("Gas", ui_fmt("%.1f of your %.1f gal", r.gas, have), r.pushed ? NORD11 : NORD14, true);
+        if (r.cans) info_row("From cans", ui_fmt("%d", r.cans), BLANK, false);
+        int tolls = travel_route_tolls(w, &j->plan);
+        if (tolls > 0) info_row("Road tolls", ui_fmt("%d d", tolls), BLANK, false);
+        info_row("Food and beds", ui_fmt("%d d", travel_provisions(r.days, perDay)), BLANK, false);
+        if (r.pushed)
+            CLAY_TEXT(p->inv.count[GOOD_DIRT_BIKE] > 0 ? ui_fmt("You'll run dry and push the last %.0f miles (in red). Buy gas or carry cans.", r.pushMiles)
+                                                       : CLAY_STRING("You have no bike. It's a long walk."), ui_text_wrap(FONT_MEDIUM, 15, NORD12));
+        if (tolls + travel_provisions(r.days, perDay) + cu.duty > purse)
+            CLAY_TEXT(CLAY_STRING("You can't cover all of that. You'll arrive broke and hungry."), ui_text_wrap(FONT_MEDIUM, 15, NORD12));
+        if (cuText[0]) CLAY_TEXT(ui_fmt("%s", cuText), ui_text_wrap(FONT_MEDIUM, 14, cu.banned >= 0 ? NORD11 : NORD12));
+        ui_control("TravelHere", 0, CTRL_BUTTON, stopped ? stop : r.pushed ? "Go anyway" : "Ride here", travel, 0, 44, stopped);
+    }
+    if (j->hotOk) {
+        RidePlan r = ride_plan(w, p, &j->hotPlan);
+        int have = p->inv.count[GOOD_IODINE];
+        if (!j->planOk) info_row("Gas", ui_fmt("%.1f gal%s", r.gas, r.pushed ? ", then push" : ""), r.pushed ? NORD11 : NORD14, true);
+        CLAY_TEXT(ui_fmt("Through the green: %s, %.0f hot miles. Takes %d box%s of iodine pills; you have %d.", travel_days_text(r.days), r.hotMiles, r.iodine, r.iodine == 1 ? "" : "es", have),
+                  ui_text_wrap(FONT_MEDIUM, 15, NORD14));
+        ui_control("TravelHot", 0, CTRL_BUTTON, stopped ? stop : have < r.iodine ? "Not enough iodine pills" : "Cut through the green", hot, 0, 44,
+                   stopped || have < r.iodine);
+    }
+}
+
 static void side_panel(App *app)
 {
     const World *w = &app->world;
     int t = app->globe.selectedTile;
-    static bool enterMarket, doTravel, doRest;
+    static bool enterMarket, doTravel, doRest, doHot, doFill;
+    if (doFill) { doFill = false; app_fill_tank(app); }
+    if (doHot) { doHot = false; app_start_hot_journey(app); }
     if (doRest) {
         doRest = false;
         app_rest_day(app);
@@ -769,6 +829,8 @@ static void side_panel(App *app)
                         info_row("Toll", ui_fmt("%d d per 10 tiles (%s)", w->def->realms[r].toll, w->realms[r].name), BLANK, false);
                 }
             }
+            if (!w->road && world_is_wasteland(w) && !app->viewOnly && w->terrain[t] == TERRAIN_HIGHWAY && realm >= 0)
+                info_row("Toll", ui_fmt("%d d per 40 miles", w->def->realms[realm].toll), BLANK, false);
             if (app->viewOnly) {   /* survey data is for exploring; trading keeps the panel short */
                 info_row("Latitude", fmt_lat(w->lat[t]), BLANK, false);
                 info_row("Longitude", fmt_lon(w->lon[t]), BLANK, false);
@@ -795,6 +857,8 @@ static void side_panel(App *app)
                               ui_text(FONT_MEDIUM, 16, NORD13));
             } else if (here) {
                 CLAY_TEXT(ui_str(world_is_wasteland(&app->world) ? "You're here." : "Your caravan is here."), ui_text(FONT_MEDIUM, 16, NORD13));
+            } else if ((j->planOk || j->hotOk) && j->planTarget == t && world_is_wasteland(w)) {
+                ride_section(app, t, &doTravel, &doHot);
             } else if (j->planOk && j->planTarget == t) {
                 info_row("Journey", ui_fmt("%s", travel_days_text(j->plan.days)), BLANK, false);
                 info_row("Distance", ui_fmt("%d tiles", j->plan.count - 1), BLANK, false);
@@ -815,12 +879,13 @@ static void side_panel(App *app)
                 ui_control("TravelHere", 0, CTRL_BUTTON, cu.banned >= 0 ? "Customs won't let you pass" : afford ? "Travel here" : "Not enough coin for the journey",
                            &doTravel, 0, 44, !afford || cu.banned >= 0);
             } else {
-                CLAY_TEXT(ui_str(world_is_wasteland(w) ? "No way to ride there. Hot zones and water are out of bounds." : "No caravan route reaches this tile."), ui_text(FONT_MEDIUM, 16, dim(NORD11, 230)));
+                CLAY_TEXT(ui_str(world_is_wasteland(w) ? "No way to ride there. Water and craters are out of bounds." : "No caravan route reaches this tile."), ui_text(FONT_MEDIUM, 16, dim(NORD11, 230)));
             }
+            if (here && ci >= 0 && !j->active && !app->viewOnly && world_is_wasteland(w)) fill_button(app, ci, "SideFill", 0, &doFill);
             if (here && !j->active && !app->viewOnly) {
                 int cost = inv_upkeep_per_day(&app->player.inv);
                 ui_control("RestDay", 0, CTRL_BUTTON, ui_fmt("Rest a day (%d d)", cost).chars, &doRest, 0, 44,
-                           inv_purse(&app->player.inv) < cost);
+                           inv_purse(&app->player.inv) < cost && !world_is_wasteland(w));
             }
             if (ci >= 0 && !app->viewOnly)
                 ui_control("TownOpen", 0, CTRL_TOGGLE, "Look around town", &app->townOpen, 0, 44, false);
@@ -868,7 +933,7 @@ static void log_panel(App *app)
         for (int i = 0; i < shown && i < app->log.count && i < LOG_LINES; i++) {
             int idx = (app->log.count - 1 - i) % LOG_LINES;
             Color col = (i == 0) ? NORD6 : dim(NORD4, (unsigned char)(200 - i * 30));
-            CLAY_TEXT(ui_str(app->log.lines[idx]), ui_text(FONT_REGULAR, 16, col));
+            CLAY_TEXT(ui_str(app->log.lines[idx]), ui_text_wrap(FONT_REGULAR, 16, col));
         }
     }
 }
@@ -1255,10 +1320,10 @@ static void factions_layout(App *app)
     if (IsKeyPressed(KEY_ESCAPE)) { app->realmsOpen = false; return; }
     float sw = GetScreenWidth() / app->uiScale, sh = GetScreenHeight() / app->uiScale;
     float cardW = fminf(1240, sw - 40), inner = cardW - 48;
-    static const float share[4] = { 0.22f, 0.34f, 0.22f, 0.22f };
-    static const char *heads[4] = { "FACTION", "MAKES", "SHORT OF", "LEAVING ITS LAND" };
-    float colW[4];
-    for (int i = 0; i < 4; i++) colW[i] = share[i] * (inner - 3 * 14);
+    static const float share[5] = { 0.2f, 0.3f, 0.21f, 0.19f, 0.1f };
+    static const char *heads[5] = { "FACTION", "MAKES", "SHORT OF", "LEAVING ITS LAND", "TOLL" };
+    float colW[5];
+    for (int i = 0; i < 5; i++) colW[i] = share[i] * (inner - 4 * 14);
     CLAY({ .id = CLAY_ID("RealmsShade"),
            .floating = { .attachTo = CLAY_ATTACH_TO_ROOT, .zIndex = 20 },
            .layout = { .sizing = { CLAY_SIZING_FIXED(sw), CLAY_SIZING_FIXED(sh) },
@@ -1275,7 +1340,7 @@ static void factions_layout(App *app)
                 ui_control("RealmsClose", 0, CTRL_TOGGLE, "Close", &app->realmsOpen, 120, 40, false);
             }
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 14, .padding = { 10, 0, 4, 4 } } }) {
-                for (int c = 0; c < 4; c++) realm_cell(colW[c] - (c == 0 ? 10 : 0), ui_str(heads[c]), dim(NORD4, 140), FONT_BOLD);
+                for (int c = 0; c < 5; c++) realm_cell(colW[c] - (c == 0 ? 10 : 0), ui_str(heads[c]), dim(NORD4, 140), FONT_BOLD);
             }
             CLAY({ .id = CLAY_ID("RealmsRows"),
                    .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 2, .layoutDirection = CLAY_TOP_TO_BOTTOM },
@@ -1306,10 +1371,12 @@ static void factions_layout(App *app)
                         realm_cell(colW[1], ui_fmt("%s", makes), NORD6, FONT_REGULAR);
                         realm_cell(colW[2], ui_fmt("%s", wants), NORD14, FONT_REGULAR);
                         realm_cell(colW[3], ui_fmt("%s", leaves[0] ? leaves : "Anything goes"), leaves[0] ? NORD13 : dim(NORD4, 140), FONT_REGULAR);
+                        realm_cell(colW[4], ui_fmt("%d d", w->def->realms[r].toll), NORD6, FONT_REGULAR);
                     }
                 }
             }
-            CLAY_TEXT(CLAY_STRING("Goods are cheaper in the land that makes them. Traders pay over the odds for what their faction is short of."),
+            CLAY_TEXT(CLAY_STRING("Goods are cheaper in the land that makes them. Traders pay over the odds for what their faction is short of. "
+                                  "Tolls are for every 40 miles of pavement; dirt is free."),
                       ui_text_wrap(FONT_REGULAR, 14, dim(NORD4, 140)));
         }
     }
@@ -1410,7 +1477,8 @@ static void town_layout(App *app)
     const City *city = &w->cities[ci];
     const Realm *realm = &w->realms[city->realm];
     bool here = app->player.tile == city->tile && !app->journey.active;
-    static bool enter;
+    static bool enter, fill;
+    if (fill) { fill = false; app_fill_tank(app); }
     if (enter) { enter = false; app->townOpen = false; app_open_market(app, ci); return; }
     float sw = GetScreenWidth() / app->uiScale, sh = GetScreenHeight() / app->uiScale;
 
@@ -1435,7 +1503,8 @@ static void town_layout(App *app)
                     CLAY_TEXT(ui_str(realm->name), ui_text(FONT_MEDIUM, 15, realm->color));
                 }
                 ui_spacer();
-                CLAY_TEXT(here ? ui_str(world_is_wasteland(&app->world) ? "You're here." : "Your caravan is here.") : CLAY_STRING("You're looking from afar."),
+                if (here && world_is_wasteland(w)) fill_button(app, ci, "TownFill", 230, &fill);
+                else CLAY_TEXT(here ? ui_str(world_is_wasteland(&app->world) ? "You're here." : "Your caravan is here.") : CLAY_STRING("You're looking from afar."),
                           ui_text(FONT_REGULAR, 16, here ? NORD13 : dim(NORD4, 160)));
                 ui_control("TownMarket", 0, CTRL_BUTTON, here ? "Enter market" : "Market (travel here first)", &enter, 220, 40, !here);
                 ui_control("TownClose", 0, CTRL_TOGGLE, "Close", &app->townOpen, 120, 40, false);
