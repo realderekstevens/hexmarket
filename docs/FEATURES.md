@@ -375,17 +375,17 @@ Everything the game does today, in the order it was built. The [README](../READM
 ## Apocalypse Trader Tycoon
 
 A third world beside the Hanse and Earth: Texas about 25 years after the
-bombs, on 203,599 hexes of ~1.7 km (level 12; `src/wasteland.c`, `src/world_wasteland.c`).
+bombs, with the four states around it, on 452,810 hexes of ~1.7 km (level 12; `src/wasteland.c`, `src/world_wasteland.c`).
 
-- **The map**: its own land types and colours, eight craters ringed by hot
+- **The map**: its own land types and colours, thirteen craters ringed by hot
   zones and scorched ground, ruined cities, and roads that are whole hexes.
-- **Six factions, 24 towns**: each faction makes some goods cheaply and pays
+- **Six factions, 24 towns** in Texas (the rest are below): each faction makes some goods cheaply and pays
   extra for what it lacks (the Factions window). The Gulf Crews tax gasoline
   leaving their land; the Panhandle Wind Company lets no solar panels out.
-- **27 goods and a dirt bike**, with item tiers and the collection book.
+- **27 goods**, with item tiers and the collection book.
   Money is loose rounds, batteries and silver dollars.
-- **Eleven trades**: mechanics, medics, radio techs, collectors, bike
-  dealers and the rest, with their own workshops, stock and tastes.
+- **Eleven trades**: mechanics, medics, radio techs, collectors, tire
+  men and the rest, with their own workshops, stock and tastes.
 - **Riding** (`src/ride.c`): pavement is quickest and easiest on gas, then
   dirt, plains, hills and mountains. The tank holds 5 gallons, 3 in the bike
   and 2 strapped to its side; cans in your pack are poured in as it runs dry.
