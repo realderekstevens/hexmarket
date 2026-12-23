@@ -27,12 +27,24 @@ typedef enum Terrain {
     TERRAIN_LAKE,           /* fresh water (from the hydro data) */
     TERRAIN_MARSH,          /* fens, bogs and coastal marsh */
     TERRAIN_HEATH,          /* sandy heath of the North European plain */
+    /* The wasteland's own (wasteland.c); new kinds go at the end. */
+    TERRAIN_HIGHWAY,        /* paved road: the whole hex */
+    TERRAIN_DIRT_ROAD,
+    TERRAIN_RUINS,
+    TERRAIN_SCORCHED,
+    TERRAIN_HOT_ZONE,       /* radioactive */
+    TERRAIN_CRATER,
     TERRAIN_COUNT
 } Terrain;
 
 const char *terrain_name(Terrain t);
 Color       terrain_color(Terrain t);
 bool        terrain_is_water(Terrain t);
+/* A world's own names and colours for its terrain, and its haze. */
+typedef struct TerrainSkin {
+    Color rim;
+    struct { const char *name; Color color; } type[TERRAIN_COUNT];   /* no name = the usual look */
+} TerrainSkin;
 
 /* Realms of the Earth world, c. 1300, in world_earth.c's order. Each world
  * numbers its own realms; these names are for Earth code and tests. */
@@ -182,6 +194,7 @@ typedef struct World {
 
     /* Per-tile data, all tileCount long. */
     Terrain *terrain;
+    const TerrainSkin *skin;   /* NULL = the usual names and colours */
     float *lat, *lon;       /* degrees */
     float *elevation;       /* metres */
     float *precip;          /* mm/yr, < 0 unknown */
@@ -220,6 +233,9 @@ typedef struct World {
     Segment *coast;   int coastCount;
     Segment *borders; int borderCount;
 } World;
+
+const char *world_terrain_name(const World *w, Terrain t);
+Color       world_terrain_color(const World *w, Terrain t);
 
 /* Build the historical Earth (c. 1300) at the given subdivision level. */
 bool world_build_earth(World *w, int subdivisions, float radius, uint32_t seed);

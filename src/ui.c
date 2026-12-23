@@ -471,6 +471,7 @@ static void side_panel_grid(App *app)
             legend_row(NORD13, false, rg->majorLabel);
             if (rg->kontorLabel) legend_row(NORD8, true, rg->kontorLabel);
             legend_row(NORD6, false, "Other towns (zoom in)");
+            if (w->skin) legend_row(world_terrain_color(w, TERRAIN_HOT_ZONE), false, "Craters and hot zones");
             CLAY_TEXT(CLAY_STRING("Click any tile to inspect it."), ui_text_wrap(FONT_REGULAR, 15, dim(NORD4, 160)));
         } else if (app->globe.selectedTile < 0) {
             ui_section_title("NOTHING SELECTED");
@@ -480,12 +481,14 @@ static void side_panel_grid(App *app)
             GeoCell c = app->globe.selectedCell;
             float lat, lon, elev, precip;
             Terrain t = world_terrain_at(geogrid_pos(w->grid, c.f, c.i, c.j), 63.43f / w->grid->N, 0, &lat, &lon, &elev, &precip);
+            int stored = world_tile_of_cell(w, c);
+            if (stored >= 0) t = w->terrain[stored];      /* the map's own land, where it keeps tiles */
             Vector3 corners[6];
             int n = geogrid_corners(w->grid, c, corners);
             ui_section_title("TILE");
-            CLAY_TEXT(ui_str(terrain_name(t)), ui_text(FONT_BOLD, 30, NORD6));
+            CLAY_TEXT(ui_str(world_terrain_name(w, t)), ui_text(FONT_BOLD, 30, NORD6));
             ui_divider();
-            info_row("Terrain", ui_str(terrain_name(t)), terrain_color(t), true);
+            info_row("Terrain", ui_str(world_terrain_name(w, t)), world_terrain_color(w, t), true);
             info_row("Latitude", fmt_lat(lat), BLANK, false);
             info_row("Longitude", fmt_lon(lon), BLANK, false);
             if (terrain_is_water(t)) info_row("Depth", ui_thousands((int)roundf(-elev), " m"), BLANK, false);
@@ -739,7 +742,7 @@ static void side_panel(App *app)
             int ci = w->city[t];
             int realm = w->realm[t];
             ui_section_title(ci >= 0 ? (w->cities[ci].capital ? "CAPITAL CITY" : "CITY") : "TERRAIN");
-            CLAY_TEXT(ui_str(ci >= 0 ? w->cities[ci].name : terrain_name(w->terrain[t])), ui_text(FONT_BOLD, 30, NORD6));
+            CLAY_TEXT(ui_str(ci >= 0 ? w->cities[ci].name : world_terrain_name(w, w->terrain[t])), ui_text(FONT_BOLD, 30, NORD6));
             if (realm >= 0) {
                 CLAY({ .layout = { .childGap = 10, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
                     CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10) } },
@@ -752,7 +755,7 @@ static void side_panel(App *app)
                 CLAY_TEXT(CLAY_STRING("Open water"), ui_text(FONT_MEDIUM, 17, NORD9));
             }
             ui_divider();
-            info_row("Terrain", ui_str(terrain_name(w->terrain[t])), terrain_color(w->terrain[t]), true);
+            info_row("Terrain", ui_str(world_terrain_name(w, w->terrain[t])), world_terrain_color(w, w->terrain[t]), true);
             if (w->road && w->road[t]) {   /* which road (the first that passes) */
                 const char *rn = NULL;
                 for (int ri = 0; ri < w->roadPathCount && !rn; ri++)
@@ -880,6 +883,8 @@ static void tooltip(App *app)
     if (w->grid && (app->viewOnly || !w->regional)) {
         GeoCell c = app->globe.hoverCell;
         Terrain tt = world_terrain_at(geogrid_pos(w->grid, c.f, c.i, c.j), 63.43f / w->grid->N, 0, NULL, NULL, NULL, NULL);
+        int stored = world_tile_of_cell(w, c);
+        if (stored >= 0) tt = w->terrain[stored];
         CLAY({ .id = CLAY_ID("Tooltip"),
                .floating = { .attachTo = CLAY_ATTACH_TO_ROOT, .offset = { m.x / s + 18, m.y / s + 20 }, .zIndex = 10,
                              .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH },
@@ -887,8 +892,8 @@ static void tooltip(App *app)
                .backgroundColor = cc(THEME_PANEL_RAISED), .cornerRadius = CLAY_CORNER_RADIUS(8),
                .border = { .color = cc(NORD3), .width = CLAY_BORDER_OUTSIDE(1) } }) {
             CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10) } },
-                   .backgroundColor = cc(terrain_color(tt)), .cornerRadius = CLAY_CORNER_RADIUS(2) }) {}
-            CLAY_TEXT(ui_str(terrain_name(tt)), ui_text(FONT_REGULAR, 15, NORD6));
+                   .backgroundColor = cc(world_terrain_color(w, tt)), .cornerRadius = CLAY_CORNER_RADIUS(2) }) {}
+            CLAY_TEXT(ui_str(world_terrain_name(w, tt)), ui_text(FONT_REGULAR, 15, NORD6));
         }
         return;
     }
@@ -900,9 +905,9 @@ static void tooltip(App *app)
            .backgroundColor = cc(THEME_PANEL_RAISED), .cornerRadius = CLAY_CORNER_RADIUS(8),
            .border = { .color = cc(NORD3), .width = CLAY_BORDER_OUTSIDE(1) } }) {
         CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(10), CLAY_SIZING_FIXED(10) } },
-               .backgroundColor = cc(terrain_color(w->terrain[t])), .cornerRadius = CLAY_CORNER_RADIUS(2) }) {}
+               .backgroundColor = cc(world_terrain_color(w, w->terrain[t])), .cornerRadius = CLAY_CORNER_RADIUS(2) }) {}
         if (ci >= 0) CLAY_TEXT(ui_str(w->cities[ci].name), ui_text(FONT_BOLD, 16, NORD6));
-        CLAY_TEXT(ui_str(terrain_name(w->terrain[t])), ui_text(FONT_REGULAR, 15, ci >= 0 ? dim(NORD4, 170) : NORD6));
+        CLAY_TEXT(ui_str(world_terrain_name(w, w->terrain[t])), ui_text(FONT_REGULAR, 15, ci >= 0 ? dim(NORD4, 170) : NORD6));
     }
 }
 

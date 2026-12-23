@@ -18,7 +18,7 @@ typedef struct GlobeOptions {
 
 /* A named place drawn as a labelled dot (regional maps). Major places are
  * always labelled; towns appear as you zoom in. */
-typedef enum PlaceKind { PLACE_TOWN, PLACE_MAJOR, PLACE_KONTOR } PlaceKind;
+typedef enum PlaceKind { PLACE_TOWN, PLACE_MAJOR, PLACE_KONTOR, PLACE_CRATER } PlaceKind;
 typedef struct Place { const char *name; float lat, lon; PlaceKind kind; } Place;
 
 /* A regional map: the camera stays over a lat/lon box and tilts a little. */
@@ -36,7 +36,9 @@ typedef struct MapRegion {
     bool (*keep)(float lat, float lon);
     int seaRing;
     float zoom;                     /* >1 starts this many times closer (bigger hexes on screen); 0 = 1 */
+    float startDistK;               /* opening distance in globe radii; 0 = from zoom */
     bool cutLand;                   /* cut the land at keep()'s line (states), not whole landmasses (islands) */
+    void (*dress)(World *w);        /* reworks the stored tiles once built (wasteland.c); NULL = as they are */
 } MapRegion;
 
 typedef struct GlobeChunk {

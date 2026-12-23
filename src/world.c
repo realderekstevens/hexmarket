@@ -39,11 +39,19 @@ static const struct { const char *name; Color color; bool water; } TERRAIN_INFO[
     [TERRAIN_LAKE]      = { "Lake",       {  92, 134, 160, 255 }, true  },
     [TERRAIN_MARSH]     = { "Marsh",      { 128, 152, 128, 255 }, false },
     [TERRAIN_HEATH]     = { "Heath",      { 168, 164, 122, 255 }, false },
+    [TERRAIN_HIGHWAY]   = { "Paved road", {  90,  90,  96, 255 }, false },
+    [TERRAIN_DIRT_ROAD] = { "Dirt road",  { 200, 168, 120, 255 }, false },
+    [TERRAIN_RUINS]     = { "Ruins",      { 130, 126, 126, 255 }, false },
+    [TERRAIN_SCORCHED]  = { "Scorched earth", { 78, 64, 58, 255 }, false },
+    [TERRAIN_HOT_ZONE]  = { "Hot zone",   { 134, 168,  52, 255 }, false },
+    [TERRAIN_CRATER]    = { "Crater",     {  28,  24,  26, 255 }, false },
 };
 
 const char *terrain_name(Terrain t) { return TERRAIN_INFO[t].name; }
 Color terrain_color(Terrain t) { return TERRAIN_INFO[t].color; }
 bool terrain_is_water(Terrain t) { return TERRAIN_INFO[t].water; }
+const char *world_terrain_name(const World *w, Terrain t) { return w->skin && w->skin->type[t].name ? w->skin->type[t].name : terrain_name(t); }
+Color world_terrain_color(const World *w, Terrain t) { return w->skin && w->skin->type[t].name ? w->skin->type[t].color : terrain_color(t); }
 
 /* ------------------------------------------------------ realms and cities */
 
@@ -616,6 +624,29 @@ bool world_add_island_tiles(World *w, const float box[4], bool (*keep)(float lat
         if (!changed) break;
     }
     free(next);
+
+    /* Cut land leaves holes where the outline misses a bay's shore or a
+     * barrier island: whatever can't be reached from outside is filled. */
+    if (!wholeLand) {
+        uint8_t *outside = calloc(n, 1);
+        head = tail = 0;
+        for (int t = 0; t < n; t++) {
+            bool edge = false;
+            for (int e = 0; e < w->tiles[t].cornerCount; e++) edge |= w->tiles[t].neighbors[e] == t;
+            if (edge && !kept[t]) { outside[t] = 1; queue[tail++] = t; }
+        }
+        while (head < tail) {
+            int t = queue[head++];
+            for (int e = 0; e < w->tiles[t].cornerCount; e++) {
+                int nb = w->tiles[t].neighbors[e];
+                if (kept[nb] || outside[nb]) continue;
+                outside[nb] = 1;
+                queue[tail++] = nb;
+            }
+        }
+        for (int t = 0; t < n; t++) if (!outside[t]) kept[t] = 1;
+        free(outside);
+    }
 
     /* Only the largest connected piece stays: no stray islets or sea specks. */
     int *piece = dist;      /* reused: piece id per tile, -1 = not kept */

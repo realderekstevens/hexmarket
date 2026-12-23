@@ -78,6 +78,7 @@ add_executable(hexmarket
   src/theme.c
   src/sfx.c
   src/regions.c
+    src/wasteland.c
   src/vendor_impl.c)
 
 target_include_directories(hexmarket PRIVATE src vendor/clay vendor/raygui)

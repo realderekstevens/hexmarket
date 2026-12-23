@@ -91,6 +91,8 @@ typedef struct MapDef {
 extern MapDef MAPS[];
 extern const int MAP_COUNT;
 extern const MapRegion REGION_HRE, REGION_HANSE, REGION_JAPAN, REGION_TEXAS;   /* regions.c */
+extern MapRegion REGION_WASTELAND;      /* wasteland.c: filled in by wasteland_region() */
+const MapRegion *wasteland_region(void);
 
 typedef struct App {
     Screen screen;

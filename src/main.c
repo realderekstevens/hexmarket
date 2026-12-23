@@ -486,6 +486,8 @@ MapDef MAPS[] = {
       9, WORLD_IMPLICIT, &REGION_TEXAS },
     { "Texas: level 10", "Texas on ~7 km hexes, from the 1-arcminute elevation data, with its 100 largest cities.",
       10, WORLD_IMPLICIT, &REGION_TEXAS },
+    { "Apocalypse Trader Tycoon", "Texas about 25 years after the bombs, on ~7 km hexes: craters, hot zones, ruins and the roads that are left. Just the map for now.",
+      10, WORLD_IMPLICIT, &REGION_WASTELAND },
 };
 
 static const float TEXT_SCALES[3] = { 1.0f, 1.18f, 1.3f };
@@ -603,6 +605,7 @@ void app_load_map(App *app, int index)
         globe_unload(&app->globe);
         world_free(&app->world);
     }
+    wasteland_region();
     double t0 = GetTime();
     if (m->world) world_build_regional(&app->world, m->world, 1.0f, 1300u);
     else if (m->detail == WORLD_IMPLICIT) {
@@ -613,6 +616,7 @@ void app_load_map(App *app, int index)
             float pad = r->seaRing * world_tile_spacing(&app->world) / app->world.radius * RAD2DEG + 0.5f;
             float box[4] = { r->lat0 - pad, r->lat1 + pad, r->lon0 - pad, r->lon1 + pad };
             world_add_island_tiles(&app->world, box, r->keep, r->seaRing, !r->cutLand);
+            if (r->dress) r->dress(&app->world);
         }
     }
     else world_build_earth_ex(&app->world, m->level, 1.0f, 1300u, m->detail);

@@ -39,7 +39,7 @@ static const char *GLOBE_VS =
 static const char *GLOBE_FS =
     "#version 330\n"
     "in vec4 fragColor; in vec3 fragPos;\n"
-    "uniform vec3 lightDir; uniform vec3 camPos; uniform float gridStrength;\n"
+    "uniform vec3 lightDir; uniform vec3 camPos; uniform float gridStrength; uniform vec3 rimColor;\n"
     "out vec4 finalColor;\n"
     "void main() {\n"
     "  vec3 n = normalize(fragPos);\n"
@@ -54,7 +54,7 @@ static const char *GLOBE_FS =
     "  float line = smoothstep(1.0 - band - px, 1.0 - band, e);\n"
     "  float fade = clamp((1.0 / px - 4.0) / 6.0, 0.0, 1.0);\n" /* hide below ~4 px */
     "  c *= 1.0 - 0.12 * line * fade * gridStrength;\n"       /* a gentle grid */
-    "  c = mix(c, vec3(0.533, 0.753, 0.816), rim * 0.45);\n"   /* nord8 atmosphere */
+    "  c = mix(c, rimColor, rim * 0.45);\n"   /* atmosphere: nord8, or the skin's */
     "  finalColor = vec4(c, 1.0);\n"
     "}\n";
 
@@ -71,7 +71,7 @@ static Color mix_color(Color a, Color b, float t)
 
 static Color tile_color(const World *w, int i, const GlobeOptions *o)
 {
-    Color c = terrain_color(w->terrain[i]);
+    Color c = world_terrain_color(w, w->terrain[i]);
     if (o->showRealmTint && w->realm[i] >= 0) c = mix_color(c, w->realms[w->realm[i]].color, TINT_AMOUNT);
     /* A whisper of per-tile variation so large areas read as a mosaic. */
     uint32_t h = (uint32_t)i * 2654435761u;
@@ -232,7 +232,7 @@ static void add_island_walls(Globe *g, const World *w, int *cap)
         }
         if (t == w->tileCount) break;
         const Tile *tl = &w->tiles[t];
-        Color c = terrain_color(w->terrain[t]);
+        Color c = world_terrain_color(w, w->terrain[t]);
         Color side = { (unsigned char)(c.r * 0.62f), (unsigned char)(c.g * 0.62f), (unsigned char)(c.b * 0.62f), 0 };
         for (int e = 0; e < tl->cornerCount; e++) {
             if (tl->neighbors[e] != t) continue;
@@ -658,6 +658,9 @@ void globe_init(Globe *g, const World *w)
     g->locLightDir = GetShaderLocation(g->shader, "lightDir");
     g->locCamPos = GetShaderLocation(g->shader, "camPos");
     g->locGrid = GetShaderLocation(g->shader, "gridStrength");
+    Vector3 rimColor = { 0.533f, 0.753f, 0.816f };
+    if (w->skin) rimColor = (Vector3){ w->skin->rim.r / 255.0f, w->skin->rim.g / 255.0f, w->skin->rim.b / 255.0f };
+    SetShaderValue(g->shader, GetShaderLocation(g->shader, "rimColor"), &rimColor, SHADER_UNIFORM_VEC3);
     g->material = LoadMaterialDefault();
     g->material.shader = g->shader;
     /* Close enough to see individual tiles, whatever the level. */
@@ -751,7 +754,7 @@ void globe_set_region(Globe *g, const World *w, const MapRegion *r)
     g->minDistK = 1.0f + (base_min_dist_k(w) - 1.0f) / z;
     if (r) {
         globe_look_at(g, r->centerLat, r->centerLon);
-        g->targetDistance = w->radius * (1.0f + (REGION_START_DIST_K - 1.0f) / z);
+        g->targetDistance = w->radius * (r->startDistK > 0 ? r->startDistK : 1.0f + (REGION_START_DIST_K - 1.0f) / z);
     }
 }
 
@@ -1263,7 +1266,7 @@ void globe_draw_region(Globe *g, const World *w, Font font, Font fontBold, float
             if (!clash && takenCount < MAX_TAKEN) taken[takenCount++] = box;
         }
         unsigned char al = (unsigned char)(255 * a);
-        Color fill = pl->kind == PLACE_MAJOR ? NORD13 : (pl->kind == PLACE_KONTOR ? NORD8 : NORD6);
+        Color fill = pl->kind == PLACE_MAJOR ? NORD13 : pl->kind == PLACE_CRATER ? (Color){ 190, 224, 72, 255 } : (pl->kind == PLACE_KONTOR ? NORD8 : NORD6);
         fill.a = al;
         float dot = big ? 6.0f : 4.0f;
         if (pl->kind == PLACE_KONTOR) {   /* trading posts: a square */

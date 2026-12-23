@@ -246,5 +246,5 @@ const MapRegion REGION_TEXAS = {
     25.8f, 36.5f, -106.7f, -93.5f,
     31.2f, -99.3f,
     TEXAS_PLACES, (int)(sizeof(TEXAS_PLACES) / sizeof(TEXAS_PLACES[0])),
-    texas_land, 5, 2.0f, true,
+    texas_land, 5, 2.0f, .cutLand = true,
 };
