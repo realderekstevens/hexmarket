@@ -906,6 +906,8 @@ static void begin_play(App *app)
     people_warm(w, app->player.day);   /* not saved: settle their moods at today's prices */
     for (int r = 0; r < 16; r++) app->priceNews[r] = r < w->realmCount ? mint_index(w, r) / 5 : 0;
     for (int r = 0; r < 16; r++) app->roadNews[r] = r < w->realmCount ? realm_road_state(w, r) : -1;
+    ride_fit_pack(w, &app->player);
+    app->packOpen = false;
     look_around(app);
     app->realmsOpen = false;
     app->collectionOpen = false;
@@ -1202,6 +1204,7 @@ int main(void)
         if (sscanf(getenv("HEXMARKET_SUPPLY"), "%d:%d", &g, &units) == 2 && g >= 0 && g < GOOD_COUNT && app.player.tile >= 0)
             supply_record(&app.world, app.world.city[app.player.tile], g, units);
     }
+    if (getenv("HEXMARKET_PACK") && app.screen == SCREEN_GAME) app.packOpen = true;
     /* HEXMARKET_REALMS=1 opens the Realms window. */
     if (getenv("HEXMARKET_REALMS") && app.screen == SCREEN_GAME) app.realmsOpen = true;
     if (getenv("HEXMARKET_COLLECTION") && app.screen == SCREEN_GAME) app.collectionOpen = true;
@@ -1358,13 +1361,14 @@ int main(void)
             globe_update(&app.globe, &app.world, true, dt);
         } else {
             app.globe.shiftX = Lerp(app.globe.shiftX, 0.0f, 1.0f - expf(-8.0f * dt));
-            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen && !app.haulOpen && !app.collectionOpen && !app.townOpen && !app.sceneOpen) app_to_title(&app);
+            if (IsKeyPressed(KEY_ESCAPE) && !app.market.open && app.cargoShip < 0 && !app.realmsOpen && !app.haulOpen && !app.packOpen && !app.collectionOpen && !app.townOpen && !app.sceneOpen) app_to_title(&app);
             app.globe.yaw += spin * dt;
             globe_update(&app.globe, &app.world, pointerOnUi, dt);
             if (!app.viewOnly) {
                 if (app.globe.selectionChanged) on_selection(&app);
                 update_plan(&app);
                 update_journey(&app, dt);
+                if (app.player.inv.pack) pack_sync(&app.player.pack, &app.player.inv);     /* whatever changed hands */
                 announce_seasons(&app);
     supply_settle(&app.world, app.player.day);
     for (const char *news; (news = mint_policy(&app.world)); ) app_log(&app, "%s", news);

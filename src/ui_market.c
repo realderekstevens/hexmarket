@@ -1072,14 +1072,14 @@ static Deal deal_state(App *app, Npc *n)
         if (d.q.empty) d.problem = "Add some goods: coins alone aren't a deal.";
         else if (d.q.refused) d.problem = "They refuse goods they dislike.";
         else if (!d.q.available) d.problem = "You can't offer more than you have.";
-        else if (!d.q.fits) d.problem = app->market.from >= 0 ? "Too much for the hold." : world_is_wasteland(&app->world) ? "Too heavy for you and the bike." : "Too heavy. A packhorse would help.";
+        else if (!d.q.fits) d.problem = app->market.from >= 0 ? "Too much for the hold." : d.q.noRoom ? "No room for that in your pack." : world_is_wasteland(&app->world) ? "Too heavy for you and the bike." : "Too heavy. A packhorse would help.";
         return d;
     }
     if (!d.q.empty) {
         if (d.q.refused) d.problem = "They refuse goods they dislike.";
         else if (!d.canPay) d.problem = "You don't have enough coin.";
         else if (!d.npcCanPay) d.problem = "They can't afford that much.";
-        else if (!d.q.fits) d.problem = app->market.from >= 0 ? "Too much for the hold." : world_is_wasteland(&app->world) ? "Too heavy for you and the bike." : "Too heavy. A packhorse would help.";
+        else if (!d.q.fits) d.problem = app->market.from >= 0 ? "Too much for the hold." : d.q.noRoom ? "No room for that in your pack." : world_is_wasteland(&app->world) ? "Too heavy for you and the bike." : "Too heavy. A packhorse would help.";
     }
     return d;
 }

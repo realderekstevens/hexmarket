@@ -4,6 +4,7 @@
 
 #include <stdint.h>
 #include "goods.h"
+#include "pack.h"
 
 #define MAX_SHIPS 4
 
@@ -34,6 +35,7 @@ typedef struct Player {
     int shipCount;
     Found found[GOOD_COUNT][TIER_COUNT];
     SiteState sites[MAX_SITES];
+    Pack pack;              /* the wasteland: how the goods are stowed (inv.pack points here) */
 } Player;
 
 #endif

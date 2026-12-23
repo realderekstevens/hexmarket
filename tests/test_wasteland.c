@@ -299,23 +299,72 @@ int main(int argc, char **argv)
     CHECK(inv_fits(&pack) && pack.count[GOOD_ANTIBIOTICS] == 2 && took == pack.count[GOOD_SCRAP] + 2 && pack.count[GOOD_SCRAP] + pile.count[GOOD_SCRAP] == 20,
           "the best goes in the pack first and the rest stays");
 
+    /* The pack: shapes, stacks, turning, and an honest "no room". */
+    static Player load;
+    load = (Player){ .day = 1 };
+    load.inv.count[GOOD_DIRT_BIKE] = 1;
+    ride_fit_pack(&w, &load);
+    CHECK(inv_fits(&load.inv) && load.pack.count == 0, "an empty pack");
+    load.inv.count[GOOD_SPARK_PLUGS] = 13;
+    load.inv.count[GOOD_RIFLE] = 1;
+    CHECK(pack_sync(&load.pack, &load.inv) && load.pack.count == 4, "13 plugs in three stacks and a rifle (%d)", load.pack.count);
+    int gun = -1;
+    for (int i = 0; i < load.pack.count; i++) if (load.pack.items[i].good == GOOD_RIFLE) gun = i;
+    CHECK(pack_move(&load.pack, gun, 0, 5, 0, true) && !pack_move(&load.pack, gun, 0, 5, 0, false), "it stands along the edge, but won't lie across it");
+    PackItem was = load.pack.items[gun];
+    load.inv.count[GOOD_CORN] = 4;
+    CHECK(pack_sync(&load.pack, &load.inv) && load.pack.items[gun].x == was.x && load.pack.items[gun].turned, "new goods leave your arrangement alone");
+    load.inv.count[GOOD_GUITAR] = 3;
+    CHECK(!inv_fits(&load.inv) && inv_weight(&load.inv) < inv_capacity(&load.inv), "three guitars are light, but there's no room");
+    Pack before2 = load.pack;
+    CHECK(!pack_sync(&load.pack, &load.inv) && !memcmp(&before2, &load.pack, sizeof before2), "a failed stow changes nothing");
+    load.inv.count[GOOD_GUITAR] = 0;
+    load.inv.count[GOOD_SPARK_PLUGS] = 2;
+    CHECK(pack_sync(&load.pack, &load.inv) && load.pack.count == 3, "and out again");
+    uint32_t roll = 7;
+    for (int n = 0; n < 4000; n++) {    /* random loads: never overlapping, always what the inventory says */
+        roll = roll * 1664525u + 1013904223u;
+        int g = GOOD_SCRAP + (int)((roll >> 8) % (GOOD_GUITAR - GOOD_SCRAP + 1));
+        if (roll & 0x40000000u) inv_add_tier(&load.inv, g, (int)(roll >> 27) % 3, 1);
+        else inv_take_any(&load.inv, g, 2, NULL);
+        if (!pack_sync(&load.pack, &load.inv)) { inv_take_any(&load.inv, g, 1, NULL); if (!pack_sync(&load.pack, &load.inv)) memset(load.inv.count, 0, sizeof load.inv.count); }
+        else {
+            int cells[RIDE_PACK_H][RIDE_PACK_W] = { 0 }, got[GOOD_COUNT] = { 0 };
+            for (int i = 0; i < load.pack.count; i++) {
+                int pw, ph;
+                pack_item_size(&load.pack.items[i], &pw, &ph);
+                got[load.pack.items[i].good] += load.pack.items[i].n;
+                for (int y = 0; y < ph; y++) for (int x = 0; x < pw; x++) CHECK(cells[load.pack.items[i].y + y][load.pack.items[i].x + x]++ == 0, "two things in one square");
+            }
+            CHECK(!memcmp(&got[GOOD_SCRAP], &load.inv.count[GOOD_SCRAP], sizeof(int) * (GOOD_GUITAR - GOOD_SCRAP + 1)), "the pack holds what you carry");
+        }
+    }
+    for (int g = GOOD_WASTE_FIRST; g <= GOOD_WASTE_LAST; g++) {
+        int pw, ph, ps;
+        if (good_is_coin(g) || GOODS[g].carry) continue;
+        CHECK(pack_shape(g, &pw, &ph, &ps) && pw <= RIDE_PACK_W && ph <= RIDE_PACK_H && ps >= 1, "%s goes in a bike's pack", GOODS[g].name);
+    }
+
     /* A save comes back, and stays out of the other worlds. */
     const char *path = "test_save_wasteland.dat";
-    Player p = { .day = 790, .tile = w.cities[austin].tile, .fuel = 2.25f }, back = { 0 };
+    static Player p, back;
+    p = (Player){ .day = 790, .tile = w.cities[austin].tile, .fuel = 2.25f };
     p.inv.count[GOOD_DIRT_BIKE] = 1;
     inv_add_tier(&p.inv, GOOD_GUITAR, TIER_MYTHIC, 1);
     p.sites[5] = (SiteState){ 1, 2, 77 };
+    p.pack.items[p.pack.count++] = (PackItem){ GOOD_GUITAR, 1, TIER_MYTHIC, 0, 3, 1, true };
     CHECK(save_write(path, &w, &p) && save_read(path, &w, &back) && back.day == 790 && back.tile == p.tile &&
           back.inv.count[GOOD_DIRT_BIKE] == 1 && inv_tier(&back.inv, GOOD_GUITAR, TIER_MYTHIC) == 1, "a save round-trips, mythic guitar and all");
     SaveInfo info;
     CHECK(save_info(path, &info) && info.world == WORLD_ID_WASTELAND && !strcmp(info.place, "Austin"), "and says where it was");
     CHECK(back.fuel == 2.25f, "with the gas in the tank");
     CHECK(back.sites[5].seen && back.sites[5].used == 2 && back.sites[5].day == 77 && !back.sites[6].seen, "and the sites you know");
+    CHECK(back.pack.count == 1 && back.pack.items[0].x == 3 && back.pack.items[0].turned, "and how you packed");
     {   /* a save from the coarser hexes: same town, everything kept */
         FILE *f = NULL;
         CHECK(save_write(path, &w, &p) && (f = fopen(path, "r+b")) != NULL, "a save to coarsen");
         if (f) { int32_t few = 13132; fseek(f, 12, SEEK_SET); fwrite(&few, sizeof few, 1, f); fclose(f); }
-        Player moved = { 0 };
+        static Player moved;
         CHECK(save_read(path, &w, &moved) && moved.tile == p.tile && moved.inv.count[GOOD_DIRT_BIKE] == 1 && moved.fuel == 2.25f, "a level 10 save loads, in the same town");
     }
     CHECK(save_write_version(path, &w, &p, 12) && save_read(path, &w, &back) && back.fuel == RIDE_TANK, "a save from before gas starts with a full tank");

@@ -123,6 +123,12 @@ DealQuote trade_quote(const struct World *w, const Npc *n, const Inventory *play
         q.npcCanPay = q.net >= 0 || purse_worth(w, trade_city(n), &n->stock) >= -q.net;
     }
     q.fits = q.weightAfter <= q.capacityAfter + 0.001f;
+    if (after.pack) {   /* the wasteland: it has to be stowed; giving things up is always fine */
+        bool more = false;
+        for (int g = 0; g < GOOD_COUNT; g++) more |= b->buy[g] > 0 && !good_is_coin(g);
+        if (!more) q.fits = true;
+        else if (q.fits && !inv_fits(&after)) { q.fits = false; q.noRoom = true; }
+    }
     q.ok = !q.empty && q.available && !q.refused && q.playerCanPay && q.npcCanPay && q.fits;
     return q;
 }

@@ -40,6 +40,7 @@ typedef struct DealQuote {
     int capacityAfter;
     bool empty;
     bool playerCanPay, npcCanPay, fits, refused;
+    bool noRoom;            /* light enough, but there's no room in the pack */
     bool available;         /* basket counts are within both inventories */
     bool ok;                /* everything above checks out */
 } DealQuote;

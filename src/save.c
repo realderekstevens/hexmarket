@@ -224,6 +224,15 @@ bool save_write_version(const char *path, const World *w, const Player *p, int v
             }
     }
     if (ok && version >= 13) ok = fwrite(&p->fuel, sizeof p->fuel, 1, f) == 1;
+    if (ok && version >= 15) {  /* the pack: count, then (good, n, tier, bin, x, y, turned) */
+        int32_t n = p->pack.count;
+        ok = fwrite(&n, sizeof n, 1, f) == 1;
+        for (int i = 0; ok && i < n; i++) {
+            const PackItem *it = &p->pack.items[i];
+            int32_t rec[7] = { it->good, it->n, it->tier, it->bin, it->x, it->y, it->turned };
+            ok = fwrite(rec, sizeof rec, 1, f) == 1;
+        }
+    }
     if (ok && version >= 14) {  /* sites: count, then (seen, used, day) */
         int32_t n = w->siteCount;
         ok = fwrite(&n, sizeof n, 1, f) == 1;
@@ -428,6 +437,18 @@ bool save_read(const char *path, World *w, Player *p)
     }
     float fuel = RIDE_TANK;     /* older saves: a full tank */
     if (ok && version >= 13) ok = fread(&fuel, sizeof fuel, 1, f) == 1 && isfinite(fuel) && fuel >= 0 && fuel <= RIDE_TANK;
+    static Pack pack;       /* checked and refilled by pack_sync when play begins */
+    memset(&pack, 0, sizeof pack);
+    if (ok && version >= 15) {
+        int32_t n = 0;
+        ok = fread(&n, sizeof n, 1, f) == 1 && n >= 0 && n <= PACK_MAX_ITEMS;
+        for (int i = 0; ok && i < n; i++) {
+            int32_t r[7];
+            ok = fread(r, sizeof r, 1, f) == 1 && r[0] >= 0 && r[0] < GOOD_COUNT && r[1] > 0 && r[1] < 1000 && r[2] >= 0 && r[2] < TIER_COUNT &&
+                 r[3] >= 0 && r[3] < PACK_MAX_BINS && r[4] >= 0 && r[4] < PACK_MAX_W && r[5] >= 0 && r[5] < PACK_MAX_H;
+            if (ok) pack.items[pack.count++] = (PackItem){ (int16_t)r[0], (int16_t)r[1], (int8_t)r[2], (int8_t)r[3], (int8_t)r[4], (int8_t)r[5], r[6] != 0 };
+        }
+    }
     static SiteState sites[MAX_SITES];
     memset(sites, 0, sizeof sites);
     if (ok && version >= 14) {
@@ -443,6 +464,8 @@ bool save_read(const char *path, World *w, Player *p)
     if (ok) {
         p->fuel = fuel;
         memcpy(p->sites, sites, sizeof sites);
+        p->pack.count = pack.count;
+        memcpy(p->pack.items, pack.items, sizeof pack.items);
         memcpy(p->found, found, sizeof found);
         for (int r = 0; r < w->realmCount; r++) w->realms[r].minted = minted[r];
         for (int r = 0; r < w->realmCount; r++) w->realms[r].mendDays = mend[r];

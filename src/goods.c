@@ -1,5 +1,6 @@
 /* goods.c - goods catalogue (c. 1300 trade goods) and inventory helpers. */
 #include "goods.h"
+#include "pack.h"
 #include <math.h>
 #include <ctype.h>
 #include <stdio.h>
@@ -159,7 +160,10 @@ int inv_capacity(const Inventory *inv)
     return c;
 }
 
-bool inv_fits(const Inventory *inv) { return inv_weight(inv) <= (float)inv_capacity(inv) + 0.001f; }
+bool inv_fits(const Inventory *inv)
+{
+    return inv_weight(inv) <= (float)inv_capacity(inv) + 0.001f && (!inv->pack || pack_would_hold(inv->pack, inv));
+}
 
 int inv_upkeep_per_day(const Inventory *inv)
 {

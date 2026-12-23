@@ -124,6 +124,7 @@ typedef struct App {
     int tradeNews;          /* the last shipment told of (shipping_news), -1 = none */
     int priceNews[16];      /* each realm's price index announced, in steps of 5 */
     int8_t roadNews[16];    /* each realm's road state announced (RoadState, -1 = no roads) */
+    bool packOpen;          /* the Pack window (ui_pack.c) */
     bool haulOpen;          /* the finds from a search are laid out (haulSite) */
     int haulSite;
     Inventory haul;         /* what's still on the ground */

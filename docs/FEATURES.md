@@ -402,3 +402,7 @@ bombs, on 203,599 hexes of ~1.7 km (level 12; `src/wasteland.c`, `src/world_wast
   be Rare or better. A stripped site refills in 30 to 60 days, a town dump in
   7, and every town has a dump within half a tank, so there is always a way
   back from broke.
+- **The pack** (`src/pack.c`, `src/ui_pack.c`): in Texas goods have a shape and
+  stack, and go in a grid (6 by 5 on the bike) as well as under a weight limit.
+  Drag to move, right-click or R to turn, "Tidy up" to repack. A trade that
+  won't fit is refused with the reason. The other worlds go by weight alone.

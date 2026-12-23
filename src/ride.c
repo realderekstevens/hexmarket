@@ -3,6 +3,7 @@
 #include "npc.h"
 
 #include <math.h>
+#include <stddef.h>
 
 float ride_gas_km(Terrain t)
 {
@@ -25,6 +26,16 @@ float ride_gas_km(Terrain t)
 float ride_gas(const World *w, Terrain t)
 {
     return ride_gas_km(t) * world_tile_km(w);
+}
+
+void ride_fit_pack(const World *w, Player *p)
+{
+    if (!world_is_wasteland(w)) { p->inv.pack = NULL; return; }
+    p->pack.binCount = 1;
+    p->pack.bins[0].w = RIDE_PACK_W;
+    p->pack.bins[0].h = RIDE_PACK_H;
+    p->inv.pack = &p->pack;
+    pack_sync(&p->pack, &p->inv);
 }
 
 RideState ride_state(const Player *p)

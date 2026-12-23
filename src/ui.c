@@ -8,6 +8,7 @@
 #include "ui.h"
 #include "ui_internal.h"
 #include "sfx.h"
+#include "ui_pack.h"
 #include "collection.h"
 #include "workshop.h"
 #include "supply.h"
@@ -442,10 +443,12 @@ static void top_bar(App *app)
         }
         stat_chip("Load", ui_fmt("%.0f / %d", inv_weight(inv), inv_capacity(inv)), NORD14);
         if (app->player.shipCount) stat_chip("Ships", ui_fmt("%d", app->player.shipCount), NORD9);
-        ui_control("CollectionToggle", 0, CTRL_TOGGLE, "Collection", &app->collectionOpen, 130, 40, false);
+        bool tight = GetScreenWidth() / app->uiScale <= 1650;
+        if (world_is_wasteland(w)) ui_control("PackToggle", 0, CTRL_TOGGLE, "Pack", &app->packOpen, tight ? 72 : 100, 40, false);
+        ui_control("CollectionToggle", 0, CTRL_TOGGLE, "Collection", &app->collectionOpen, tight && world_is_wasteland(w) ? 108 : 130, 40, false);
         if (w->def && (w->def->moneyStock > 0 || w->def->roadCount || world_is_wasteland(w)))
-            ui_control("RealmsToggle", 0, CTRL_TOGGLE, world_is_wasteland(&app->world) ? "Factions" : "Realms", &app->realmsOpen, 116, 40, false);
-        ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, 116, 40, false);
+            ui_control("RealmsToggle", 0, CTRL_TOGGLE, world_is_wasteland(&app->world) ? "Factions" : "Realms", &app->realmsOpen, tight && world_is_wasteland(w) ? 92 : 116, 40, false);
+        ui_control("DetailsToggle", 0, CTRL_TOGGLE, "Details", &app->sidePanelOpen, tight && world_is_wasteland(w) ? 84 : 116, 40, false);
         }
     }
 }
@@ -787,9 +790,10 @@ static void site_section(App *app, int i, bool here, bool *search)
         ui_control("SearchSite", 0, CTRL_BUTTON, left > 0 ? "Search the place (a day)" : "Nothing left to find", search, 0, 44, left <= 0);
 }
 
-static void take_find(Inventory *pack, Inventory *haul, int g, int t, int n)
+static void take_find(App *app, int g, int t, int n)
 {
-    int k = scavenge_take(pack, haul, g, t, n);
+    int k = scavenge_take(&app->player.inv, &app->haul, g, t, n);
+    pack_sync(&app->player.pack, &app->player.inv);
     if (k > 0) sfx_play_good(g, 0.8f, 1.0f);
     else sfx_play(SFX_REFUSE, 0.7f, 1.0f);
 }
@@ -802,7 +806,7 @@ static void haul_layout(App *app)
     static bool all, leave;
     if (all) { all = false; if (scavenge_take_all(pack, haul)) sfx_play(SFX_SACK, 0.8f, 1.0f); else sfx_play(SFX_REFUSE, 0.7f, 1.0f); }
     if (leave || IsKeyPressed(KEY_ESCAPE)) { leave = false; app_close_haul(app); return; }
-    float sw = GetScreenWidth() / app->uiScale, sh = GetScreenHeight() / app->uiScale, cardW = fminf(860, sw - 40);
+    float sw = GetScreenWidth() / app->uiScale, sh = GetScreenHeight() / app->uiScale, cardW = fminf(1080, sw - 40);
     int kinds = 0, worth = inv_goods_value(haul);
     CLAY({ .id = CLAY_ID("HaulShade"),
            .floating = { .attachTo = CLAY_ATTACH_TO_ROOT, .zIndex = 20 },
@@ -820,7 +824,10 @@ static void haul_layout(App *app)
                           ui_text(FONT_REGULAR, 16, dim(NORD4, 180)));
             }
             ui_divider();
-            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 24 } }) {
+            CLAY({ .id = CLAY_ID("HaulGround"),
+                   .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(330) }, .childGap = 10, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                ui_section_title("ON THE GROUND");
                 for (int g = 0; g < GOOD_COUNT; g++)
                     for (int t = TIER_COUNT - 1; t >= 0; t--) {
                         int n = inv_tier(haul, g, t);
@@ -828,7 +835,7 @@ static void haul_layout(App *app)
                         kinds++;
                         Clay_ElementId id = Clay_GetElementIdWithIndex(CLAY_STRING("Find"), (uint32_t)(g * TIER_COUNT + t));
                         bool hov = ui_hovered(id);
-                        if (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) take_find(pack, haul, g, t, IsKeyDown(KEY_LEFT_SHIFT) ? n : 1);
+                        if (hov && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) take_find(app, g, t, IsKeyDown(KEY_LEFT_SHIFT) ? n : 1);
                         CLAY({ .id = id,
                                .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 12, 16, 8, 8 }, .childGap = 14, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } },
                                .backgroundColor = cc(hov ? NORD2 : NORD1), .cornerRadius = CLAY_CORNER_RADIUS(10),
@@ -839,15 +846,22 @@ static void haul_layout(App *app)
                                 if (t) CLAY_TEXT(ui_str(tier_name(t)), ui_text(FONT_MEDIUM, 14, tier_color(t)));
                             }
                             ui_spacer();
-                            CLAY_TEXT(ui_fmt("%.4g lb each", GOODS[g].weight), ui_text(FONT_REGULAR, 15, dim(NORD4, 170)));
-                            CLAY_TEXT(ui_fmt("about %d d", tier_price(GOODS[g].value, t)), ui_text(FONT_MEDIUM, 16, NORD13));
+                            CLAY({ .layout = { .childGap = 2, .childAlignment = { .x = CLAY_ALIGN_X_RIGHT }, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                                CLAY_TEXT(ui_fmt("about %d d", tier_price(GOODS[g].value, t)), ui_text(FONT_MEDIUM, 16, NORD13));
+                                CLAY_TEXT(ui_fmt("%.4g lb each", GOODS[g].weight), ui_text(FONT_REGULAR, 14, dim(NORD4, 170)));
+                            }
                         }
                     }
                 if (!kinds) CLAY_TEXT(CLAY_STRING("Everything's packed."), ui_text(FONT_REGULAR, 16, dim(NORD4, 170)));
             }
-            info_row("Your load", ui_fmt("%.0f of %d lb", inv_weight(pack), inv_capacity(pack)), inv_fits(pack) ? NORD14 : NORD11, true);
+            CLAY({ .layout = { .childGap = 10, .layoutDirection = CLAY_TOP_TO_BOTTOM } }) {
+                ui_section_title("YOUR PACK");
+                ui_pack_grid(app, cardW * 0.5f, sh - 360);
+            }
+            }
+            info_row("Your load", ui_fmt("%.0f of %d lb", inv_weight(pack), inv_capacity(pack)), inv_weight(pack) <= inv_capacity(pack) ? NORD14 : NORD11, true);
             CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 12, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER } } }) {
-                CLAY_TEXT(kinds ? CLAY_STRING("Click to pack one, Shift-click for all of them.") : CLAY_STRING(""), ui_text(FONT_REGULAR, 14, dim(NORD4, 140)));
+                CLAY_TEXT(kinds ? CLAY_STRING("Click a find to pack it, Shift-click for all. Right-click turns things.") : CLAY_STRING(""), ui_text(FONT_REGULAR, 14, dim(NORD4, 140)));
                 ui_spacer();
                 if (kinds) ui_control("HaulAll", 0, CTRL_BUTTON, "Take what fits", &all, 180, 44, false);
                 ui_control("HaulLeave", 0, CTRL_BUTTON, kinds ? ui_fmt("Leave the rest (%d d)", worth).chars : "Done", &leave, 220, 44, false);
@@ -2061,7 +2075,7 @@ bool ui_begin_frame(App *app)
     Clay_SetPointerState((Clay_Vector2){ m.x / s, m.y / s }, IsMouseButtonDown(MOUSE_BUTTON_LEFT));
     Clay_UpdateScrollContainers(false, (Clay_Vector2){ 0, GetMouseWheelMove() * 48.0f }, GetFrameTime());
 
-    if (app->market.open || app->haulOpen || app->realmsOpen || app->collectionOpen || app->townOpen || app->sceneOpen) return true;
+    if (app->market.open || app->haulOpen || app->packOpen || app->realmsOpen || app->collectionOpen || app->townOpen || app->sceneOpen) return true;
     static const char *panels[] = { "TopBar", "SidePanel", "TownPanel", "MapCard", "LogPanel" };
     for (int i = 0; i < 5; i++)
         if (Clay_PointerOver(Clay_GetElementId(ui_str(panels[i])))) return true;
@@ -2129,6 +2143,10 @@ void ui_draw(App *app)
         g_layer = 1;
         cargo_layout(app);
         g_layer = 0;
+    } else if (app->packOpen) {
+        g_layer = 1;
+        ui_pack_layout(app);
+        g_layer = 0;
     } else if (app->haulOpen) {
         g_layer = 1;
         haul_layout(app);
@@ -2150,9 +2168,10 @@ void ui_draw(App *app)
 
     g_zMax = UI_Z_OVER_CONTROLS - 1;
     ui_render_commands(cmds, s);
-    draw_controls(s, app->market.open || app->cargoShip >= 0 || app->haulOpen || app->realmsOpen || app->collectionOpen || app->townOpen ? 1 : 0);
+    draw_controls(s, app->market.open || app->cargoShip >= 0 || app->haulOpen || app->packOpen || app->realmsOpen || app->collectionOpen || app->townOpen ? 1 : 0);
     g_zMin = UI_Z_OVER_CONTROLS; g_zMax = 32767;
     ui_render_commands(cmds, s);
     g_zMin = -32768;
     ui_market_overlay(app);
+    if (!app->market.open) ui_pack_overlay(app);
 }

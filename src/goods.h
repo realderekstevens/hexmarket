@@ -93,6 +93,7 @@ typedef struct Inventory {
     int fixedCapacity;      /* > 0: a ship's hold, whose capacity is this whatever
                              * animals it holds (0 for a caravan) */
     int fine[GOOD_COUNT][TIER_COUNT];
+    const struct Pack *pack; /* stowed on a grid (pack.h), which must hold it too; NULL = weight alone counts */
 } Inventory;
 
 const char *tier_name(int tier);
